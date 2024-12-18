@@ -11,8 +11,8 @@ class GroupView(APIView):
     authentication_classes = [PHPJWTAuthentication]
 
     def get(self, request):
-        queryset = Group.objects.all().order_by('id')
+        queryset = Group.objects.filter(department__branch=request.user.employees.branch_id).all().order_by('id')
         serializer = GroupSerializer(queryset, many=True)
         pprint(serializer.data)
-        print('111111111111111111111111111111111111111',type(serializer.data))
+        print('111111111111111111111111111111111111111', type(serializer.data))
         return Response(serializer.data)

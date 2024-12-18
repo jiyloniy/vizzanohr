@@ -33,9 +33,8 @@ class IshHrGroup(IsHr):
         return request.user.role.name.lower() in allowed_roles.get(request.method, [])
 
 
-class IsHrOrAnonim(IsHr):
+class IsHrOrAnonim(BasePermission):
 
     def has_permission(self, request, view):
         # Check if user has appropriate role
-        if not request.user or not request.user.is_authenticated:
-            return request.method == 'POST'
+        return True

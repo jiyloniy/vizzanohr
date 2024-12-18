@@ -1,7 +1,8 @@
 from django.urls import path
-from .views import EmployerDetail, EmployerView, BlackListView, LengthsView
-from .group import GroupView
+
 from .attandance import CheckinView, CheckOutView
+from .group import GroupView
+from .views import EmployerDetail, EmployerView, BlackListView, LengthsView
 
 urlpatterns = [
     path('employer/', EmployerView.as_view(), name='employer'),

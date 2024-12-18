@@ -60,16 +60,15 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'core.wsgi.application'
 
-
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql_psycopg2',
         'NAME': 'vizzano',  # Replace with your database name
         'USER': 'vizzano',  # Replace with your database user
-        'PASSWORD': 'root',  # Replace with your database password
-        'HOST': '192.168.0.110',  # Set to your database host
+        'PASSWORD': 'vizzanopro',  # Replace with your database password
+        'HOST': '176.124.208.61',  # Set to your database host
         'PORT': '5432',  # Default port for PostgreSQL
-       
+
     }
 }
 
@@ -91,7 +90,6 @@ AUTH_PASSWORD_VALIDATORS = [
     },
 ]
 
-
 LANGUAGE_CODE = 'en-us'
 
 TIME_ZONE = 'Asia/Tashkent'
@@ -99,7 +97,6 @@ TIME_ZONE = 'Asia/Tashkent'
 USE_I18N = True
 
 USE_TZ = True
-
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
@@ -183,5 +180,3 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_SSL_REDIRECT = False
 SESSION_COOKIE_SECURE = False
 CSRF_COOKIE_SECURE = False
-
-

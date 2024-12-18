@@ -37,7 +37,14 @@ class Lid(models.Model):
     name = models.CharField(max_length=255)  # Max uzunlik 255
     phone = models.CharField(max_length=255)
     address = models.CharField(max_length=255)
-    status = models.CharField(max_length=255)
+    status = models.CharField(max_length=255, null=True, blank=True, default='active')
+    # user = models.OneToOneField(
+    #     User,
+    #     on_delete=models.CASCADE,
+    #     null=True,
+    #     blank=True,
+    #     related_name='lid'
+    # )
     comment = models.TextField(blank=True, null=True)  # Optional field
     created_at = models.DateTimeField(auto_now_add=True)  # Avtomatik yaratilgan vaqt
     updated_at = models.DateTimeField(auto_now=True)  # Avtomatik o'zgartirilgan vaqt

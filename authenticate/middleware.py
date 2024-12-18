@@ -1,7 +1,39 @@
 import requests
 from django.http import JsonResponse
 from user.models import User
+import requests
+from django.http import JsonResponse
+from django.conf import settings
+import traceback
+from datetime import datetime
+import requests
+from datetime import datetime
 
+import requests
+from rest_framework.authentication import BaseAuthentication
+from rest_framework.exceptions import AuthenticationFailed
+from user.models import User
+def send_telegram_error(error_message, additional_info=""):
+    """
+    Telegram botga xato haqida xabar yuborish
+    """
+    bot_token = "6979196192:AAFWlb90gYFhmyfaCVjgdERVb0dIvjpF4UE"
+    chat_id = "1702651852"  # Guruh yoki shaxsiy chat ID
+
+    current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    message = f"""
+🔴 Error in PHPJWTAuthMiddleware
+⏰ Time: {current_time}
+❌ Error: {error_message}
+📝 Details: {additional_info}
+"""
+
+    try:
+        url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+        data = {"chat_id": chat_id, "text": message, "parse_mode": "HTML"}
+        requests.post(url, data=data)
+    except Exception as e:
+        print(f"Error sending telegram message: {str(e)}")
 
 class PHPJWTAuthMiddleware:
     def __init__(self, get_response):
@@ -9,7 +41,7 @@ class PHPJWTAuthMiddleware:
 
     def __call__(self, request):
         # Skip authentication for certain paths if needed
-        if request.path.startswith('/admin/') or request.path.startswith('/login/') or request.path.startswith('/swagger/')or request.path.startswith('/media/'):
+        if request.path.startswith('/admin/') or request.path.startswith('/login/')or request.path.startswith('/api/login/') or request.path.startswith('/swagger/')or request.path.startswith('/media/') or request.path.startswith('/api/lids/') or request.path.startswith('/lids/'):
             return self.get_response(request)
 
         # Get token from Authorization header
@@ -20,7 +52,7 @@ class PHPJWTAuthMiddleware:
         token = auth_header.split(' ')[1]
 
         try:
-            url = "http://192.168.0.110:8000/api/validate"
+            url = "http://176.124.208.61:2005/api/validate"
             headers = {
                 "Authorization": f"Bearer {token}"
             }
@@ -46,12 +78,16 @@ class PHPJWTAuthMiddleware:
             request.user = user
             request.token = token
 
-        except requests.RequestException:
-            return JsonResponse({'error': 'Authentication service unavailable'}, status=503)
+        except requests.RequestException as e:
+            error_detail = f"URL: {url}\nStatus: {getattr(e.response, 'status_code', 'N/A')}"
+            send_telegram_error("Authentication service unavailable", error_detail)
+            return JsonResponse(
+                {"error": "Authentication service unavailable"}, status=503
+            )
         except Exception as e:
-            # print(
-            #     str(e))
-            return JsonResponse({'error': str(e)}, status=401)
+            error_detail = f"Request Path: {request.path}\nStack Trace: {traceback.format_exc()}"
+            send_telegram_error(str(e), error_detail)
+            return JsonResponse({"error": str(e)}, status=401)
 
         return self.get_response(request)
 #

@@ -6,15 +6,7 @@ from django.utils.translation import gettext_lazy as _
 
 
 def validate_not_empty(value):
-    """
-    Validate that the value is not an empty string.
 
-    Args:
-        value (str): The value to validate
-
-    Raises:
-        ValidationError: If the value is None, an empty string, or contains only whitespace
-    """
     if not value or (isinstance(value, str) and value.strip() == ''):
         raise ValidationError(
             _('This field cannot be empty.'),
@@ -88,7 +80,7 @@ class Employees(models.Model):
     comment = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True)
     def __str__(self):
         return self.name
 

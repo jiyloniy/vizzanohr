@@ -1,14 +1,15 @@
 from django.db import transaction
-from rest_framework.views import APIView
-from .serialaizers import EmlpyerSerializer, EmployeePartialUpdateSerializer
-from .models import Employees
-from rest_framework.response import Response
-from authenticate.roles import IsHr
-from authenticate.utils import PHPJWTAuthentication
-from rest_framework.pagination import PageNumberPagination
 from django.db.models import Q
 from rest_framework import status
-from user.models import Lid, Role
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from authenticate.roles import IsHr
+from authenticate.utils import PHPJWTAuthentication
+from user.models import Lid
+from .models import Employees
+from .serialaizers import EmlpyerSerializer, EmployeePartialUpdateSerializer
 
 
 class CustomPagination(PageNumberPagination):
@@ -39,6 +40,7 @@ class EmployerView(APIView):
         # Apply filtering
         query: object = self.queryset
         print('query', query)
+        query = self.queryset.filter(branch_id=request.user.employees.branch_id)
         search_query = request.query_params.get('search', '').strip()
         if search_query:
             # Perform an exact or very close match search
@@ -128,18 +130,13 @@ class EmployerDetail(APIView):
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
-from pprint import pprint
-
-
 class LengthsView(APIView):
     permission_classes = [IsHr]
     authentication_classes = [PHPJWTAuthentication]
 
     def get(self, request):
-        hodim = Employees.objects.filter(status='working').count()
+        hodim = Employees.objects.filter(status='working', branch_id=request.user.employees.branch_id).count()
         lids_active = Lid.objects.filter(
             status='active'
         ).count()
-        return Response({'hodim': hodim,  'lids_active': lids_active})
-
-
+        return Response({'hodim': hodim, 'lids_active': lids_active})

@@ -1,9 +1,10 @@
-from rest_framework.serializers import ModelSerializer
-from user.models import User, Role
-from rest_framework import serializers
-from .models import Attendances, Employees, Group
-from user.utils import hash_password, create_user
 from django.db.transaction import atomic
+from rest_framework import serializers
+from rest_framework.serializers import ModelSerializer
+
+from user.models import User, Role
+from user.utils import hash_password, create_user
+from .models import Attendances, Employees, Group, Branch
 
 
 class RoleSerializer(serializers.ModelSerializer):
@@ -37,6 +38,7 @@ class EmlpyerSerializer(ModelSerializer):
         required=True,
         format="%Y-%m-%d"
     )
+    branch_id = serializers.IntegerField(write_only=True, required=True)
 
     class Meta:
         model = Employees
@@ -44,7 +46,7 @@ class EmlpyerSerializer(ModelSerializer):
             'id', 'name', 'phone', 'group', 'user',
             'payment_type', 'salary', 'hiring_date',
             'status', 'img', 'address', 'passport_number',
-            'username', 'password', 'role', 'role_data', 'comment'
+            'username', 'password', 'role', 'role_data', 'comment', 'branch_id'
         ]
         extra_kwargs = {
             'hiring_date': {'required': True},
@@ -75,22 +77,27 @@ class EmlpyerSerializer(ModelSerializer):
             raise serializers.ValidationError(
                 detail='Bu passport raqam mavjud! Iltimos boshqa kiriting! '
             )
+        if 'branch_id' not in data:
+            raise serializers.ValidationError("Branch is required")
 
         return data
 
     def create(self, validated_data):
         try:
             with atomic():
-                # User yaratish
+                # Extract user-related data
                 username = validated_data.pop('username')
                 password = validated_data.pop('password')
                 role = validated_data.pop('role')
+                branch = validated_data.pop('branch_id')
 
                 if username and password and role:
                     user = create_user(username, password, role)
 
                 group = validated_data.pop('group', None)
                 validated_data['user'] = user
+                validated_data['branch_id'] = branch  # Add branch to employee data
+
                 employee = Employees.objects.create(**validated_data)
 
                 if group:
@@ -99,7 +106,6 @@ class EmlpyerSerializer(ModelSerializer):
 
                 return employee
         except Exception as e:
-            # print(e)
             raise serializers.ValidationError(str(e))
 
 
