@@ -38,3 +38,5 @@ class IsHrOrAnonim(BasePermission):
     def has_permission(self, request, view):
         # Check if user has appropriate role
         return True
+
+# asd

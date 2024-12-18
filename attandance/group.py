@@ -16,3 +16,5 @@ class GroupView(APIView):
         pprint(serializer.data)
         print('111111111111111111111111111111111111111', type(serializer.data))
         return Response(serializer.data)
+
+#

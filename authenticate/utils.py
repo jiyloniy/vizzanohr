@@ -103,6 +103,7 @@ class PHPJWTAuthentication(BaseAuthentication):
 #         try:
 #             # Token validatsiyasi
 #             url = "http://192.116.0.107/api/validate"
+#
 #             headers = {"Authorization": f"Bearer {token}"}
 #
 #             response = requests.get(url, headers=headers, timeout=5)

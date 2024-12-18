@@ -18,6 +18,7 @@ class CustomPagination(PageNumberPagination):
     max_page_size = 100
 
 
+#
 class EmployerView(APIView):
     permission_classes = [IsHr]
     authentication_classes = [PHPJWTAuthentication]
@@ -95,7 +96,7 @@ class BlackListView(EmployerView):
 #
 # class PendingView(EmployerView):
 #     queryset = Employees.objects.filter(status='pending').all()
-
+#
 
 class EmployerDetail(APIView):
     permission_classes = [IsHr]
@@ -140,3 +141,6 @@ class LengthsView(APIView):
             status='active'
         ).count()
         return Response({'hodim': hodim, 'lids_active': lids_active})
+
+#
+#
