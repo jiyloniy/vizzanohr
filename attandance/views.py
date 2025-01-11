@@ -83,7 +83,7 @@ class EmployerView(APIView):
                 response_data.append(employee_data)
             except Exception as e:
                 print(f"Error processing employee {employee.id}: {e}")
-                return Response('Error processing employee')
+                return Response(f'Error processing employee {employee.id}: {e}')
 
         # Return paginated response
         return paginator.get_paginated_response(response_data)
