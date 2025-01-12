@@ -8,7 +8,7 @@ from authenticate.roles import IsHr
 from authenticate.utils import PHPJWTAuthentication
 from user.models import Lid
 from .models import Employees
-from .serialaizers import EmlpyerSerializer, EmployeePartialUpdateSerializer
+from .serialaizers import EmlpyerSerializer, EmployeePartialUpdateSerializer, EmployeeListSerializer
 
 
 class CustomPagination(PageNumberPagination):
@@ -23,6 +23,7 @@ class EmployerView(APIView):
     serializer_class = EmlpyerSerializer
     pagination_class = CustomPagination
     queryset = Employees.objects.filter(status='working').all().order_by('-updated_at')
+    list_serializer_class = EmployeeListSerializer
 
     def post(self, request):
         try:
@@ -36,10 +37,12 @@ class EmployerView(APIView):
 
     def get(self, request):
         try:
-            # Base queryset with branch filter
-            query = self.queryset.filter(branch_id=request.user.employees.branch_id)
+            # Branch filter
+            query = self.queryset.filter(
+                branch_id=request.user.employees.branch_id
+            ).select_related('group', 'user', 'user__role')
 
-            # Search logic
+            # Search
             search_query = request.query_params.get('search', '').strip()
             if search_query:
                 query = query.filter(
@@ -56,48 +59,16 @@ class EmployerView(APIView):
             paginator = self.pagination_class()
             paginated_queryset = paginator.paginate_queryset(query, request)
 
-            # Process employees
-            response_data = []
-            for employee in paginated_queryset:
-                try:
-                    employee_data = self._prepare_employee_data(employee)
-                    if employee_data:
-                        response_data.append(employee_data)
-                except Exception as e:
-                    import logging
-                    logging.error(f"Error processing employee {getattr(employee, 'id', 'unknown')}: {str(e)}")
-                    continue
+            # Serialize
+            serializer = self.list_serializer_class(
+                paginated_queryset,
+                many=True
+            )
 
-            return paginator.get_paginated_response(response_data)
+            return paginator.get_paginated_response(serializer.data)
 
         except Exception as e:
             return Response({'error': str(e)}, status=500)
-
-    def _prepare_employee_data(self, employee):
-        """Helper method to prepare employee data"""
-        try:
-            return {
-                "id": employee.id,
-                "name": employee.name if employee.name is not None else None,
-                "phone": employee.phone if employee.phone is not None else None,
-                "group": employee.group.name if employee.group is not None else None,
-                "user": {
-                    "username": employee.user.username if employee.user is not None else None,
-                    "role": employee.user.role.name if employee.user and employee.user.role is not None else None
-                },
-                "payment_type": employee.payment_type if employee.payment_type is not None else None,
-                "salary": employee.salary if employee.salary is not None else None,
-                "hiring_date": employee.hiring_date if employee.hiring_date is not None else None,
-                "status": employee.status if employee.status is not None else None,
-                "img": str(employee.img) if employee.img else None,
-                "address": employee.address if employee.address else None,
-                "passport_number": employee.passport_number if employee.passport_number else None,
-                "comment": employee.comment if employee.comment else None,
-            }
-        except Exception as e:
-            import logging
-            logging.error(f"Error preparing data for employee {getattr(employee, 'id', 'unknown')}: {str(e)}")
-            return None
 
 
 class BlackListView(EmployerView):

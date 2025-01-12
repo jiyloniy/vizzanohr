@@ -5,7 +5,39 @@ from rest_framework.serializers import ModelSerializer
 from user.models import User, Role
 from user.utils import hash_password, create_user
 from .models import Attendances, Employees, Group, Branch
+from rest_framework import serializers
+from .models import Employees
 
+
+class UserRoleSerializer(serializers.Serializer):
+    username = serializers.CharField(default=None)
+    role = serializers.CharField(source='role.name', allow_null=True)
+
+
+class EmployeeListSerializer(serializers.ModelSerializer):
+    group = serializers.CharField(source='group.name', allow_null=True)
+    user = UserRoleSerializer(default=None)
+    img = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Employees
+        fields = [
+            'id', 'name', 'phone', 'group', 'user',
+            'payment_type', 'salary', 'hiring_date',
+            'status', 'img', 'address',
+            'passport_number', 'comment'
+        ]
+
+    def get_img(self, obj):
+        return str(obj.img) if obj.img else None
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # None ga tekshirish
+        for field in self.fields:
+            if field not in data:
+                data[field] = None
+        return data
 
 class RoleSerializer(serializers.ModelSerializer):
     class Meta:
