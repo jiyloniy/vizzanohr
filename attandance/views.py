@@ -1,6 +1,5 @@
 from django.db import transaction
 from django.db.models import Q
-from rest_framework import status
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -18,7 +17,6 @@ class CustomPagination(PageNumberPagination):
     max_page_size = 100
 
 
-#
 class EmployerView(APIView):
     permission_classes = [IsHr]
     authentication_classes = [PHPJWTAuthentication]
@@ -27,76 +25,84 @@ class EmployerView(APIView):
     queryset = Employees.objects.filter(status='working').all().order_by('-updated_at')
 
     def post(self, request):
-        data = request.data
-        print(data)
-        serializer = self.serializer_class(data=data)
-        if serializer.is_valid():
-            serializer.save()
-            return Response(serializer.data, status=201)
-        return Response(serializer.errors, status=400)
+        try:
+            serializer = self.serializer_class(data=request.data)
+            if serializer.is_valid():
+                serializer.save()
+                return Response(serializer.data, status=201)
+            return Response(serializer.errors, status=400)
+        except Exception as e:
+            return Response({'error': str(e)}, status=400)
 
     def get(self, request):
-        # Queryset with filtering
+        try:
+            # Base queryset with branch filter
+            query = self.queryset.filter(branch_id=request.user.employees.branch_id)
 
-        # Apply filtering
-        query: object = self.queryset
-        print('query', query)
-        query = self.queryset.filter(branch_id=request.user.employees.branch_id)
-        search_query = request.query_params.get('search', '').strip()
-        if search_query:
-            # Perform an exact or very close match search
-            query = self.queryset.filter(
-                Q(name__iexact=search_query) |  # Exact name match (case-insensitive)
-                Q(name__istartswith=search_query) |  # Starts with search query
-                Q(phone__icontains=search_query) |  # Phone contains search
-                Q(user__username__iexact=search_query) |
-                Q(passport_number__icontains=search_query) |
-                Q(passport_number__contains=search_query) |
-                Q(passport_number__iexact=search_query)  # Passport number contains search
-            )
-        # Pagination
-        paginator = self.pagination_class()
-        paginated_queryset = paginator.paginate_queryset(query, request)
+            # Search logic
+            search_query = request.query_params.get('search', '').strip()
+            if search_query:
+                query = query.filter(
+                    Q(name__iexact=search_query) |
+                    Q(name__istartswith=search_query) |
+                    Q(phone__icontains=search_query) |
+                    Q(user__username__iexact=search_query) |
+                    Q(passport_number__icontains=search_query) |
+                    Q(passport_number__contains=search_query) |
+                    Q(passport_number__iexact=search_query)
+                ).distinct()
 
-        # Prepare response data
-        response_data = []
-        for employee in paginated_queryset:
-            try:
-                employee_data = {
-                    "id": employee.id,
-                    "name": employee.name if employee.name else None,
-                    "phone": employee.phone if employee.phone else None,
-                    "group": employee.group.name if employee.group else None,
-                    "user": {
-                        "username": employee.user.username if employee.user else None,
-                        "role": employee.user.role.name if employee.user and employee.user.role else None
-                    },
-                    "payment_type": employee.payment_type if employee.payment_type else None,
-                    "salary": employee.salary if employee.salary else None,
-                    "hiring_date": employee.hiring_date if employee.hiring_date else None,
-                    "status": employee.status if employee.status else None,
-                    "img": str(employee.img) if employee.img else None,
-                    "address": employee.address if employee.address else None,
-                    "passport_number": employee.passport_number if employee.passport_number else None,
-                    "comment": employee.comment if employee.comment else None,
-                }
-                response_data.append(employee_data)
-            except Exception as e:
-                print(f"Error processing employee {employee.id}: {e}")
-                return Response(f'Error processing employee {employee.id}: {e}')
+            # Pagination
+            paginator = self.pagination_class()
+            paginated_queryset = paginator.paginate_queryset(query, request)
 
-        # Return paginated response
-        return paginator.get_paginated_response(response_data)
+            # Process employees
+            response_data = []
+            for employee in paginated_queryset:
+                try:
+                    employee_data = self._prepare_employee_data(employee)
+                    if employee_data:
+                        response_data.append(employee_data)
+                except Exception as e:
+                    import logging
+                    logging.error(f"Error processing employee {getattr(employee, 'id', 'unknown')}: {str(e)}")
+                    continue
+
+            return paginator.get_paginated_response(response_data)
+
+        except Exception as e:
+            return Response({'error': str(e)}, status=500)
+
+    def _prepare_employee_data(self, employee):
+        """Helper method to prepare employee data"""
+        try:
+            return {
+                "id": employee.id,
+                "name": employee.name if employee.name is not None else None,
+                "phone": employee.phone if employee.phone is not None else None,
+                "group": employee.group.name if employee.group is not None else None,
+                "user": {
+                    "username": employee.user.username if employee.user is not None else None,
+                    "role": employee.user.role.name if employee.user and employee.user.role is not None else None
+                },
+                "payment_type": employee.payment_type if employee.payment_type is not None else None,
+                "salary": employee.salary if employee.salary is not None else None,
+                "hiring_date": employee.hiring_date if employee.hiring_date is not None else None,
+                "status": employee.status if employee.status is not None else None,
+                "img": str(employee.img) if employee.img else None,
+                "address": employee.address if employee.address else None,
+                "passport_number": employee.passport_number if employee.passport_number else None,
+                "comment": employee.comment if employee.comment else None,
+            }
+        except Exception as e:
+            import logging
+            logging.error(f"Error preparing data for employee {getattr(employee, 'id', 'unknown')}: {str(e)}")
+            return None
 
 
 class BlackListView(EmployerView):
     queryset = Employees.objects.filter(status='kicked').all()
 
-
-#
-# class PendingView(EmployerView):
-#     queryset = Employees.objects.filter(status='pending').all()
-#
 
 class EmployerDetail(APIView):
     permission_classes = [IsHr]
@@ -104,31 +110,30 @@ class EmployerDetail(APIView):
     serializer_class = EmlpyerSerializer
 
     def get(self, request, pk):
-        data = Employees.objects.get(id=pk)
-        serializer = self.serializer_class(data)
-        return Response(serializer.data)
+        try:
+            employee = Employees.objects.get(id=pk)
+            serializer = self.serializer_class(employee)
+            return Response(serializer.data)
+        except Employees.DoesNotExist:
+            return Response({"error": "Employee not found"}, status=404)
+        except Exception as e:
+            return Response({"error": str(e)}, status=500)
 
     def patch(self, request, pk):
-        print('Employer pacthdata -->>', request.data)
         try:
-            # Ob'ektni topamiz
-            employer = Employees.objects.get(pk=pk)
-        except Employees.DoesNotExist:
-            return Response({"error": "Employer not found"}, status=status.HTTP_404_NOT_FOUND)
+            employee = Employees.objects.get(pk=pk)
+            serializer = EmployeePartialUpdateSerializer(employee, data=request.data, partial=True)
 
-        # Ob'ektni validatsiya qilish uchun serializer yaratamiz
-        serializer = EmployeePartialUpdateSerializer(employer, data=request.data, partial=True)
-
-        # Validatsiya tekshiruvi
-        if serializer.is_valid():
-            try:
-                with transaction.atomic():  # Xatolarni boshqarish uchun atomik tranzaktsiya
+            if serializer.is_valid():
+                with transaction.atomic():
                     serializer.save()
-                return Response(serializer.data, status=status.HTTP_200_OK)
-            except Exception as e:
-                return Response({"error": f"An error occurred: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
-        else:
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+                return Response(serializer.data)
+            return Response(serializer.errors, status=400)
+
+        except Employees.DoesNotExist:
+            return Response({"error": "Employee not found"}, status=404)
+        except Exception as e:
+            return Response({"error": str(e)}, status=500)
 
 
 class LengthsView(APIView):
@@ -136,11 +141,17 @@ class LengthsView(APIView):
     authentication_classes = [PHPJWTAuthentication]
 
     def get(self, request):
-        hodim = Employees.objects.filter(status='working', branch_id=request.user.employees.branch_id).count()
-        lids_active = Lid.objects.filter(
-            status='active'
-        ).count()
-        return Response({'hodim': hodim, 'lids_active': lids_active})
+        try:
+            hodim = Employees.objects.filter(
+                status='working',
+                branch_id=request.user.employees.branch_id
+            ).count()
 
-#
-#
+            lids_active = Lid.objects.filter(status='active').count()
+
+            return Response({
+                'hodim': hodim,
+                'lids_active': lids_active
+            })
+        except Exception as e:
+            return Response({"error": str(e)}, status=500)
