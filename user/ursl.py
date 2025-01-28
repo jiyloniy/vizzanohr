@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import RoleView, LidCreateView
+from .urls import RoleView, LidCreateView
 
 urlpatterns = [
     path('role/', RoleView.as_view(), name='role'),

@@ -23,13 +23,11 @@ schema_view = get_schema_view(
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('api/', include('employer.ursl')),
+    path('api/', include('employer.urls')),
     path('api/login/', LoginView.as_view()),
     path('api/', include('user.ursl')),
     path('api/export-employees/', ExportEmployeesExcel.as_view()),
 
-    path('swagger/', schema_view.with_ui('swagger', cache_timeout=0), name='schema-swagger-ui'),
-    path('redoc/', schema_view.with_ui('redoc', cache_timeout=0), name='schema-redoc'),
 ]
 
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
