@@ -23,7 +23,7 @@ schema_view = get_schema_view(
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('api/', include('attandance.ursl')),
+    path('api/', include('employer.ursl')),
     path('api/login/', LoginView.as_view()),
     path('api/', include('user.ursl')),
     path('api/export-employees/', ExportEmployeesExcel.as_view()),

@@ -19,7 +19,7 @@ class User(models.Model):
     role = models.ForeignKey(Role, on_delete=models.CASCADE)
     username = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
-    # branch = models.ForeignKey('attandance.Branch', on_delete=models.CASCADE, null=True, blank=True,
+    # branch = models.ForeignKey('employer.Branch', on_delete=models.CASCADE, null=True, blank=True,
     #                            related_name='users')
     updated_at = models.DateTimeField(auto_now=True)
 

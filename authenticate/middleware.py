@@ -13,6 +13,8 @@ import requests
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed
 from user.models import User
+
+
 def send_telegram_error(error_message, additional_info=""):
     """
     Telegram botga xato haqida xabar yuborish
@@ -35,13 +37,16 @@ def send_telegram_error(error_message, additional_info=""):
     except Exception as e:
         print(f"Error sending telegram message: {str(e)}")
 
+
 class PHPJWTAuthMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
         # Skip authentication for certain paths if needed
-        if request.path.startswith('/admin/') or request.path.startswith('/login/')or request.path.startswith('/api/login/') or request.path.startswith('/swagger/')or request.path.startswith('/media/') or request.path.startswith('/api/lids/') or request.path.startswith('/lids/'):
+        if request.path.startswith('/admin/') or request.path.startswith('/login/') or request.path.startswith(
+                '/api/login/') or request.path.startswith('/swagger/') or request.path.startswith(
+                '/media/') or request.path.startswith('/api/lids/') or request.path.startswith('/lids/'):
             return self.get_response(request)
 
         # Get token from Authorization header
@@ -58,7 +63,7 @@ class PHPJWTAuthMiddleware:
             }
             response = requests.get(url, headers=headers)
 
-            print('PHPJWTAuthMiddleware',response.status_code)
+            print('PHPJWTAuthMiddleware', response.status_code)
             # print('PHPJWTAuthMiddleware,JSON',response.json())
             if response.status_code != 200 and response.json().get('message', {}) == 'None':
                 return JsonResponse({'error': 'Invalid token'}, status=401)
@@ -73,9 +78,11 @@ class PHPJWTAuthMiddleware:
             user = User.objects.get(
                 username=user_data.get('username', '')  # To‘g‘ri yozuv
             )
+            branch_id = user.employee.branch_id
 
             # Attach user to request for view access
             request.user = user
+            request.branch_id = branch_id
             request.token = token
 
         except requests.RequestException as e:
@@ -90,7 +97,6 @@ class PHPJWTAuthMiddleware:
             return JsonResponse({"error": str(e)}, status=401)
 
         return self.get_response(request)
-
 
 #
 # as

@@ -1,0 +1,315 @@
+from django.db.transaction import atomic
+from rest_framework import serializers
+from rest_framework.serializers import ModelSerializer
+
+from employer.api.constants import EmployerStatus, ReserveStatus, EmployerType, PymentType
+from employer.api.utilits.usercreate import hash_password, create_user
+from employer.models.models import ReserveEmpolyer, SimpleEmployee, Employees, AUPEmployee
+from user.models import User, Role
+
+
+class UserRoleSerializer(serializers.Serializer):
+    username = serializers.CharField(default=None)
+    role = serializers.CharField(source='role.name', allow_null=True)
+    description = serializers.CharField(source='role.description', allow_null=True)
+
+
+class RoleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Role
+        fields = ['name', 'description']
+
+
+class ReserveEmpolyerSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ReserveEmpolyer
+        fields = '__all__'
+
+
+class SimpleEmployeeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SimpleEmployee
+        fields = '__all__'
+
+
+class AUPEmployeeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AUPEmployee
+        fields = '__all__'
+
+
+class EmployeeListSerializer(serializers.ModelSerializer):
+    reserve_employees = ReserveEmpolyerSerializer(read_only=True, allow_null=True)
+    simple_employees = SimpleEmployeeSerializer(read_only=True, allow_null=True)
+    aup_employees = AUPEmployeeSerializer(read_only=True, allow_null=True)
+    group = serializers.CharField(source='group.name', allow_null=True)
+    user = UserRoleSerializer(default=None)
+    img = serializers.SerializerMethodField()
+    branch = serializers.CharField(source='branch.name', allow_null=True)
+    department = serializers.CharField(source='department.name', allow_null=True)
+    hiring_date = serializers.DateTimeField(read_only=True, format="%Y-%m-%d")
+
+    class Meta:
+        model = Employees
+        fields = [
+            'id', 'name', 'phone', 'group', 'department', 'branch',
+            'user', 'type', 'payment_type', 'hiring_date', 'status',
+            'img', 'address', 'passport_number', 'comment', 'reserve_employees', 'simple_employees', 'aup_employees'
+        ]
+
+    def get_img(self, obj):
+        return str(obj.img.url) if obj.img else None
+
+
+class EmployeeListSerializer2(serializers.ModelSerializer):
+    reserve_employees = ReserveEmpolyerSerializer(read_only=True, allow_null=True)
+    simple_employees = SimpleEmployeeSerializer(read_only=True, allow_null=True)
+    # aup_employees = AUPEmployeeSerializer(read_only=True, allow_null=True)
+    group = serializers.CharField(source='group.name', allow_null=True)
+    user = UserRoleSerializer(default=None)
+    img = serializers.SerializerMethodField()
+    branch = serializers.CharField(source='branch.name', allow_null=True)
+    department = serializers.CharField(source='department.name', allow_null=True)
+    hiring_date = serializers.DateTimeField(read_only=True, format="%Y-%m-%d")
+
+    class Meta:
+        model = Employees
+        fields = [
+            'id', 'name', 'phone', 'group', 'department', 'branch',
+            'user', 'type', 'payment_type', 'hiring_date', 'status',
+            'img', 'address', 'passport_number', 'comment', 'reserve_employees', 'simple_employees',
+        ]
+
+    def get_img(self, obj):
+        return str(obj.img.url) if obj.img else None
+
+
+class EmlpyerSerializer(ModelSerializer):
+    group = serializers.IntegerField(allow_null=True, required=False)
+    user = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        required=False,
+        allow_null=True
+    )
+
+    role_data = RoleSerializer(read_only=True)
+    role = serializers.IntegerField(write_only=True, required=True)
+    hiring_date = serializers.DateTimeField(required=True)
+    branch_id = serializers.IntegerField(write_only=True, required=True)
+    start_date = serializers.DateTimeField(required=False)
+    end_date = serializers.DateTimeField(required=False)
+    starting_salary = serializers.DecimalField(allow_null=True, decimal_places=2, max_digits=10, required=False)
+    reserve_status = serializers.CharField(required=False, allow_blank=True)
+    comment = serializers.CharField(required=False, allow_blank=True)
+    position = serializers.CharField(required=False, allow_blank=True)
+    hourly_rate = serializers.DecimalField(allow_null=True, decimal_places=2, max_digits=10)
+    working_hours = serializers.DecimalField(allow_null=True, decimal_places=2, max_digits=10)
+    type = serializers.CharField(required=False, allow_blank=True)
+
+    department_id = serializers.IntegerField(required=True, allow_null=True)
+
+    class Meta:
+        model = Employees
+        fields = [
+            'id', 'name', 'phone', 'group', 'user', 'type',
+            'payment_type', 'hiring_date', 'status', 'img',
+            'address', 'passport_number', 'role', 'role_data', 'comment', 'branch_id',
+            'start_date', 'end_date', 'starting_salary',
+            'reserve_status', 'position',
+            'hourly_rate', 'working_hours', 'department_id'
+        ]
+
+    def validate(self, data):
+        print('valiidated_data', data)
+        passport_number = data.get('passport_number')
+        phone = data.get('phone')
+        if len(phone) < 12:
+            raise serializers.ValidationError({"phone": "telefon raqam 12 tadan ham bumasin "})
+        img = data.get('img')
+
+        if passport_number and Employees.objects.filter(passport_number=passport_number).exists():
+            raise serializers.ValidationError({"passport_number": "Passport number already exists"})
+
+        if img:
+            max_size = 20 * 1024 * 1024  # 20MB
+            if img.size > max_size:
+                raise serializers.ValidationError(
+                    {"img": f"Image size must not exceed 20MB. Current size: {img.size / 1024:.2f}KB"})
+
+            valid_content_types = ['image/jpeg', 'image/png']
+            if img.content_type not in valid_content_types:
+                raise serializers.ValidationError({"img": "Only JPEG or PNG images are allowed"})
+
+        employee_type = data.get('type')
+        print(employee_type, 'employee_type')
+        payment_type = data.get('payment_type')
+        status = data.get('status')
+
+        if status == EmployerStatus.RESERVE:
+            if employee_type == EmployerType.AUP:
+                raise serializers.ValidationError({"type": "AUP employees cannot be in reserve status"})
+
+            required_reserve_fields = ['start_date', 'end_date', 'starting_salary']
+            missing_fields = [field for field in required_reserve_fields if field not in data]
+            if missing_fields:
+                raise serializers.ValidationError({
+                    "missing_fields": f"Fields required for reserve status: {', '.join(missing_fields)}"
+                })
+
+        if employee_type == EmployerType.AUP:
+            if payment_type != PymentType.HOURLY:
+                raise serializers.ValidationError({"payment_type": "AUP employees must have hourly payment type"})
+
+            required_aup_fields = ['position', 'hourly_rate', 'working_hours']
+            missing_fields = [field for field in required_aup_fields if not data.get(field)]
+            if missing_fields:
+                raise serializers.ValidationError({
+                    "missing_fields": f"Fields required for AUP: {', '.join(missing_fields)}"
+                })
+
+        if employee_type == EmployerType.SIMPLE:
+            if payment_type == PymentType.HOURLY:
+                required_simple_fields = ['position', 'hourly_rate', 'working_hours']
+                missing_fields = [field for field in required_simple_fields if not data.get(field)]
+                if missing_fields:
+                    raise serializers.ValidationError({
+                        "missing_fields": f"Fields required for hourly SIMPLE employee: {', '.join(missing_fields)}"
+                    })
+
+        return data
+
+    def create(self, validated_data):
+        try:
+            with atomic():
+                password = validated_data.pop('phone')
+                role = validated_data.pop('role')
+                branch = validated_data.pop('branch_id')
+                employee_type = validated_data.get('type')
+                payment_type = validated_data.get('payment_type')
+
+                user = create_user(password, role, branch)
+                validated_data['user'] = user
+                validated_data['branch_id'] = branch
+                position = validated_data.pop('position', None)
+                hourly_rate = validated_data.pop('hourly_rate', None)
+                working_hours = validated_data.pop('working_hours', None)
+
+                employee = Employees.objects.create(
+                    user=user,
+                    status=validated_data.get('status', EmployerStatus.RESERVE),
+                    type=employee_type,
+                    payment_type=payment_type,
+                    name=validated_data.get('name'),
+                    phone=password,
+                    img=validated_data.get('img', None),
+                    hiring_date=validated_data.get('hiring_date'),
+                    address=validated_data.get('address', None),
+                    passport_number=validated_data.get('passport_number'),
+                    passport_code=validated_data.get('passport_code'),
+                    comment=validated_data.get('comment'),
+                    department_id=validated_data.get('department_id'),
+                    group_id=validated_data.get('group', None),
+                    branch_id=branch
+                )
+                print(employee.type)
+                employee_id = employee.id
+                if employee.type == 'aup':
+                    print(employee.id)
+                    AUPEmployee.objects.create(
+                        employee_id=employee_id,
+                        position=position,
+                        hourly_rate=hourly_rate,
+                        working_hours=working_hours,
+                    )
+                if employee.status == 'reserve':
+                    ReserveEmpolyer.objects.create(
+                        employee=employee,
+                        start_date=validated_data.get('start_date'),
+                        end_date=validated_data.get('end_date'),
+                        starting_salary=validated_data.get('starting_salary'),
+                        status=validated_data.get('reserve_status', ReserveStatus.TRAINING),
+                        comment=validated_data.get('comment')
+                    )
+                print(employee.type)
+                if employee.type == 'simple' and employee.type == 'hourly':
+                    SimpleEmployee.objects.create(
+                        employee=employee,
+                        position=position,
+                        hourly_rate=hourly_rate,
+                        working_hours=working_hours,
+                    )
+
+                return employee
+
+        except Exception as e:
+            raise serializers.ValidationError(str(e))
+
+
+class EmployeePartialUpdateSerializer(EmlpyerSerializer):
+    def update(self, instance, validated_data):
+        try:
+            with atomic():
+                old_type = instance.type
+                new_type = validated_data.get('type', old_type)
+                new_status = validated_data.get('status')
+
+                if any(key in validated_data for key in [ 'password', 'role']):
+                    self._update_user(instance, validated_data)
+
+                if old_type != new_type:
+                    self._handle_type_transition(instance, old_type, new_type, validated_data)
+
+                if new_status and instance.status != new_status:
+                    self._handle_status_change(instance, new_status, validated_data)
+
+                for attr, value in validated_data.items():
+                    if attr not in ['username', 'password', 'role', 'position', 'hourly_rate', 'working_hours']:
+                        setattr(instance, attr, value)
+
+                instance.save()
+                return instance
+
+        except Exception as e:
+            raise serializers.ValidationError(f"Error updating employee: {str(e)}")
+
+    def _update_user(self, instance, validated_data):
+        if instance.user:
+            if 'username' in validated_data:
+                instance.user.username = validated_data.pop('username')
+            if 'password' in validated_data:
+                instance.user.password = hash_password(validated_data.pop('password'))
+            if 'role' in validated_data:
+                instance.user.role_id = validated_data.pop('role')
+            instance.user.save()
+
+    def _handle_type_transition(self, instance, old_type, new_type, validated_data):
+        if old_type == EmployerType.AUP and new_type == EmployerType.SIMPLE:
+            AUPEmployee.objects.filter(employee=instance).delete()
+            if validated_data.get('payment_type') == PymentType.HOURLY:
+                SimpleEmployee.objects.create(
+                    employee=instance,
+                    position=validated_data.get('position'),
+                    hourly_rate=validated_data.get('hourly_rate'),
+                    working_hours=validated_data.get('working_hours')
+                )
+        elif old_type == EmployerType.SIMPLE and new_type == EmployerType.AUP:
+            SimpleEmployee.objects.filter(employee=instance).delete()
+            AUPEmployee.objects.create(
+                employee=instance,
+                position=validated_data['position'],
+                hourly_rate=validated_data['hourly_rate'],
+                working_hours=validated_data['working_hours']
+            )
+
+    def _handle_status_change(self, instance, new_status, validated_data):
+        if new_status == EmployerStatus.RESERVE:
+            ReserveEmpolyer.objects.create(
+                employee=instance,
+                start_date=validated_data.get('start_date'),
+                end_date=validated_data.get('end_date'),
+                starting_salary=validated_data.get('starting_salary'),
+                status=validated_data.get('reserve_status', ReserveStatus.TRAINING),
+                comment=validated_data.get('comment')
+            )
+        elif instance.status == EmployerStatus.RESERVE and new_status != EmployerStatus.RESERVE:
+            ReserveEmpolyer.objects.filter(employee=instance).delete()

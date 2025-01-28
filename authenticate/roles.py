@@ -13,12 +13,11 @@ class IsHr(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['hr'],
-            'POST': ['hr'],
-            'PUT': ['hr'],
-            'PATCH': ['hr']
+            'GET': ['hr', 'superhr'],
+            'POST': ['hr', 'superhr'],
+            'PUT': ['hr', 'superhr'],
+            'PATCH': ['hr', 'superhr']
         }
-        # print(request.user.role.name.lower(),'111111111111111111111111111111111111111111')
 
         # Check if user's role is in allowed roles for the current HTTP method
         return request.user.role.name.lower() in allowed_roles.get(request.method, [])
