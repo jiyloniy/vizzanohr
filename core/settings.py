@@ -35,6 +35,7 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'authenticate.middleware.PHPJWTAuthMiddleware',
+    'authenticate.middleware.ErrorHandlingMiddleware',
 
 ]
 

@@ -94,7 +94,7 @@ class ReserveEmpolyer(models.Model):
     employee = models.OneToOneField('Employees', on_delete=models.PROTECT, related_name='reserve_employees')
     start_date = models.DateField()
     end_date = models.DateField()
-    starting_salary = models.DecimalField(max_digits=2, decimal_places=2)
+    starting_salary = models.DecimalField(max_digits=10, decimal_places=2)
     status = models.CharField(max_length=55, choices=ReserveStatus.CHOICES, default=ReserveStatus.TRAINING)
     comment = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)

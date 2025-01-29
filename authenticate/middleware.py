@@ -1,3 +1,4 @@
+import socket
 import traceback
 from datetime import datetime
 
@@ -96,3 +97,63 @@ class PHPJWTAuthMiddleware:
             return JsonResponse({"error": str(e)}, status=401)
 
         return self.get_response(request)
+
+
+# utils.py faylida
+
+
+def send_telegram_error2(error_message, additional_info=""):
+    """
+    Telegram botga xato haqida xabar yuborish
+    """
+    bot_token = "6979196192:AAFWlb90gYFhmyfaCVjgdERVb0dIvjpF4UE"
+    chat_id = "6979196192"
+
+    hostname = socket.gethostname()
+    current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    message = f"""
+🔴 Error in System
+⏰ Time: {current_time}
+🖥 Server: {hostname}
+❌ Error: {error_message}
+📝 Details: {additional_info}
+"""
+
+    try:
+        url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+        data = {"chat_id": chat_id, "text": message, "parse_mode": "HTML"}
+        requests.post(url, data=data, timeout=5)
+    except Exception as e:
+        print(f"Error sending telegram message: {str(e)}")
+
+
+# middleware.py
+from .utils import send_telegram_error
+
+
+class ErrorHandlingMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        return response
+
+    def process_exception(self, request, exception):
+        # Production muhitda
+        # Xato haqida to'liq ma'lumot
+        error_info = {
+            'error_type': type(exception).__name__,
+            'error_message': str(exception),
+            'path': request.path,
+            'method': request.method,
+            'user': str(request.user),
+            'traceback': traceback.format_exc()
+        }
+
+        # Telegram botga yuborish
+        send_telegram_error2(
+            error_message=f"{error_info['error_type']}: {error_info['error_message']}",
+            additional_info=f"Path: {error_info['path']}\nMethod: {error_info['method']}\nUser: {error_info['user']}\n\nTraceback:\n{error_info['traceback']}"
+        )

@@ -39,9 +39,9 @@ class AUPEmployeeSerializer(serializers.ModelSerializer):
 
 
 class EmployeeListSerializer(serializers.ModelSerializer):
-    reserve_employees = ReserveEmpolyerSerializer(read_only=True, allow_null=True)
-    simple_employees = SimpleEmployeeSerializer(read_only=True, allow_null=True)
-    aup_employees = AUPEmployeeSerializer(read_only=True, allow_null=True)
+    reserv_employees = serializers.SerializerMethodField()
+    simple_employees = serializers.SerializerMethodField()
+    aup_employees = serializers.SerializerMethodField()
     group = serializers.CharField(source='group.name', allow_null=True)
     user = UserRoleSerializer(default=None)
     img = serializers.SerializerMethodField()
@@ -54,16 +54,30 @@ class EmployeeListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'phone', 'group', 'department', 'branch',
             'user', 'type', 'payment_type', 'hiring_date', 'status',
-            'img', 'address', 'passport_number', 'comment', 'reserve_employees', 'simple_employees', 'aup_employees'
+            'img', 'address', 'passport_number', 'passport_code', 'comment', 'reserv_employees', 'simple_employees',
+            'aup_employees'
         ]
+        depth = 1
 
-    def get_img(self, obj):
+    def get_img(self, obj: Employees):
         return str(obj.img.url) if obj.img else None
+
+    def get_reserv_employees(self, obj: Employees):
+        reserv = ReserveEmpolyer.objects.filter(employee=obj).first()
+        return ReserveEmpolyerSerializer(reserv).data
+
+    def get_simple_employees(self, obj: Employees):
+        simple = SimpleEmployee.objects.filter(employee=obj).first()
+        return SimpleEmployeeSerializer(simple).data
+
+    def get_aup_employees(self, obj: Employees):
+        aup = AUPEmployee.objects.filter(employee=obj).first()
+        return AUPEmployeeSerializer(aup).data
 
 
 class EmployeeListSerializer2(serializers.ModelSerializer):
-    reserve_employees = ReserveEmpolyerSerializer(read_only=True, allow_null=True)
-    simple_employees = SimpleEmployeeSerializer(read_only=True, allow_null=True)
+    reserv_employees = serializers.SerializerMethodField()
+    simple_employees = serializers.SerializerMethodField()
     # aup_employees = AUPEmployeeSerializer(read_only=True, allow_null=True)
     group = serializers.CharField(source='group.name', allow_null=True)
     user = UserRoleSerializer(default=None)
@@ -72,13 +86,22 @@ class EmployeeListSerializer2(serializers.ModelSerializer):
     department = serializers.CharField(source='department.name', allow_null=True)
     hiring_date = serializers.DateTimeField(read_only=True, format="%Y-%m-%d")
 
+    def get_reserv_employees(self, obj: Employees):
+        reserv = ReserveEmpolyer.objects.filter(employee=obj).first()
+        return ReserveEmpolyerSerializer(reserv).data
+
+    def get_simple_employees(self, obj: Employees):
+        simple = SimpleEmployee.objects.filter(employee=obj).first()
+        return SimpleEmployeeSerializer(simple).data
+
     class Meta:
         model = Employees
         fields = [
             'id', 'name', 'phone', 'group', 'department', 'branch',
             'user', 'type', 'payment_type', 'hiring_date', 'status',
-            'img', 'address', 'passport_number', 'comment', 'reserve_employees', 'simple_employees', 'passport_code'
+            'img', 'address', 'passport_number', 'comment', 'reserv_employees', 'simple_employees', 'passport_code'
         ]
+        depth = 1
 
     def get_img(self, obj):
         return str(obj.img.url) if obj.img else None
@@ -211,7 +234,7 @@ class EmlpyerSerializer(ModelSerializer):
                     group_id=validated_data.get('group', None),
                     branch_id=branch
                 )
-                print(employee.type)
+                print(3)
                 employee_id = employee.id
                 if employee.type == 'aup':
                     print(employee.id)
@@ -221,6 +244,7 @@ class EmlpyerSerializer(ModelSerializer):
                         hourly_rate=hourly_rate,
                         working_hours=working_hours,
                     )
+                print(2)
                 if employee.status == 'reserv':
                     ReserveEmpolyer.objects.create(
                         employee=employee,
@@ -230,12 +254,12 @@ class EmlpyerSerializer(ModelSerializer):
                         status=validated_data.get('reserv_status', ReserveStatus.TRAINING),
                         comment=validated_data.get('comment')
                     )
-                print(employee.type)
+                print(1)
                 if employee.type == 'simple' and employee.type == 'hourly':
                     SimpleEmployee.objects.create(
                         employee=employee,
                         position=position,
-                        hourly_rate=hourly_rate,
+                        hourly_rate=float(hourly_rate),
                         working_hours=working_hours,
                     )
 
