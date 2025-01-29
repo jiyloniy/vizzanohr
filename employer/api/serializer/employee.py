@@ -221,7 +221,7 @@ class EmlpyerSerializer(ModelSerializer):
                         hourly_rate=hourly_rate,
                         working_hours=working_hours,
                     )
-                if employee.status == 'reserve':
+                if employee.status == 'reserv':
                     ReserveEmpolyer.objects.create(
                         employee=employee,
                         start_date=validated_data.get('start_date'),
@@ -283,7 +283,7 @@ class EmployeePartialUpdateSerializer(EmlpyerSerializer):
             instance.user.save()
 
     def _handle_type_transition(self, instance, old_type, new_type, validated_data):
-        if old_type == EmployerType.AUP and new_type == EmployerType.SIMPLE:
+        if old_type == 'aup' and new_type == 'simple':
             AUPEmployee.objects.filter(employee=instance).delete()
             if validated_data.get('payment_type') == PymentType.HOURLY:
                 SimpleEmployee.objects.create(
@@ -292,7 +292,7 @@ class EmployeePartialUpdateSerializer(EmlpyerSerializer):
                     hourly_rate=validated_data.get('hourly_rate'),
                     working_hours=validated_data.get('working_hours')
                 )
-        elif old_type == EmployerType.SIMPLE and new_type == EmployerType.AUP:
+        elif old_type == 'simple' and new_type == 'aup':
             SimpleEmployee.objects.filter(employee=instance).delete()
             AUPEmployee.objects.create(
                 employee=instance,
@@ -302,14 +302,21 @@ class EmployeePartialUpdateSerializer(EmlpyerSerializer):
             )
 
     def _handle_status_change(self, instance, new_status, validated_data):
-        if new_status == EmployerStatus.RESERVE:
-            ReserveEmpolyer.objects.create(
-                employee=instance,
-                start_date=validated_data.get('start_date'),
-                end_date=validated_data.get('end_date'),
-                starting_salary=validated_data.get('starting_salary'),
-                status=validated_data.get('reserve_status', ReserveStatus.TRAINING),
-                comment=validated_data.get('comment')
+        if new_status == 'reserv':
+            # ReserveEmpolyer ni yangilash yoki yaratish
+            ReserveEmpolyer.objects.update_or_create(
+                employee=instance,  # filter qismi
+                defaults={
+                    'start_date': validated_data.get('start_date'),
+                    'end_date': validated_data.get('end_date'),
+                    'starting_salary': validated_data.get('starting_salary'),
+                    'status': validated_data.get('reserve_status', ReserveStatus.TRAINING),
+                    'comment': validated_data.get('comment')
+                }
             )
-        elif instance.status == EmployerStatus.RESERVE and new_status != EmployerStatus.RESERVE:
-            ReserveEmpolyer.objects.filter(employee=instance).delete()
+        elif instance.status == 'reserv' and new_status != 'reserv':
+            # Rezerv statusdan chiqqanda status ni o'zgartirish
+            reserve_employer = ReserveEmpolyer.objects.filter(employee=instance).first()
+            if reserve_employer:
+                reserve_employer.status = 'completed'
+                reserve_employer.save()
