@@ -203,8 +203,8 @@ class Attendance(models.Model):
     status = models.CharField(max_length=20, choices=ATTENDANCE_STATUS, default='PRESENT')
 
     # Ish soatlari
-    work_hours = models.DecimalField(max_digits=5, decimal_places=2, default=0)
-    overtime_hours = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    work_hours = models.DecimalField(max_digits=5, decimal_places=2, default=0)  # jami ish soati
+    overtime_hours = models.DecimalField(max_digits=5, decimal_places=2, default=0)  # qushimcha ishlagan soati
 
     # Qo'shimcha maydonlar (kengaytirish uchun)
     comment = models.TextField(null=True, blank=True)

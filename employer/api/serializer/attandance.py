@@ -1,6 +1,7 @@
+from django.db import transaction
 from rest_framework import serializers
-
-from employer.models.models import Attendance
+from decimal import Decimal
+from employer.models.models import Attendance, Salary
 
 
 class AttendanceSerializer(serializers.ModelSerializer):
@@ -23,3 +24,25 @@ class AttendanceSerializer(serializers.ModelSerializer):
                 "Chiqish vaqti kirish vaqtidan oldin bo'lishi mumkin emas"
             )
         return data
+
+    def update(self, instance: Attendance, validated_data):
+        try:
+            with transaction.atomic():
+                super().update(instance, validated_data)
+                # for attr, value in validated_data.items():
+                #     setattr(instance, attr, value)
+                if validated_data['check_out']:
+
+                    time_diff = instance.check_out - instance.check_in
+                    total_minut = Decimal(str(time_diff.total_seconds() / 60))
+                    if instance.employee.type == 'aup':
+                        woker_hourly = instance.employee.aup_employees.working_hours  # minutda  600
+                        hourly_rate = instance.employee.aup_employees.hourly_rate  # soatbay ish haqqi
+                        if  woker_hourly < total_minut:
+                            instance.work_hours = total_minut
+                            instance.overtime_hours = total_minut-woker_hourly
+                            if Salary.objects.filter(created_at=instance.created_at,employee=instance.employee).exists():
+                                salary = Salary.objects.filter(created_at=instance.created_at,employee=instance.employee).first()
+                                # salary.amount = total_minut *
+        except Exception as e:
+            raise serializers.ValidationError(f"Error updating employee: {str(e)}")

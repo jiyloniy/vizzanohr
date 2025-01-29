@@ -102,8 +102,8 @@ class EmlpyerSerializer(ModelSerializer):
     reserve_status = serializers.CharField(required=False, allow_blank=True)
     comment = serializers.CharField(required=False, allow_blank=True)
     position = serializers.CharField(required=False, allow_blank=True)
-    hourly_rate = serializers.DecimalField(allow_null=True, decimal_places=2, max_digits=10)
-    working_hours = serializers.DecimalField(allow_null=True, decimal_places=2, max_digits=10)
+    hourly_rate = serializers.DecimalField(required=False, allow_null=True, decimal_places=2, max_digits=10)
+    working_hours = serializers.DecimalField(required=False, allow_null=True, decimal_places=2, max_digits=10)
     type = serializers.CharField(required=False, allow_blank=True)
 
     department_id = serializers.IntegerField(required=True, allow_null=True)
@@ -253,7 +253,7 @@ class EmployeePartialUpdateSerializer(EmlpyerSerializer):
                 new_type = validated_data.get('type', old_type)
                 new_status = validated_data.get('status')
 
-                if any(key in validated_data for key in [ 'password', 'role']):
+                if any(key in validated_data for key in ['password', 'role']):
                     self._update_user(instance, validated_data)
 
                 if old_type != new_type:
