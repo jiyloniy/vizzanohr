@@ -69,6 +69,7 @@ class DepartmentView(BaseEmployeeView):
 
     def get(self, request, *args, **kwargs):
         branch_id = request.branch_id
+
         departments = self.get_queryset(branch_id)
         return ApiResponse.success(
             DepartmentSerializer(departments, many=True).data,
