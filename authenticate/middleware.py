@@ -78,7 +78,7 @@ class PHPJWTAuthMiddleware:
                 eror_m = 'Userni branch id si topilmadi '
                 add = 'Employerga brachnni biriktiring'
                 send_telegram_error(error_message=add, additional_info=add)
-                return JsonResponse({'error': 'Invalid token'}, status=401)
+                return JsonResponse({'error': 'Employerga brachnni biriktiring'}, status=401)
             # Attach user to request for view access
             request.user = user
             request.branch_id = branch_id
