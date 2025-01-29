@@ -73,7 +73,7 @@ class Employees(models.Model):
     hiring_date = models.DateTimeField()
     address = models.CharField(max_length=255)
     passport_number = models.CharField(max_length=255)
-    passport_code = models.IntegerField(default=0)
+    passport_code = models.CharField(max_length=255, default='111111111111111111')
     comment = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

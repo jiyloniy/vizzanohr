@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 
 from django.db import transaction
@@ -39,11 +40,13 @@ class AttendanceSerializer(serializers.ModelSerializer):
                     time_diff = instance.check_out - instance.check_in
                     total_minut = Decimal(str(time_diff.total_seconds() / 3600))
                     if instance.employee.type == 'aup':
-                        woker_hourly = instance.employee.aup_employees.working_hours  # soatda
+                        worker_hourly = instance.employee.aup_employees.working_hours  # soatda
                         hourly_rate = instance.employee.aup_employees.hourly_rate  # soatbay ish haqqi
-                        if woker_hourly < total_minut:  # qushimcha ishlagan vaqtni belgilash
+                        if worker_hourly < total_minut:  # qushimcha ishlagan vaqtni belgilash
                             instance.work_hours = total_minut
-                            instance.overtime_hours = total_minut - woker_hourly
+                            instance.overtime_hours = total_minut - worker_hourly
+                        else:
+                            instance.work_hours = total_minut
                         if Salary.objects.filter(created_at=instance.check_in,
                                                  employee=instance.employee).exists():
                             salary = Salary.objects.filter(created_at=instance.created_at,
@@ -58,8 +61,17 @@ class AttendanceSerializer(serializers.ModelSerializer):
                             )
                     if instance.employee.type == 'simple':
                         if instance.employee.status == 'reserv':
-                            salary = instance.employee.reserve_employees.starting_salary
-                            total_hours
+                            salary = instance.employee.reserve_employees.starting_salary  # reservni test davri uchun kelishilgan summasi
+                            amount = total_minut * salary  # ishlagan summasi
+                            # oddiy bir kunlik ishchini kunini hisoblash reserv uchun buni departmentdagi soatdan olinadi
+                            start_time = instance.employee.department.start_time
+                            end_time = instance.employee.department.end_time
+                            datetime1 = datetime.combine(datetime.today(), start_time)
+                            datetime2 = datetime.combine(datetime.today(), end_time)
+                            total = datetime2 - datetime1  # 500 minut
+                            # if total_minut > to
+
+
 
 
 
