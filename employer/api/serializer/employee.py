@@ -227,7 +227,7 @@ class EmlpyerSerializer(ModelSerializer):
                         start_date=validated_data.get('start_date'),
                         end_date=validated_data.get('end_date'),
                         starting_salary=validated_data.get('starting_salary'),
-                        status=validated_data.get('reserve_status', ReserveStatus.TRAINING),
+                        status=validated_data.get('reserv_status', ReserveStatus.TRAINING),
                         comment=validated_data.get('comment')
                     )
                 print(employee.type)
@@ -310,7 +310,7 @@ class EmployeePartialUpdateSerializer(EmlpyerSerializer):
                     'start_date': validated_data.get('start_date'),
                     'end_date': validated_data.get('end_date'),
                     'starting_salary': validated_data.get('starting_salary'),
-                    'status': validated_data.get('reserve_status', ReserveStatus.TRAINING),
+                    'status': validated_data.get('reserv_status', ReserveStatus.TRAINING),
                     'comment': validated_data.get('comment')
                 }
             )
