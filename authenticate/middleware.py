@@ -1,17 +1,10 @@
-import requests
-from django.http import JsonResponse
-from user.models import User
-import requests
-from django.http import JsonResponse
-from django.conf import settings
 import traceback
-from datetime import datetime
-import requests
 from datetime import datetime
 
 import requests
-from rest_framework.authentication import BaseAuthentication
-from rest_framework.exceptions import AuthenticationFailed
+from django.http import JsonResponse
+
+from employer.models.models import Employees
 from user.models import User
 
 
@@ -46,7 +39,7 @@ class PHPJWTAuthMiddleware:
         # Skip authentication for certain paths if needed
         if request.path.startswith('/admin/') or request.path.startswith('/login/') or request.path.startswith(
                 '/api/login/') or request.path.startswith('/swagger/') or request.path.startswith(
-                '/media/') or request.path.startswith('/api/lids/') or request.path.startswith('/lids/'):
+            '/media/') or request.path.startswith('/api/lids/') or request.path.startswith('/lids/'):
             return self.get_response(request)
 
         # Get token from Authorization header
@@ -78,11 +71,11 @@ class PHPJWTAuthMiddleware:
             user = User.objects.get(
                 username=user_data.get('username', '')  # To‘g‘ri yozuv
             )
-            branch_id = user.employee.branch_id
+            employer = Employees.objects.get(user=user)
 
             # Attach user to request for view access
             request.user = user
-            request.branch_id = branch_id
+            request.branch_id = employer.branch_id
             request.token = token
 
         except requests.RequestException as e:
