@@ -77,7 +77,7 @@ class EmployeeListSerializer2(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'phone', 'group', 'department', 'branch',
             'user', 'type', 'payment_type', 'hiring_date', 'status',
-            'img', 'address', 'passport_number', 'comment', 'reserve_employees', 'simple_employees',
+            'img', 'address', 'passport_number', 'comment', 'reserve_employees', 'simple_employees', 'passport_code'
         ]
 
     def get_img(self, obj):
@@ -115,7 +115,7 @@ class EmlpyerSerializer(ModelSerializer):
             'payment_type', 'hiring_date', 'status', 'img',
             'address', 'passport_number', 'role', 'role_data', 'comment', 'branch_id',
             'start_date', 'end_date', 'starting_salary',
-            'reserve_status', 'position',
+            'reserve_status', 'position', 'passport_code',
             'hourly_rate', 'working_hours', 'department_id'
         ]
 

@@ -46,6 +46,9 @@ class Departament(models.Model):
     name = models.CharField(max_length=255)
     branch = models.ForeignKey(Branch, on_delete=models.CASCADE)
     responsible_user = models.ForeignKey('user.User', on_delete=models.CASCADE)
+    start_time = models.TimeField(default='07:30:00')
+    end_time = models.TimeField(default='17:30:00')
+    break_time = models.IntegerField(default=100)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -134,22 +137,6 @@ class AUPEmployee(models.Model):
         managed = True
 
 
-class Salary(models.Model):
-    employee = models.OneToOneField('Employees', on_delete=models.PROTECT)
-    amount = models.DecimalField(max_digits=10, decimal_places=2)
-    date = models.DateField()
-    paid = models.BooleanField(default=False)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    def __str__(self):
-        return self.employee.name
-
-    class Meta:
-        db_table = 'salary'
-        managed = True
-
-
 class Group(models.Model):
     name = models.CharField(max_length=255)
     responsible_user = models.ForeignKey('user.User', on_delete=models.CASCADE)
@@ -218,27 +205,27 @@ class Attendance(models.Model):
     def __str__(self):
         return f"{self.employee.name} - {self.date}"
 
-    def save(self, *args, **kwargs):
-        """
-        Ish soatlarini hisoblash
-        """
-        if self.check_out and self.check_in:
-            # Ish vaqtini hisoblash
-            time_diff = self.check_out - self.check_in
-            total_hours = time_diff.total_seconds() / 3600  # Soatlarga konvertatsiya
-
-            # Standart ish kuni (8 soat)
-            standard_hours = 8
-
-            # Oddiy va qo'shimcha soatlarni hisoblash
-            if total_hours <= standard_hours:
-                self.work_hours = total_hours
-                self.overtime_hours = 0
-            else:
-                self.work_hours = standard_hours
-                self.overtime_hours = total_hours - standard_hours
-
-        super().save(*args, **kwargs)
+    # def save(self, *args, **kwargs):
+    #     """
+    #     Ish soatlarini hisoblash
+    #     """
+    #     if self.check_out and self.check_in:
+    #         # Ish vaqtini hisoblash
+    #         time_diff = self.check_out - self.check_in
+    #         total_hours = time_diff.total_seconds() / 3600  # Soatlarga konvertatsiya
+    #
+    #         # Standart ish kuni (8 soat)
+    #         standard_hours = 8
+    #
+    #         # Oddiy va qo'shimcha soatlarni hisoblash
+    #         if total_hours <= standard_hours:
+    #             self.work_hours = total_hours
+    #             self.overtime_hours = 0
+    #         else:
+    #             self.work_hours = standard_hours
+    #             self.overtime_hours = total_hours - standard_hours
+    #
+    #     super().save(*args, **kwargs)
 
     @property
     def total_hours(self):

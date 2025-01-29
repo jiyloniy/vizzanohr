@@ -3,6 +3,7 @@ from django.db.models import Max
 
 from user.models import User
 
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
 
@@ -40,12 +41,17 @@ def generate_username(branch_id: int) -> str:
     # Yangi tartib raqamini hisoblash
     new_sequence = sequence_number + 1
 
-    if new_sequence <= 999:
-        # 3 xonali raqam uchun
-        return f"{branch_id}{new_sequence:03d}"
-    else:
-        # 4 va undan ko'p xonali raqamlar uchun
-        return f"{branch_id}{new_sequence}"
+    new_username = f"{branch_id}{new_sequence:03d}"
+
+    # Username band bo'lsa, keyingisini olish
+    while User.objects.filter(username=new_username).exists():
+        new_sequence += 1
+        if new_sequence <= 999:
+            new_username = f"{branch_id}{new_sequence:03d}"
+        else:
+            new_username = f"{branch_id}{new_sequence}"
+
+    return new_username
 
 
 def create_user(password: str, role: int, branch_id: int) -> User:

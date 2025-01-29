@@ -1,7 +1,10 @@
+from decimal import Decimal
+
 from django.db import transaction
 from rest_framework import serializers
-from decimal import Decimal
-from employer.models.models import Attendance, Salary
+
+from employer.models.models import Attendance
+from employer.models.salary import Salary
 
 
 class AttendanceSerializer(serializers.ModelSerializer):
@@ -34,15 +37,32 @@ class AttendanceSerializer(serializers.ModelSerializer):
                 if validated_data['check_out']:
 
                     time_diff = instance.check_out - instance.check_in
-                    total_minut = Decimal(str(time_diff.total_seconds() / 60))
+                    total_minut = Decimal(str(time_diff.total_seconds() / 3600))
                     if instance.employee.type == 'aup':
-                        woker_hourly = instance.employee.aup_employees.working_hours  # minutda  600
+                        woker_hourly = instance.employee.aup_employees.working_hours  # soatda
                         hourly_rate = instance.employee.aup_employees.hourly_rate  # soatbay ish haqqi
-                        if  woker_hourly < total_minut:
+                        if woker_hourly < total_minut:  # qushimcha ishlagan vaqtni belgilash
                             instance.work_hours = total_minut
-                            instance.overtime_hours = total_minut-woker_hourly
-                            if Salary.objects.filter(created_at=instance.created_at,employee=instance.employee).exists():
-                                salary = Salary.objects.filter(created_at=instance.created_at,employee=instance.employee).first()
-                                # salary.amount = total_minut *
+                            instance.overtime_hours = total_minut - woker_hourly
+                        if Salary.objects.filter(created_at=instance.check_in,
+                                                 employee=instance.employee).exists():
+                            salary = Salary.objects.filter(created_at=instance.created_at,
+                                                           employee=instance.employee).first()
+                            salary.amount = total_minut * hourly_rate
+                            salary.save()
+                        else:
+                            Salary.objects.create(
+                                employee=instance.employee,
+                                amount=total_minut * hourly_rate,
+                                date=instance.check_in
+                            )
+                    if instance.employee.type == 'simple':
+                        if instance.employee.status == 'reserv':
+                            salary = instance.employee.reserve_employees.starting_salary
+                            total_hours
+
+
+
+
         except Exception as e:
             raise serializers.ValidationError(f"Error updating employee: {str(e)}")
