@@ -162,6 +162,12 @@ class EmployeeDetailView(BaseEmployeeView):
 
     def patch(self, request, pk):
         employee = self.get_object(pk, )
+        if request.data is None:
+            raise ApiResponse.error(
+                {
+                    'detail': 'Employee not found',
+                }
+            )
         serializer = EmployeePartialUpdateSerializer(
             employee,
             data=request.data,
