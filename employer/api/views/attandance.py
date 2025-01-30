@@ -280,13 +280,13 @@ class AttendanceBulkCreateView(BaseEmployeeView):
             )
 
 
-class DepartamenVew(BaseEmployeeView):
+class DepartamenVew2(BaseEmployeeView):
     def get(self, request, pk):
         try:
             branch_id = request.branch_id
-            employers = Employees.objects.filter(branch_id=branch_id)
-            department_employers = employers.filter(department_id=pk)
-            data = EmployeerSer(department_employers, many=True).data
+            employers = Employees.objects.filter(branch_id=branch_id, status='working', department_id=pk)
+            data = EmployeerSer(employers, many=True).data
+
             return ApiResponse.success(
                 data,
                 status=status.HTTP_200_OK

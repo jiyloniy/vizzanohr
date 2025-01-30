@@ -205,27 +205,6 @@ class Attendance(models.Model):
     def __str__(self):
         return f"{self.employee.name} - {self.date}"
 
-    # def save(self, *args, **kwargs):
-    #     """
-    #     Ish soatlarini hisoblash
-    #     """
-    #     if self.check_out and self.check_in:
-    #         # Ish vaqtini hisoblash
-    #         time_diff = self.check_out - self.check_in
-    #         total_hours = time_diff.total_seconds() / 3600  # Soatlarga konvertatsiya
-    #
-    #         # Standart ish kuni (8 soat)
-    #         standard_hours = 8
-    #
-    #         # Oddiy va qo'shimcha soatlarni hisoblash
-    #         if total_hours <= standard_hours:
-    #             self.work_hours = total_hours
-    #             self.overtime_hours = 0
-    #         else:
-    #             self.work_hours = standard_hours
-    #             self.overtime_hours = total_hours - standard_hours
-    #
-    #     super().save(*args, **kwargs)
 
     @property
     def total_hours(self):

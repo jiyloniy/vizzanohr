@@ -10,12 +10,16 @@ from employer.models.salary import Salary
 
 class AttendanceSerializer(serializers.ModelSerializer):
     total_hours = serializers.FloatField(read_only=True)
-    employee_name = serializers.CharField(source='employee.name', read_only=True)
+    name = serializers.CharField(source='employee.name', read_only=True)
+    type = serializers.CharField(source='employer.type', read_only=True)
+    img = serializers.CharField(source='employer.img', read_only=True)
+    group = serializers.CharField(source='employer.group.name', read_only=True)
+    status = serializers.CharField(source='employer.status', read_only=True)
 
     class Meta:
         model = Attendance
         fields = [
-            'id', 'employee', 'employee_name', 'date',
+            'id', 'employee', 'name', 'type', 'img', 'group', 'date', 'status',
             'check_in', 'check_out', 'status',
             'work_hours', 'overtime_hours', 'total_hours',
             'comment', 'created_at', 'updated_at'

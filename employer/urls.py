@@ -1,13 +1,14 @@
 from django.urls import path
 
-from employer.api.views.attandance import AttendanceView, DepartamenVew
+from employer.api.views.attandance import AttendanceView, DepartamenVew2
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, EmployeeBulkUpdateView, \
-    EmployeeFilterView, GroupView
+    EmployeeFilterView, DepartmentView, GroupView
 
 urlpatterns = [
     path('employer/', EmployeeListCreateView.as_view(), name='employer'),
-    path('department/', EmployeeListCreateView.as_view(), name='employer'),
-    path('department/<int:pk>/attendance/', DepartamenVew.as_view(), name='attendance-department'),
+    path('employer/', EmployeeListCreateView.as_view(), name='employer'),
+    path('department/', DepartmentView.as_view(), name='employer'),
+    path('department/<int:pk>/attendance/', DepartamenVew2.as_view(), name='employer'),
     path('department/<int:pk>/', GroupView.as_view(), name='employer'),
     path('employer/<int:pk>/', EmployeeDetailView.as_view(), name='employer_detail'),
     path('employer/<int:pk>/bulk/', EmployeeBulkUpdateView.as_view(), name='employer_detail'),

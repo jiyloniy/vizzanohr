@@ -3,7 +3,6 @@ from rest_framework import serializers
 from rest_framework.serializers import ModelSerializer
 
 from employer.api.constants import EmployerStatus, ReserveStatus, EmployerType, PymentType
-from employer.api.serializer.departments import GroupSerializer
 from employer.api.utilits.usercreate import hash_password, create_user
 from employer.models.models import ReserveEmpolyer, SimpleEmployee, Employees, AUPEmployee
 from user.models import User, Role
@@ -79,12 +78,13 @@ class EmployeeListSerializer(serializers.ModelSerializer):
 class EmployeeListSerializer2(serializers.ModelSerializer):
     reserv_employees = serializers.SerializerMethodField()
     simple_employees = serializers.SerializerMethodField()
-    # aup_employees = AUPEmployeeSerializer(read_only=True, allow_null=True)
     group = serializers.CharField(source='group.name', allow_null=True)
+    group_id = serializers.CharField(source='group.id', allow_null=True)
     user = UserRoleSerializer(default=None)
     img = serializers.SerializerMethodField()
     branch = serializers.CharField(source='branch.name', allow_null=True)
     department = serializers.CharField(source='department.name', allow_null=True)
+    department_id = serializers.CharField(source='department.id', allow_null=True)
     hiring_date = serializers.DateTimeField(read_only=True, format="%Y-%m-%d")
 
     def get_reserv_employees(self, obj: Employees):
@@ -348,9 +348,8 @@ class EmployeePartialUpdateSerializer(EmlpyerSerializer):
 
 
 class EmployeerSer(serializers.ModelSerializer):
-    user = UserRoleSerializer(default=None)
-    group = GroupSerializer(default=None)
+    group = serializers.CharField(source='group.name', read_only=True)
 
     class Meta:
         model = Employees
-        fields = ['name', 'user', 'type', 'img', 'group', 'status']
+        fields = ['id', 'name', 'type', 'img', 'group', 'status']
