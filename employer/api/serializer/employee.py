@@ -44,6 +44,8 @@ class EmployeeListSerializer(serializers.ModelSerializer):
     aup_employees = serializers.SerializerMethodField()
     group = serializers.CharField(source='group.name', allow_null=True)
     user = UserRoleSerializer(default=None)
+    group_id = serializers.CharField(source='group.id', allow_null=True)
+    department_id = serializers.CharField(source='department.id', allow_null=True)
     img = serializers.SerializerMethodField()
     branch = serializers.CharField(source='branch.name', allow_null=True)
     department = serializers.CharField(source='department.name', allow_null=True)
@@ -52,7 +54,7 @@ class EmployeeListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Employees
         fields = [
-            'id', 'name', 'phone', 'group', 'department', 'branch',
+            'id', 'name', 'phone', 'group', 'department', 'branch', 'group_id', 'department_id',
             'user', 'type', 'payment_type', 'hiring_date', 'status',
             'img', 'address', 'passport_number', 'passport_code', 'comment', 'reserv_employees', 'simple_employees',
             'aup_employees'

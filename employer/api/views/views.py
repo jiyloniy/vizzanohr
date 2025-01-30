@@ -152,7 +152,7 @@ class EmployeeDetailView(BaseEmployeeView):
             raise ApiResponse.error(
                 {'detail': 'Employee not found branch id not match'},
             )
-        if request.user.role.name.lower() != 'ceo':
+        if request.user.role.name.lower() == 'ceo':
             serializer = EmployeeListSerializer(employee)
         else:
             serializer = EmployeeListSerializer2(employee)
