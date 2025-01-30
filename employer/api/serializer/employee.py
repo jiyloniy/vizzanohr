@@ -255,7 +255,7 @@ class EmlpyerSerializer(ModelSerializer):
                         comment=validated_data.get('comment')
                     )
                 print(1)
-                if employee.type == 'simple' and employee.type == 'hourly':
+                if employee.type == 'simple' and employee.payment_type == 'hourly':
                     SimpleEmployee.objects.create(
                         employee=employee,
                         position=position,
