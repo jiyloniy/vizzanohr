@@ -16,7 +16,7 @@ class IsHr(BasePermission):
             'GET': ['hr', 'superhr'],
             'POST': ['hr', 'superhr'],
             'PUT': ['hr', 'superhr'],
-            'PATCH': ['hr', 'superhr']
+            'PATCH': ['hr', 'superhr'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
@@ -35,7 +35,4 @@ class IshHrGroup(IsHr):
 class IsHrOrAnonim(BasePermission):
 
     def has_permission(self, request, view):
-        # Check if user has appropriate role
         return True
-
-# asd

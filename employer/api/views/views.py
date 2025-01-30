@@ -142,6 +142,8 @@ class EmployeeListCreateView(BaseEmployeeView):
 
 
 class EmployeeDetailView(BaseEmployeeView):
+    permission_classes = [IsHr]
+
     def get_object(self, pk):
         return get_object_or_404(Employees, pk=pk)
 
@@ -185,33 +187,6 @@ class EmployeeDetailView(BaseEmployeeView):
 
 
 # For bulk operations if needed
-class EmployeeBulkUpdateView(BaseEmployeeView):
-    def put(self, request):
-        employee_ids = request.data.get('employee_ids', [])
-        update_data = request.data.get('update_data', {})
-
-        if not employee_ids or not update_data:
-            return ApiResponse.error(
-                {'detail': 'Both employee_ids and update_data are required'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        try:
-            with atomic():
-                employees = Employees.objects.filter(
-                    branch_id=request.branch_id,
-                    id__in=employee_ids
-                )
-                updated_count = employees.update(**update_data)
-
-                return ApiResponse.success({
-                    'detail': f'Successfully updated {updated_count} employees'
-                })
-        except Exception as e:
-            return ApiResponse.error(
-                {'detail': str(e)},
-                status=status.HTTP_400_BAD_REQUEST
-            )
 
 
 class EmployeeFilterView(BaseEmployeeView):

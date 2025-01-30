@@ -78,7 +78,7 @@ class PHPJWTAuthMiddleware:
             else:
                 eror_m = 'Userni branch id si topilmadi '
                 add = 'Employerga brachnni biriktiring'
-                send_telegram_error(error_message=add, additional_info=add)
+                send_telegram_error(error_message=add, additional_info=eror_m)
                 return JsonResponse({'error': 'Employerga brachnni biriktiring'}, status=401)
             # Attach user to request for view access
             request.user = user

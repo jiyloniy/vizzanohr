@@ -11,6 +11,7 @@ from user.models import User, Role
 class UserRoleSerializer(serializers.Serializer):
     username = serializers.CharField(default=None)
     role = serializers.CharField(source='role.name', allow_null=True)
+    role_id = serializers.CharField(source='role.id', allow_null=True)
     description = serializers.CharField(source='role.description', allow_null=True)
 
 
