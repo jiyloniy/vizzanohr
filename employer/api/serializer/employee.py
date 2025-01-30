@@ -98,7 +98,7 @@ class EmployeeListSerializer2(serializers.ModelSerializer):
     class Meta:
         model = Employees
         fields = [
-            'id', 'name', 'phone', 'group', 'department', 'branch',
+            'id', 'name', 'phone', 'group', 'department', 'branch', 'department_id', 'group_id',
             'user', 'type', 'payment_type', 'hiring_date', 'status',
             'img', 'address', 'passport_number', 'comment', 'reserv_employees', 'simple_employees', 'passport_code'
         ]
