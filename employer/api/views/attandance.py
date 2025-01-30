@@ -1,135 +1,34 @@
-from django.db.transaction import atomic
+from datetime import datetime, timedelta
+
+from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 
 from employer.api.response import ApiResponse
-from employer.api.serializer.attandance import AttendanceSerializer
 from employer.api.serializer.employee import EmployeerSer
+from employer.api.utilits.salary import AttendanceSalaryCalculator
+from employer.api.validator.attance import AttendanceCreateValidator
 from employer.api.views.views import BaseEmployeeView
 from employer.models.models import Attendance, Employees
 
 
 class AttendanceView(BaseEmployeeView):
-    serializer_class = AttendanceSerializer
 
     def get_attendance_object(self, attendance_id, branch_id):
         """Get attendance object with validation"""
         try:
             queryset = self.get_queryset(branch_id)
             return get_object_or_404(
-                Attendance.objects.filter(employee__in=queryset),
-                id=attendance_id
+                Attendance,
+                employee__in=queryset.values_list('id', flat=True),
+                id=attendance_id,
             )
         except Exception as e:
             return ApiResponse.error(
                 {'detail': f'Davomat topilmadi: {str(e)}'},
                 status=status.HTTP_404_NOT_FOUND
-            )
-
-
-class AttendanceBulkCreateView(BaseEmployeeView):
-    serializer_class = AttendanceSerializer
-
-    def post(self, request):
-        """
-        POST /api/attendance/bulk/ - Ko'p sonli davomatlarni bir vaqtda yaratish
-
-        Request body format:
-        {
-            "attendances": [
-                {
-                    "employee": 1,
-                    "check_in": "2024-01-15T09:00:00",
-                    "check_out": "2024-01-15T18:00:00",
-                    "comment": "Normal ish kuni"
-                },
-                ...
-            ]
-        }
-        """
-        try:
-            with atomic():
-                branch_id = request.user.employee.branch.id
-                employees = self.get_queryset(branch_id)
-
-                # Request dan davomatlar ro'yxatini olish
-                attendance_data = request.data.get('attendances', [])
-
-                if not attendance_data:
-                    return ApiResponse.error(
-                        {'detail': "Davomat ma'lumotlari topilmadi"},
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
-                # Xodimlarni tekshirish
-                employee_ids = [data.get('employee') for data in attendance_data]
-                valid_employees = set(employees.values_list('id', flat=True))
-                invalid_employees = set(employee_ids) - valid_employees
-
-                if invalid_employees:
-                    return ApiResponse.error(
-                        {
-                            'detail': "Ba'zi xodimlar sizning filialingizga tegishli emas",
-                            'invalid_employee_ids': list(invalid_employees)
-                        },
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
-                # Har bir davomatni validatsiya qilish va saqlash
-                created_attendances = []
-                errors = []
-
-                for index, data in enumerate(attendance_data):
-                    try:
-                        serializer = self.serializer_class(data=data)
-                        serializer.is_valid(raise_exception=True)
-                        attendance = serializer.save()
-                        created_attendances.append(attendance)
-                    except Exception as e:
-                        errors.append({
-                            'index': index,
-                            'employee_id': data.get('employee'),
-                            'error': str(e)
-                        })
-
-                # Statistika tayyorlash
-                response_stats = {
-                    'total_submitted': len(attendance_data),
-                    'successfully_created': len(created_attendances),
-                    'failed': len(errors),
-                    'status_distribution': {}
-                }
-
-                # Status bo'yicha statistika
-                for attendance in created_attendances:
-                    status_name = attendance.status
-                    response_stats['status_distribution'][status_name] = \
-                        response_stats['status_distribution'].get(status_name, 0) + 1
-
-                response_data = {
-                    'attendances': self.serializer_class(
-                        created_attendances,
-                        many=True
-                    ).data,
-                    'statistics': response_stats
-                }
-
-                if errors:
-                    response_data['errors'] = errors
-                    return ApiResponse.success(
-                        response_data,
-                        status=status.HTTP_207_MULTI_STATUS
-                    )
-
-                return ApiResponse.success(
-                    response_data,
-                    status=status.HTTP_201_CREATED
-                )
-
-        except Exception as e:
-            return ApiResponse.error(
-                {'detail': str(e)},
-                status=status.HTTP_400_BAD_REQUEST
             )
 
 
@@ -148,3 +47,107 @@ class DepartamenVew2(BaseEmployeeView):
             return ApiResponse.error(
                 {'detail': str(e)},
             )
+
+
+class AttendanceBulkCreateView(AttendanceView):
+    def post(self, request):
+        """Bir nechta davomat ma'lumotlarini yaratish."""
+        try:
+            attendance_data = request.data.get('attendance', [])
+
+            # Validatsiyadan o'tkazish
+            validator = AttendanceCreateValidator(attendance_data, request.branch_id)
+            validator.validate()
+
+            with transaction.atomic():
+                attendances = []
+                salary_calculations = []
+
+                for item in attendance_data:
+                    # Davomat yaratish
+                    attendance = self._create_attendance(item, request.branch_id)
+                    attendances.append(attendance)
+
+                    # Agar check_out bo'lsa ish haqini hisoblash
+                    if attendance.check_out and attendance.status != 'ABSENT':
+                        salary_info = self._calculate_salary(attendance)
+                        salary_calculations.append(salary_info)
+
+                # Bulk create
+                created = Attendance.objects.bulk_create(attendances)
+
+                response_data = {
+                    'detail': "Davomat ma'lumotlari muvaffaqiyatli saqlandi",
+                    'count': len(created),
+                }
+
+                if salary_calculations:
+                    response_data['salary_calculations'] = salary_calculations
+
+                return ApiResponse.success(response_data)
+
+        except ValidationError as e:
+            return ApiResponse.error(str(e), status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return ApiResponse.error(
+                {'detail': str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    def _create_attendance(self, item, branch_id):
+        """Davomat yaratish va statusni aniqlash"""
+        attendance = Attendance(
+            employee_id=item['employee'],
+            status=item['status'],
+            date=timezone.now().date(),
+            branch_id=branch_id,
+            comment=item.get('comment')
+        )
+
+        if item['status'] != 'ABSENT':
+            # Xodim ma'lumotlarini olish
+            employee = Employees.objects.select_related('department').get(id=item['employee'])
+            department = employee.department
+
+            # Kirish vaqtini o'rnatish
+            check_in_time = datetime.strptime(item['check_in'], '%H:%M').time()
+            attendance.check_in = datetime.combine(timezone.now().date(), check_in_time)
+
+            # Kechikishni tekshirish
+            dept_start_time = department.start_time
+            late_threshold = datetime.combine(
+                timezone.now().date(),
+                dept_start_time
+            ) + timedelta(minutes=15)
+
+            if check_in_time > late_threshold.time():
+                attendance.status = 'LATE'
+
+            # Chiqish vaqtini o'rnatish
+            if item.get('check_out'):
+                check_out_time = datetime.strptime(item['check_out'], '%H:%M').time()
+                attendance.check_out = datetime.combine(
+                    timezone.now().date(),
+                    check_out_time
+                )
+
+                # Qo'shimcha ishlashni tekshirish
+                if check_out_time > department.end_time:
+                    attendance.status = 'OVERTIME'
+
+        return attendance
+
+    def _calculate_salary(self, attendance):
+        """Ish haqi hisoblash"""
+        calculator = AttendanceSalaryCalculator(attendance)
+        salary_amount = calculator.calculate()
+
+        return {
+            'employee_id': attendance.employee_id,
+            'status': attendance.status,
+            'check_in': attendance.check_in.strftime('%H:%M'),
+            'check_out': attendance.check_out.strftime('%H:%M') if attendance.check_out else None,
+            'work_hours': float(attendance.work_hours),
+            'overtime_hours': float(attendance.overtime_hours),
+            'salary_amount': str(salary_amount) if salary_amount else None
+        }

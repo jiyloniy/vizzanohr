@@ -107,7 +107,7 @@ def send_telegram_error2(error_message, additional_info=""):
     Telegram botga xato haqida xabar yuborish
     """
     bot_token = "6979196192:AAFWlb90gYFhmyfaCVjgdERVb0dIvjpF4UE"
-    chat_id = "6979196192"
+    chat_id = "1702651852"
 
     hostname = socket.gethostname()
     current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")

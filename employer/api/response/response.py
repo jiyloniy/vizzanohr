@@ -4,6 +4,8 @@ from datetime import datetime
 import requests
 from rest_framework.response import Response
 
+from authenticate.middleware import send_telegram_error2
+
 
 def send_telegram_error(error_message, additional_info=""):
     """
@@ -40,7 +42,7 @@ class ApiResponse:
 
     @staticmethod
     def error(message, status=400):
-        send_telegram_error(error_message=str(message))
+        send_telegram_error2(error_message=str(message))
 
         print('EROR', message)
 

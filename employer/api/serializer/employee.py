@@ -273,14 +273,173 @@ class EmlpyerSerializer(ModelSerializer):
             raise serializers.ValidationError(str(e))
 
 
-class EmployeePartialUpdateSerializer(EmlpyerSerializer):
+class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
+    group = serializers.IntegerField(allow_null=True, required=False)
+    group_id = serializers.IntegerField(allow_null=True, required=False)
+    user = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        required=False,
+        allow_null=True
+    )
+
+    role_data = RoleSerializer(read_only=True)
+    role = serializers.IntegerField(write_only=True, required=False)
+    hiring_date = serializers.DateTimeField(required=False)
+    branch_id = serializers.IntegerField(write_only=True, required=False)
+    start_date = serializers.DateTimeField(required=False)
+    end_date = serializers.DateTimeField(required=False)
+    starting_salary = serializers.DecimalField(allow_null=True, decimal_places=2, max_digits=10, required=False)
+    reserve_status = serializers.CharField(required=False, allow_blank=True)
+    comment = serializers.CharField(required=False, allow_blank=True)
+    position = serializers.CharField(required=False, allow_blank=True)
+    hourly_rate = serializers.DecimalField(required=False, allow_null=True, decimal_places=2, max_digits=10)
+    working_hours = serializers.DecimalField(required=False, allow_null=True, decimal_places=2, max_digits=10)
+    type = serializers.CharField(required=False, allow_blank=True)
+    department_id = serializers.IntegerField(required=False, allow_null=True)
+
+    class Meta:
+        model = Employees
+        fields = [
+            'id', 'name', 'phone', 'group', 'user', 'type',
+            'payment_type', 'hiring_date', 'status', 'img',
+            'address', 'passport_number', 'role', 'role_data', 'comment', 'branch_id',
+            'start_date', 'end_date', 'starting_salary',
+            'reserve_status', 'position', 'passport_code',
+            'hourly_rate', 'working_hours', 'department_id', 'group_id'
+        ]
+
+    def validate_phone(self, value):
+        """Validate phone number"""
+        if value and len(value) < 12:
+            raise serializers.ValidationError("telefon raqam 12 tadan kam bo'lmasin")
+        return value
+
+    def validate_img(self, value):
+        """Validate image file"""
+        if value:
+            max_size = 20 * 1024 * 1024  # 20MB
+            if value.size > max_size:
+                raise serializers.ValidationError(
+                    f"Image size must not exceed 20MB. Current size: {value.size / 1024:.2f}KB")
+
+            valid_content_types = ['image/jpeg', 'image/png']
+            if value.content_type not in valid_content_types:
+                raise serializers.ValidationError("Only JPEG or PNG images are allowed")
+        return value
+
+    def validate_passport_number(self, value):
+        """Validate passport number"""
+        if value:
+            # Check if passport exists for other employees
+            exists = Employees.objects.exclude(id=self.instance.id) \
+                .filter(passport_number=value) \
+                .exists()
+            if exists:
+                raise serializers.ValidationError("Passport number already exists")
+        return value
+
+    def validate(self, data):
+        instance = self.instance
+        new_type = data.get('type', instance.type)
+        new_status = data.get('status', instance.status)
+        new_payment_type = data.get('payment_type', instance.payment_type)
+
+        # Validate type change
+        if new_type != instance.type:
+            self._validate_type_change(new_type, new_status, new_payment_type, data)
+
+        # Validate status change
+        if new_status != instance.status:
+            self._validate_status_change(new_status, new_type, data)
+
+        # Validate payment type change
+        if new_payment_type != instance.payment_type:
+            self._validate_payment_type_change(new_type, new_payment_type, data)
+
+        return data
+
+    def _validate_type_change(self, new_type, new_status, new_payment_type, data):
+        """Validate employee type change"""
+        if new_type == EmployerType.AUP:
+            # Check if trying to set AUP type with reserve status
+            if new_status == EmployerStatus.RESERVE:
+                raise serializers.ValidationError({
+                    "type": "AUP employees cannot be in reserve status"
+                })
+
+            # Check required fields for AUP
+            required_fields = ['position', 'hourly_rate', 'working_hours']
+            missing_fields = [field for field in required_fields if not data.get(field)]
+
+            if missing_fields:
+                raise serializers.ValidationError({
+                    "missing_fields": f"Fields required for AUP: {', '.join(missing_fields)}"
+                })
+
+            # Ensure payment type is hourly
+            if new_payment_type != PymentType.HOURLY:
+                raise serializers.ValidationError({
+                    "payment_type": "AUP employees must have hourly payment type"
+                })
+
+        elif new_type == EmployerType.SIMPLE:
+            if new_payment_type == PymentType.HOURLY:
+                required_fields = ['position', 'hourly_rate', 'working_hours']
+                missing_fields = [field for field in required_fields if not data.get(field)]
+
+                if missing_fields:
+                    raise serializers.ValidationError({
+                        "missing_fields": f"Fields required for hourly SIMPLE employee: {', '.join(missing_fields)}"
+                    })
+
+    def _validate_status_change(self, new_status, new_type, data):
+        """Validate employee status change"""
+        if new_status == EmployerStatus.RESERVE:
+            # Check if employee type is compatible with reserve status
+            if new_type == EmployerType.AUP:
+                raise serializers.ValidationError({
+                    "status": "AUP employees cannot be in reserve status"
+                })
+
+            # Validate required fields for reserve status
+            required_fields = ['start_date', 'end_date', 'starting_salary']
+            missing_fields = [field for field in required_fields if field not in data]
+
+            if missing_fields:
+                raise serializers.ValidationError({
+                    "missing_fields": f"Fields required for reserve status: {', '.join(missing_fields)}"
+                })
+
+            # Validate dates
+            if data.get('start_date') and data.get('end_date'):
+                if data['start_date'] >= data['end_date']:
+                    raise serializers.ValidationError({
+                        "dates": "End date must be after start date"
+                    })
+
+    def _validate_payment_type_change(self, new_type, new_payment_type, data):
+        """Validate payment type change"""
+        if new_type == EmployerType.AUP and new_payment_type != PymentType.HOURLY:
+            raise serializers.ValidationError({
+                "payment_type": "AUP employees must have hourly payment type"
+            })
+
+        if new_payment_type == PymentType.HOURLY:
+            required_fields = ['position', 'hourly_rate', 'working_hours']
+            missing_fields = [field for field in required_fields if not data.get(field)]
+
+            if missing_fields:
+                raise serializers.ValidationError({
+                    "missing_fields": f"Fields required for hourly payment: {', '.join(missing_fields)}"
+                })
+
     def update(self, instance, validated_data):
         try:
             with atomic():
                 old_type = instance.type
                 new_type = validated_data.get('type', old_type)
                 new_status = validated_data.get('status')
-
+                group = validated_data.pop('group_id', None)
                 if any(key in validated_data for key in ['password', 'role']):
                     self._update_user(instance, validated_data)
 
@@ -294,6 +453,8 @@ class EmployeePartialUpdateSerializer(EmlpyerSerializer):
                     if attr not in ['username', 'password', 'role', 'position', 'hourly_rate', 'working_hours']:
                         setattr(instance, attr, value)
 
+                if group:
+                    instance.group_id = group
                 instance.save()
                 return instance
 
