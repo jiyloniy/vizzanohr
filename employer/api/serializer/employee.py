@@ -344,3 +344,9 @@ class EmployeePartialUpdateSerializer(EmlpyerSerializer):
             if reserve_employer:
                 reserve_employer.status = 'completed'
                 reserve_employer.save()
+class EmployeerSer(serializers.ModelSerializer):
+    user = UserRoleSerializer(default=None)
+
+    class Meta:
+        model = Employees
+        fields = ['name','user','img']

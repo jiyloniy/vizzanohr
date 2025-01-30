@@ -5,7 +5,7 @@ from rest_framework import status
 from employer.api.response import ApiResponse
 from employer.api.serializer.attandance import AttendanceSerializer
 from employer.api.views.views import BaseEmployeeView
-from employer.models.models import Attendance
+from employer.models.models import Attendance, Employees
 
 
 class AttendanceView(BaseEmployeeView):
@@ -277,3 +277,11 @@ class AttendanceBulkCreateView(BaseEmployeeView):
                 {'detail': str(e)},
                 status=status.HTTP_400_BAD_REQUEST
             )
+
+
+class DepartamenVew(BaseEmployeeView):
+    def get(self, request,pk):
+        branch_id = request.branch_id
+        employer  = Employees.objects.filter(branch_id=branch_id)
+        pass
+
