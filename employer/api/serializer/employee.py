@@ -3,6 +3,7 @@ from rest_framework import serializers
 from rest_framework.serializers import ModelSerializer
 
 from employer.api.constants import EmployerStatus, ReserveStatus, EmployerType, PymentType
+from employer.api.serializer.departments import GroupSerializer
 from employer.api.utilits.usercreate import hash_password, create_user
 from employer.models.models import ReserveEmpolyer, SimpleEmployee, Employees, AUPEmployee
 from user.models import User, Role
@@ -344,9 +345,12 @@ class EmployeePartialUpdateSerializer(EmlpyerSerializer):
             if reserve_employer:
                 reserve_employer.status = 'completed'
                 reserve_employer.save()
+
+
 class EmployeerSer(serializers.ModelSerializer):
     user = UserRoleSerializer(default=None)
+    group = GroupSerializer(default=None)
 
     class Meta:
         model = Employees
-        fields = ['name','user','img']
+        fields = ['name', 'user', 'type', 'img', 'group', 'status']

@@ -4,6 +4,7 @@ from rest_framework import status
 
 from employer.api.response import ApiResponse
 from employer.api.serializer.attandance import AttendanceSerializer
+from employer.api.serializer.employee import EmployeerSer
 from employer.api.views.views import BaseEmployeeView
 from employer.models.models import Attendance, Employees
 
@@ -280,8 +281,17 @@ class AttendanceBulkCreateView(BaseEmployeeView):
 
 
 class DepartamenVew(BaseEmployeeView):
-    def get(self, request,pk):
-        branch_id = request.branch_id
-        employer  = Employees.objects.filter(branch_id=branch_id)
-        pass
-
+    def get(self, request, pk):
+        try:
+            branch_id = request.branch_id
+            employers = Employees.objects.filter(branch_id=branch_id)
+            department_employers = employers.filter(department_id=pk)
+            data = EmployeerSer(department_employers, many=True).data
+            return ApiResponse.success(
+                data,
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return ApiResponse.error(
+                {'detail': str(e)},
+            )
