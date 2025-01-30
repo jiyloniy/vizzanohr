@@ -88,6 +88,7 @@ class Employees(models.Model):
     class Meta:
         db_table = 'employees'
         managed = True
+        ordering = ['-updated_at']
 
 
 class ReserveEmpolyer(models.Model):
@@ -204,7 +205,6 @@ class Attendance(models.Model):
 
     def __str__(self):
         return f"{self.employee.name} - {self.date}"
-
 
     @property
     def total_hours(self):
