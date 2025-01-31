@@ -1,9 +1,5 @@
-from decimal import Decimal
-from typing import Dict, Any
-
 from django.db.models import Q
 from django.db.transaction import atomic
-from django.http import QueryDict
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.response import Response
@@ -13,39 +9,10 @@ from authenticate.roles import IsHr
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.constants import EmployerType, ReserveStatus, EmployerStatus, PymentType
 from employer.api.response import ApiResponse
-from employer.api.serializer.departments import DepartmentSerializer, GroupSerializer
-from employer.api.serializer.employee import EmployeePartialUpdateSerializer, EmployeeListSerializer, EmlpyerSerializer, \
-    EmployeeListSerializer2
+from employer.api.serializer import DepartmentSerializer, GroupSerializer, EmployeePartialUpdateSerializer, \
+    EmployeeListSerializer, EmployeeListSerializer2, EmlpyerSerializer
 from employer.models.models import Employees
 from employer.models.models import Group, Departament
-
-
-class QueryDictHandler:
-    @staticmethod
-    def to_dict(query_dict: QueryDict) -> Dict[str, Any]:
-        """Convert QueryDict to regular dictionary with proper type conversion"""
-        data = {}
-        for key in query_dict:
-            value = query_dict.getlist(key)
-            # Handle single value lists
-            if len(value) == 1:
-                value = value[0]
-
-            # Convert numeric strings to appropriate types
-            if isinstance(value, str):
-                # Handle decimal values
-                if '.' in value and value.replace('.', '').isdigit():
-                    try:
-                        value = Decimal(value)
-                    except:
-                        pass
-                # Handle integer values
-                elif value.isdigit():
-                    value = int(value)
-
-            data[key] = value
-
-        return data
 
 
 class BaseEmployeeView(APIView):

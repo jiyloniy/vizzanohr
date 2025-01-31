@@ -130,7 +130,6 @@ class AttendanceBulkCreateView(AttendanceView):
             )
 
     def post(self, request):
-        print(request.data)
         """Bir nechta davomat ma'lumotlarini yaratish."""
         try:
             attendance_data = request.data.get('attendance', [])
@@ -139,26 +138,38 @@ class AttendanceBulkCreateView(AttendanceView):
             validator = AttendanceCreateValidator(request.data, request.branch_id)
             validator.validate()
 
-            with transaction.atomic():
-                attendances = []
-                salary_calculations = []
+            created_attendances = []
+            salary_calculations = []
 
+            with transaction.atomic():
                 for item in attendance_data:
+                    # Check if attendance already exists for this employee and date
+                    existing_attendance = Attendance.objects.filter(
+                        employee_id=item['employee'],
+                        date=item['date']
+                    ).first()
+
+                    if existing_attendance:
+                        return ApiResponse.error(
+                            {'detail': f"Attendance already exists for employee {item['employee']} on {item['date']}"},
+                            status=status.HTTP_400_BAD_REQUEST
+                        )
+
                     # Davomat yaratish
                     attendance = self._create_attendance(item, request.branch_id)
-                    attendances.append(attendance)
+
+                    # Har bir attendance ni alohida saqlash
+                    attendance.save()
+                    created_attendances.append(attendance)
 
                     # Agar check_out bo'lsa ish haqini hisoblash
                     if attendance.check_out and attendance.status != 'ABSENT' and attendance.employee.type == 'aup':
                         salary_info = self._calculate_salary(attendance)
                         salary_calculations.append(salary_info)
 
-                # Bulk create
-                created = Attendance.objects.bulk_create(attendances)
-
                 response_data = {
                     'detail': "Davomat ma'lumotlari muvaffaqiyatli saqlandi",
-                    'count': len(created),
+                    'count': len(created_attendances),
                 }
 
                 if salary_calculations:
@@ -180,51 +191,54 @@ class AttendanceBulkCreateView(AttendanceView):
             employee_id=item['employee'],
             status=item['status'],
             date=item['date'],
-            comment=item.get('comment')
+            comment=item.get('comment'),
+            work_hours=0,
+            overtime_hours=0
         )
 
         if item['status'] != 'ABSENT':
-            # Xodim ma'lumotlarini olish
+            # Get employee and department info
             employee = Employees.objects.select_related('department').get(id=item['employee'])
             department = employee.department
 
-            # Parse ISO format datetime string
+            # Parse check-in time
             check_in_dt = datetime.strptime(item['check_in'], '%Y-%m-%dT%H:%M:%S.%f')
             attendance.check_in = check_in_dt
 
-            # Kechikishni tekshirish
-            dept_start_time = department.start_time
-            late_threshold = datetime.combine(
-                check_in_dt.date(),
-                dept_start_time
-            ) + timedelta(minutes=15)
+            # Get department start time
+            dept_start = datetime.combine(check_in_dt.date(), department.start_time)
 
-            if check_in_dt.time() > late_threshold.time():
+            # Check for late arrival
+            late_threshold = dept_start + timedelta(minutes=15)
+            if check_in_dt > late_threshold:
                 attendance.status = 'LATE'
 
-            # Chiqish vaqtini o'rnatish
+            # Process check-out if exists
             if item.get('check_out'):
                 check_out_dt = datetime.strptime(item['check_out'], '%Y-%m-%dT%H:%M:%S.%f')
                 attendance.check_out = check_out_dt
-
-                # Qo'shimcha ishlashni tekshirish
-                if check_out_dt.time() > department.end_time:
+                print(check_out_dt)
+                # Get department end time
+                dept_end = datetime.combine(check_in_dt.date(), department.end_time)
+                print('dept_end', dept_end)
+                # Oddiy usulda vaqtlarni hisoblash
+                if check_out_dt > dept_end:
+                    # Overtime holatida
                     attendance.status = 'OVERTIME'
 
-                # Calculate work hours and overtime hours
-                work_duration = check_out_dt - check_in_dt
-                total_hours = work_duration.total_seconds() / 3600  # Convert to hours
+                    # work_hours = dept_end gacha bo'lgan vaqt
+                    work_duration = dept_end - check_in_dt
+                    print('work_duration', work_duration)
+                    attendance.work_hours = work_duration.total_seconds() / 3600
 
-                # Calculate regular work hours and overtime
-                regular_end_time = datetime.combine(check_in_dt.date(), department.end_time)
-                if check_out_dt > regular_end_time:
-                    regular_duration = regular_end_time - check_in_dt
-                    overtime_duration = check_out_dt - regular_end_time
-                    attendance.work_hours = regular_duration.total_seconds() / 3600
+                    # overtime_hours = dept_end dan keyingi vaqt
+                    overtime_duration = check_out_dt - dept_end
+                    print('overtime_duration', overtime_duration)
                     attendance.overtime_hours = overtime_duration.total_seconds() / 3600
                 else:
-                    attendance.work_hours = total_hours
-                    attendance.overtime_hours = 0
+                    # Normal holatda
+                    work_duration = check_out_dt - check_in_dt
+                    attendance.work_hours = work_duration.total_seconds() / 3600
 
         return attendance
 
