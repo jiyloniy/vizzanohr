@@ -185,8 +185,8 @@ class Attendance(models.Model):
 
     # Asosiy maydonlar
     employee = models.ForeignKey('Employees', on_delete=models.CASCADE, related_name='attendances')
-    date = models.DateField(auto_now_add=True)
-    check_in = models.DateTimeField()
+    date = models.DateField(unique=True)
+    check_in = models.DateTimeField(null=True, blank=True)
     check_out = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=ATTENDANCE_STATUS, default='PRESENT')
 

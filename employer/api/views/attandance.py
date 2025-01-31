@@ -1,12 +1,14 @@
 from datetime import datetime, timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
+from rest_framework.status import HTTP_500_INTERNAL_SERVER_ERROR, HTTP_400_BAD_REQUEST
 
 from employer.api.response import ApiResponse
+from employer.api.serializer.attandance import AttendanceListSerializer
 from employer.api.serializer.employee import EmployeerSer
 from employer.api.utilits.salary import AttendanceSalaryCalculator
 from employer.api.validator.attance import AttendanceCreateValidator
@@ -32,11 +34,12 @@ class AttendanceView(BaseEmployeeView):
             )
 
 
-class DepartamenVew2(BaseEmployeeView):
+class DepartmentVew2(BaseEmployeeView):
     def get(self, request, pk):
         try:
             branch_id = request.branch_id
-            employers = Employees.objects.filter(branch_id=branch_id, status='working', department_id=pk)
+            employers = Employees.objects.filter(branch_id=branch_id, department_id=pk).filter(
+                ~Q(status='kicked')).all()
             data = EmployeerSer(employers, many=True).data
 
             return ApiResponse.success(
@@ -50,13 +53,90 @@ class DepartamenVew2(BaseEmployeeView):
 
 
 class AttendanceBulkCreateView(AttendanceView):
+
+    def get(self, request):
+        """Davomat ma'lumotlarini olish"""
+        try:
+            # Filterlar
+            branch_id = request.branch_id
+            date = request.GET.get('date')  # YYYY-MM-DD
+            department_id = request.GET.get('department_id')
+            status = request.GET.get('status')
+            employee_id = request.GET.get('employee')
+
+            # Asosiy queryset
+            queryset = Attendance.objects.filter(employee__branch_id=branch_id).select_related(
+                'employee',
+                'employee__user',
+                'employee__department'
+            )
+
+            # Filtrlash
+
+            if department_id:
+                queryset = queryset.filter(employee__department_id=department_id)
+            if date:
+                try:
+                    search_date = datetime.strptime(date, '%Y-%m-%d').date()
+                    queryset = queryset.filter(date=search_date)
+                except ValueError:
+                    return ApiResponse.error(
+                        {"detail": "Noto'g'ri sana formati. Format: YYYY-MM-DD"},
+                        status=HTTP_400_BAD_REQUEST
+                    )
+            if status:
+                if status not in dict(Attendance.ATTENDANCE_STATUS):
+                    return ApiResponse.error(
+                        {
+                            "detail": "Noto'g'ri status",
+                            "allowed_statuses": dict(Attendance.ATTENDANCE_STATUS)
+                        },
+                        status=HTTP_400_BAD_REQUEST
+                    )
+                queryset = queryset.filter(status=status)
+
+            if employee_id:
+                queryset = queryset.filter(employee_id=employee_id)
+
+            # Serializatsiya
+            serializer = AttendanceListSerializer(queryset, many=True)
+
+            # Statistika
+            stats = {
+                'total': queryset.count(),
+                'present': queryset.filter(status='PRESENT').count(),
+                'absent': queryset.filter(status='ABSENT').count(),
+                'late': queryset.filter(status='LATE').count(),
+                'overtime': queryset.filter(status='OVERTIME').count(),
+                'total_work_hours': sum(float(a.work_hours) for a in queryset),
+                'total_overtime_hours': sum(float(a.overtime_hours) for a in queryset)
+            }
+
+            return ApiResponse.success({
+                'attendances': serializer.data,
+                'statistics': stats,
+                'filters': {
+                    'date': date,
+                    'department_id': department_id,
+                    'status': status,
+                    'employee_id': employee_id
+                }
+            })
+
+        except Exception as e:
+            return ApiResponse.error(
+                {'detail': str(e)},
+                status=HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     def post(self, request):
+        print(request.data)
         """Bir nechta davomat ma'lumotlarini yaratish."""
         try:
             attendance_data = request.data.get('attendance', [])
 
             # Validatsiyadan o'tkazish
-            validator = AttendanceCreateValidator(attendance_data, request.branch_id)
+            validator = AttendanceCreateValidator(request.data, request.branch_id)
             validator.validate()
 
             with transaction.atomic():
@@ -69,7 +149,7 @@ class AttendanceBulkCreateView(AttendanceView):
                     attendances.append(attendance)
 
                     # Agar check_out bo'lsa ish haqini hisoblash
-                    if attendance.check_out and attendance.status != 'ABSENT':
+                    if attendance.check_out and attendance.status != 'ABSENT' and attendance.employee.type == 'aup':
                         salary_info = self._calculate_salary(attendance)
                         salary_calculations.append(salary_info)
 
@@ -99,8 +179,7 @@ class AttendanceBulkCreateView(AttendanceView):
         attendance = Attendance(
             employee_id=item['employee'],
             status=item['status'],
-            date=timezone.now().date(),
-            branch_id=branch_id,
+            date=item['date'],
             comment=item.get('comment')
         )
 
@@ -109,31 +188,43 @@ class AttendanceBulkCreateView(AttendanceView):
             employee = Employees.objects.select_related('department').get(id=item['employee'])
             department = employee.department
 
-            # Kirish vaqtini o'rnatish
-            check_in_time = datetime.strptime(item['check_in'], '%H:%M').time()
-            attendance.check_in = datetime.combine(timezone.now().date(), check_in_time)
+            # Parse ISO format datetime string
+            check_in_dt = datetime.strptime(item['check_in'], '%Y-%m-%dT%H:%M:%S.%f')
+            attendance.check_in = check_in_dt
 
             # Kechikishni tekshirish
             dept_start_time = department.start_time
             late_threshold = datetime.combine(
-                timezone.now().date(),
+                check_in_dt.date(),
                 dept_start_time
             ) + timedelta(minutes=15)
 
-            if check_in_time > late_threshold.time():
+            if check_in_dt.time() > late_threshold.time():
                 attendance.status = 'LATE'
 
             # Chiqish vaqtini o'rnatish
             if item.get('check_out'):
-                check_out_time = datetime.strptime(item['check_out'], '%H:%M').time()
-                attendance.check_out = datetime.combine(
-                    timezone.now().date(),
-                    check_out_time
-                )
+                check_out_dt = datetime.strptime(item['check_out'], '%Y-%m-%dT%H:%M:%S.%f')
+                attendance.check_out = check_out_dt
 
                 # Qo'shimcha ishlashni tekshirish
-                if check_out_time > department.end_time:
+                if check_out_dt.time() > department.end_time:
                     attendance.status = 'OVERTIME'
+
+                # Calculate work hours and overtime hours
+                work_duration = check_out_dt - check_in_dt
+                total_hours = work_duration.total_seconds() / 3600  # Convert to hours
+
+                # Calculate regular work hours and overtime
+                regular_end_time = datetime.combine(check_in_dt.date(), department.end_time)
+                if check_out_dt > regular_end_time:
+                    regular_duration = regular_end_time - check_in_dt
+                    overtime_duration = check_out_dt - regular_end_time
+                    attendance.work_hours = regular_duration.total_seconds() / 3600
+                    attendance.overtime_hours = overtime_duration.total_seconds() / 3600
+                else:
+                    attendance.work_hours = total_hours
+                    attendance.overtime_hours = 0
 
         return attendance
 
@@ -142,12 +233,14 @@ class AttendanceBulkCreateView(AttendanceView):
         calculator = AttendanceSalaryCalculator(attendance)
         salary_amount = calculator.calculate()
 
-        return {
+        response_data = {
             'employee_id': attendance.employee_id,
             'status': attendance.status,
-            'check_in': attendance.check_in.strftime('%H:%M'),
-            'check_out': attendance.check_out.strftime('%H:%M') if attendance.check_out else None,
+            'check_in': attendance.check_in.strftime('%Y-%m-%dT%H:%M:%S.%f') if attendance.check_in else None,
+            'check_out': attendance.check_out.strftime('%Y-%m-%dT%H:%M:%S.%f') if attendance.check_out else None,
             'work_hours': float(attendance.work_hours),
             'overtime_hours': float(attendance.overtime_hours),
-            'salary_amount': str(salary_amount) if salary_amount else None
+            # 'salary_amount': str(salary_amount) if salary_amount else None
         }
+
+        return response_data

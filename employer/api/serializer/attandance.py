@@ -143,3 +143,26 @@ class AttendanceSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 "detail": f"Davomat ma'lumotlarini yangilashda xatolik yuz berdi {e}"
             })
+
+
+class AttendanceListSerializer(serializers.ModelSerializer):
+    """Davomat ma'lumotlarini ko'rish uchun serializer"""
+
+    employee_name = serializers.CharField(source='employee.name', read_only=True)
+    employee_username = serializers.CharField(source='employee.user.username', read_only=True)
+    department_name = serializers.CharField(source='employee.department.name', read_only=True)
+
+    class Meta:
+        model = Attendance
+        fields = [
+            'id',
+            'employee_id',
+            'employee_name',
+            'employee_username',
+            'department_name',
+            'date',
+            'status',
+            'check_in',
+            'check_out',
+            'work_hours',
+            'overtime_hours',]

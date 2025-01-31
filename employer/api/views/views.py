@@ -68,12 +68,24 @@ class DepartmentView(BaseEmployeeView):
         return departments
 
     def get(self, request, *args, **kwargs):
-        branch_id = request.branch_id
+        try:
+            branch_id = request.branch_id
 
-        departments = self.get_queryset(branch_id)
-        return ApiResponse.success(
-            DepartmentSerializer(departments, many=True).data,
-        )
+            departments = self.get_queryset(branch_id)
+            dep_data: tuple = DepartmentSerializer(departments, many=True).data,
+
+            for datas in dep_data:
+                for data in datas:
+                    print(data)
+                    dep_id = data['id']
+                    count = Employees.objects.filter(department_id=dep_id).filter(
+                        ~Q(status='kicked')).count()
+                    data.update({'count': count})
+            return ApiResponse.success(
+                dep_data[0]
+            )
+        except Exception as e:
+            raise ApiResponse.error(str(e))
 
 
 class GroupView(BaseEmployeeView):

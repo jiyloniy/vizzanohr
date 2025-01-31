@@ -17,18 +17,23 @@ class AttendanceCreateValidator:
     }
 
     def __init__(self, data, branch_id):
-        self.data = data if isinstance(data, list) else [data]
+        self.data = data.get('attendance', []) if isinstance(data, dict) else [data]
         self.branch_id = branch_id
+        print(branch_id)
         self.employee_ids = [item.get('employee') for item in self.data]
+        print([item.get('employee') for item in self.data])
         self.today = timezone.now().date()
 
     def validate(self):
         """Barcha validatsiyalarni ketma-ket ishga tushirish"""
         self._validate_base_data()
+        print(1)
         self._validate_employees()
+        print(2)
         self._validate_attendance_rules()
+        print(3)
         self._validate_time_rules()
-        # self._validate_salary_rules()
+        print(4)
         return True
 
     def _validate_base_data(self):
@@ -70,6 +75,19 @@ class AttendanceCreateValidator:
                     'detail': "Kelmagan xodim uchun sabab ko'rsatilmagan",
                     'employee': item.get('employee')
                 })
+
+            # Format check for check_in and check_out
+            if item['status'] != 'ABSENT':
+                try:
+                    if item.get('check_in'):
+                        datetime.strptime(item['check_in'], '%Y-%m-%dT%H:%M:%S.%f')
+                    if item.get('check_out'):
+                        datetime.strptime(item['check_out'], '%Y-%m-%dT%H:%M:%S.%f')
+                except ValueError:
+                    raise ValidationError({
+                        'detail': "Noto'g'ri sana/vaqt formati. Format: YYYY-MM-DDThh:mm:ss.xxxxxx",
+                        'employee': item.get('employee')
+                    })
 
     def _validate_employees(self):
         """Xodimlar ma'lumotlarini tekshirish"""
@@ -143,14 +161,15 @@ class AttendanceCreateValidator:
                         'detail': "Kelmagan xodim uchun kirish/chiqish vaqti bo'lmasligi kerak",
                         'employee': employee.id
                     })
-
             # Kelgan xodimlar uchun
             else:
                 check_in = item.get('check_in')
                 check_out = item.get('check_out')
 
                 try:
-                    check_in_time = datetime.strptime(check_in, '%H:%M').time()
+                    # Convert ISO format to time for comparison
+                    check_in_dt = datetime.strptime(check_in, '%Y-%m-%dT%H:%M:%S.%f')
+                    check_in_time = check_in_dt.time()
                     department = employee.department
 
                     # Bo'lim ish vaqtiga mosligini tekshirish
@@ -163,7 +182,7 @@ class AttendanceCreateValidator:
 
                     # Kechikishni tekshirish
                     late_threshold = (
-                            datetime.combine(self.today, department.start_time) +
+                            datetime.combine(check_in_dt.date(), department.start_time) +
                             timedelta(minutes=15)
                     ).time()
 
@@ -172,9 +191,10 @@ class AttendanceCreateValidator:
 
                     # Check out vaqtini tekshirish
                     if check_out:
-                        check_out_time = datetime.strptime(check_out, '%H:%M').time()
+                        check_out_dt = datetime.strptime(check_out, '%Y-%m-%dT%H:%M:%S.%f')
+                        check_out_time = check_out_dt.time()
 
-                        if check_out_time <= check_in_time:
+                        if check_out_dt <= check_in_dt:
                             raise ValidationError({
                                 'detail': "Chiqish vaqti kirish vaqtidan oldin bo'lishi mumkin emas",
                                 'employee': employee.id,
@@ -186,75 +206,37 @@ class AttendanceCreateValidator:
                         if check_out_time > department.end_time:
                             item['status'] = 'OVERTIME'
 
-                except ValueError:
+                except ValueError as e:
                     raise ValidationError({
-                        'detail': "Noto'g'ri vaqt formati. Format: HH:MM",
+                        'detail': f"Noto'g'ri vaqt formati: {str(e)}",
                         'employee': employee.id
                     })
 
     def _validate_time_rules(self):
         """Vaqt bilan bog'liq qoidalarni tekshirish"""
-        current_time = timezone.now().time()
+        current_time = datetime.now()
 
         for item in self.data:
             if item['status'] == 'ABSENT':
                 continue
 
-            check_in_time = datetime.strptime(item['check_in'], '%H:%M').time()
+            try:
+                check_in_dt = datetime.strptime(item['check_in'], '%Y-%m-%dT%H:%M:%S.%f')
+                print(current_time)
 
-            # Kelajik vaqtni tekshirish
-            if check_in_time > current_time:
-                raise ValidationError({
-                    'detail': "Kelajik vaqt uchun davomat kiritib bo'lmaydi",
-                    'employee': item['employee'],
-                    'check_in': item['check_in']
-                })
-
-            # Check out vaqtini tekshirish
-            if item.get('check_out'):
-                check_out_time = datetime.strptime(item['check_out'], '%H:%M').time()
-
-                if check_out_time > current_time:
+                print(check_in_dt)
+                # Kelajik vaqtni tekshirish
+                if check_in_dt > current_time:
                     raise ValidationError({
-                        'detail': "Kelajik vaqt uchun chiqish vaqtini kiritib bo'lmaydi",
+                        'detail': "Kelajik vaqt uchun davomat kiritib bo'lmaydi",
                         'employee': item['employee'],
-                        'check_out': item['check_out']
+                        'check_in': item['check_in']
                     })
 
-    # def _validate_salary_rules(self):
-    #     """Ish haqi hisoblash uchun kerakli maydonlarni tekshirish"""
-    #     for item in self.data:
-    #         if item['status'] == 'ABSENT':
-    #             continue
-    #
-    #         employee = self.employees[item['employee']]
-    #
-    #         # AUP xodimlar uchun
-    #         if employee.type == 'aup':
-    #             if not hasattr(employee, 'aup_employees'):
-    #                 raise ValidationError({
-    #                     'detail': "AUP xodim ma'lumotlari topilmadi",
-    #                     'employee': employee.id
-    #                 })
-    #
-    #         # Oddiy xodimlar uchun
-    #         elif employee.type == 'simple':
-    #             if employee.status == 'reserve':
-    #                 if not hasattr(employee, 'reserve_employees'):
-    #                     raise ValidationError({
-    #                         'detail': "Reserve xodim ma'lumotlari topilmadi",
-    #                         'employee': employee.id
-    #                     })
-    #             elif employee.status == 'working':
-    #                 if not hasattr(employee, 'simple_employees'):
-    #                     raise ValidationError({
-    #                         'detail': "Oddiy xodim ma'lumotlari topilmadi",
-    #                         'employee': employee.id
-    #                     })
-    #
-    #                 if employee.payment_type not in ['hourly', 'piece_work']:
-    #                     raise ValidationError({
-    #                         'detail': "Noto'g'ri ish haqi turi",
-    #                         'employee': employee.id,
-    #                         'payment_type': employee.payment_type
-    #                     })
+                # Check out vaqtini tekshirish
+
+            except ValueError as e:
+                raise ValidationError({
+                    'detail': f"Noto'g'ri vaqt formati: {str(e)}",
+                    'employee': item['employee']
+                })
