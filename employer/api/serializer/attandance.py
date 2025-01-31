@@ -165,4 +165,5 @@ class AttendanceListSerializer(serializers.ModelSerializer):
             'check_in',
             'check_out',
             'work_hours',
-            'overtime_hours',]
+            'overtime_hours',
+        'created_at','updated_at']
