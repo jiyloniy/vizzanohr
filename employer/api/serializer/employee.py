@@ -517,4 +517,4 @@ class EmployeerSer(serializers.ModelSerializer):
 
     class Meta:
         model = Employees
-        fields = ['id', 'name', 'type', 'img', 'group', 'status']
+        fields = ['id', 'name', 'type', 'img', 'group', 'status','group_id']
