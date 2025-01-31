@@ -512,9 +512,9 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
 
 
 class EmployeerSer(serializers.ModelSerializer):
-    group = serializers.CharField(source='group.name', read_only=True)
-    group_id = serializers.IntegerField(source='group.id', read_only=True)
+    group = serializers.CharField(source='group.name', read_only=True, allow_null=True)
+    group_id = serializers.IntegerField(source='group.id', read_only=True, allow_null=True)
 
     class Meta:
         model = Employees
-        fields = ['id', 'name', 'type', 'img', 'group', 'status','group_id']
+        fields = ['id', 'name', 'type', 'img', 'group', 'status', 'group_id']
