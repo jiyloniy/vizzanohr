@@ -163,9 +163,12 @@ class AttendanceBulkCreateView(AttendanceView):
                     created_attendances.append(attendance)
 
                     # Agar check_out bo'lsa ish haqini hisoblash
-                    if attendance.check_out and attendance.status != 'ABSENT' and attendance.employee.type == 'aup':
-                        salary_info = self._calculate_salary(attendance)
-                        salary_calculations.append(salary_info)
+                    if attendance.employee.status != 'kicked':
+                        if attendance.check_out and attendance.status != 'ABSENT':
+
+                            if attendance.employee.payment_type == 'hourly' or attendance.employee.status == 'reserv':
+                                salary_info = self._calculate_salary(attendance)
+                                salary_calculations.append(salary_info)
 
                 response_data = {
                     'detail': "Davomat ma'lumotlari muvaffaqiyatli saqlandi",
@@ -208,7 +211,6 @@ class AttendanceBulkCreateView(AttendanceView):
             # Get department start time
             dept_start = datetime.combine(check_in_dt.date(), department.start_time)
 
-            # Check for late arrival
             late_threshold = dept_start + timedelta(minutes=15)
             if check_in_dt > late_threshold:
                 attendance.status = 'LATE'
@@ -220,25 +222,20 @@ class AttendanceBulkCreateView(AttendanceView):
                 print(check_out_dt)
                 # Get department end time
                 dept_end = datetime.combine(check_in_dt.date(), department.end_time)
+
                 print('dept_end', dept_end)
-                # Oddiy usulda vaqtlarni hisoblash
-                if check_out_dt > dept_end:
-                    # Overtime holatida
-                    attendance.status = 'OVERTIME'
-
-                    # work_hours = dept_end gacha bo'lgan vaqt
-                    work_duration = dept_end - check_in_dt
-                    print('work_duration', work_duration)
-                    attendance.work_hours = work_duration.total_seconds() / 3600
-
-                    # overtime_hours = dept_end dan keyingi vaqt
-                    overtime_duration = check_out_dt - dept_end
-                    print('overtime_duration', overtime_duration)
-                    attendance.overtime_hours = overtime_duration.total_seconds() / 3600
+                base_time = (dept_end - dept_start).total_seconds() / (60 * 60)
+                worked_time = (check_out_dt - check_in_dt).total_seconds() / (60 * 60)
+                if worked_time > base_time:
+                    # additionnal work
+                    over_time = worked_time - base_time
+                    base_time2 = worked_time - over_time
+                    attendance.work_hours = base_time2
+                    attendance.overtime_hours = over_time
                 else:
                     # Normal holatda
                     work_duration = check_out_dt - check_in_dt
-                    attendance.work_hours = work_duration.total_seconds() / 3600
+                    attendance.work_hours = work_duration.total_seconds() / (60 * 60)
 
         return attendance
 

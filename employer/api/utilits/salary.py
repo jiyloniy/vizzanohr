@@ -44,12 +44,12 @@ class AttendanceSalaryCalculator:
         hourly_rate = Decimal(str(aup_data.hourly_rate))
 
         # Ish soatlari va qo'shimcha soatlarni hisoblash
-        if total_hours > working_hours:
-            self.attendance.work_hours = working_hours
-            self.attendance.overtime_hours = total_hours - working_hours
-        else:
-            self.attendance.work_hours = total_hours
-            self.attendance.overtime_hours = 0
+        # if total_hours > working_hours:
+        #     self.attendance.work_hours = working_hours
+        #     self.attendance.overtime_hours = total_hours - working_hours
+        # else:
+        #     self.attendance.work_hours = total_hours
+        #     self.attendance.overtime_hours = 0
 
         # Ish haqi hisoblash
         amount = total_hours * hourly_rate
@@ -83,12 +83,12 @@ class AttendanceSalaryCalculator:
         total_day_hours = Decimal(str((day_end - day_start).total_seconds() / 3600))
 
         # Ish soatlari va qo'shimcha soatlarni hisoblash
-        if total_hours > total_day_hours:
-            self.attendance.work_hours = total_day_hours
-            self.attendance.overtime_hours = total_hours - total_day_hours
-        else:
-            self.attendance.work_hours = total_hours
-            self.attendance.overtime_hours = 0
+        # if total_hours > total_day_hours:
+        #     self.attendance.work_hours = total_day_hours
+        #     self.attendance.overtime_hours = total_hours - total_day_hours
+        # else:
+        #     self.attendance.work_hours = total_hours
+        #     self.attendance.overtime_hours = 0
 
         # Ish haqi hisoblash
         amount = total_hours * salary_rate
@@ -107,12 +107,12 @@ class AttendanceSalaryCalculator:
         hourly_rate = Decimal(str(simple_data.hourly_rate))
 
         # Ish soatlari va qo'shimcha soatlarni hisoblash
-        if total_hours > working_hours:
-            self.attendance.work_hours = working_hours
-            self.attendance.overtime_hours = total_hours - working_hours
-        else:
-            self.attendance.work_hours = total_hours
-            self.attendance.overtime_hours = 0
+        # if total_hours > working_hours:
+        #     self.attendance.work_hours = working_hours
+        #     self.attendance.overtime_hours = total_hours - working_hours
+        # else:
+        #     self.attendance.work_hours = total_hours
+        #     self.attendance.overtime_hours = 0
 
         # Ish haqi hisoblash
         amount = total_hours * hourly_rate
