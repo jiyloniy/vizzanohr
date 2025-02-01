@@ -259,6 +259,8 @@ class AttendanceBulkCreateView(AttendanceView):
 
         return response_data
 
+
+class AttendancePatch(AttendanceView):
     def patch(self, request, pk):
         """Davomat ma'lumotlarini yangilash"""
         try:
