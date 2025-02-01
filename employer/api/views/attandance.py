@@ -261,6 +261,8 @@ class AttendanceBulkCreateView(AttendanceView):
 
 
 class AttendancePatch(AttendanceView):
+    permission_classes = [IsHr2]
+
     def patch(self, request, pk):
         """Davomat ma'lumotlarini yangilash"""
         try:
@@ -274,7 +276,7 @@ class AttendancePatch(AttendanceView):
             # agar userni role superhr,or hr bulsa faqat bugungi tahrirlash mumkinn holos
             if request.user.role.name == 'superhr' and attendance.date < today.date():
                 raise PermissionDenied
-
+            print(request.data)
             validator = AttendancePatchValidator(request.data, attendance)
             validator.validate()
 
@@ -291,7 +293,9 @@ class AttendancePatch(AttendanceView):
                 attendance.check_in = datetime.strptime(check_in, '%Y-%m-%dT%H:%M:%S.%f')
             if check_out:
                 attendance.check_out = datetime.strptime(check_out, '%Y-%m-%dT%H:%M:%S.%f')
-
+            comment = request.data.get('comment')
+            if comment:
+                attendance.comment = comment
             # Status o'zgarishi
             if status:
                 attendance.status = status
