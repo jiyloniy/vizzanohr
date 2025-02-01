@@ -70,6 +70,11 @@ class AttendanceCreateValidator:
                     'detail': "Kelmagan xodim uchun sabab ko'rsatilmagan",
                     'employee': item.get('employee')
                 })
+            if item['date'] < datetime.today().date():
+                raise ValidationError({
+                    'detail': "faqat bugungi sanalarni tekshirish mumkin",
+                    'employee': item.get('employee')
+                })
 
             # Format check for check_in and check_out
             if item['status'] != 'ABSENT':
