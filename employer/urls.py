@@ -14,4 +14,5 @@ urlpatterns = [
     # path('employer/<int:pk>/bulk/', EmployeeBulkUpdateView.as_view(), name='employer_detail'),
     path('employees/filter/', EmployeeFilterView.as_view(), name='employee-filter'),
     path('attendance/', AttendanceBulkCreateView.as_view(), name='attendance'),
+    path('attendance/<int:pk>/', AttendanceBulkCreateView.as_view(), name='attendance'),
 ]
