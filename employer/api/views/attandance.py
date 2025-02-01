@@ -373,7 +373,7 @@ class AttendanceBulkCreateView(AttendanceView):
             attendance.overtime_hours = 0
 
             # Kechikish tekshirish
-            late_threshold = dept_start + timedelta(minutes=15)
+            late_threshold = dept_start + timedelta(minutes=30)
             if attendance.check_in > late_threshold:
                 attendance.status = 'LATE'
             else:
