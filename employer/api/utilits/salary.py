@@ -60,7 +60,7 @@ class AttendanceSalaryCalculator:
 
     def _calculate_simple_salary(self, total_hours):
         """Oddiy xodimlar ish haqini hisoblash"""
-        if self.employee.status == 'reserve':
+        if self.employee.status == 'reserv':
             return self._calculate_reserve_salary(total_hours)
         elif self.employee.status == 'working':
             return self._calculate_working_salary(total_hours)
