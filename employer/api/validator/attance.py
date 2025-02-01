@@ -17,7 +17,7 @@ class AttendanceCreateValidator:
         print(branch_id)
         self.employee_ids = [item.get('employee') for item in self.data]
         print([item.get('employee') for item in self.data])
-        self.today = timezone.now().date()
+        self.today = datetime.now().date()
 
     def validate(self):
         """Barcha validatsiyalarni ketma-ket ishga tushirish"""
@@ -391,7 +391,7 @@ class AttendancePatchValidator:
         if not check_in and not check_out:
             return
 
-        current_time = timezone.now()
+        current_time = datetime.now()
         attendance_date = self.attendance.date
 
         # Kirish vaqti validatsiyasi
