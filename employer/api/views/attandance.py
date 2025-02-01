@@ -4,19 +4,22 @@ from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
-from rest_framework.status import HTTP_500_INTERNAL_SERVER_ERROR, HTTP_400_BAD_REQUEST
+from rest_framework.exceptions import ValidationError, PermissionDenied
+from rest_framework.status import HTTP_500_INTERNAL_SERVER_ERROR, HTTP_400_BAD_REQUEST, HTTP_404_NOT_FOUND
 
+from authenticate.roles import IsHr2
 from employer.api.response import ApiResponse
 from employer.api.serializer.attandance import AttendanceListSerializer
 from employer.api.serializer.employee import EmployeerSer
 from employer.api.utilits.salary import AttendanceSalaryCalculator
-from employer.api.validator.attance import AttendanceCreateValidator
+from employer.api.validator.attance import AttendanceCreateValidator, AttendancePatchValidator
 from employer.api.views.views import BaseEmployeeView
 from employer.models.models import Attendance, Employees
+from employer.models.salary import Salary
 
 
 class AttendanceView(BaseEmployeeView):
+    permission_classes = [IsHr2]
 
     def get_attendance_object(self, attendance_id, branch_id):
         """Get attendance object with validation"""
@@ -255,3 +258,123 @@ class AttendanceBulkCreateView(AttendanceView):
         }
 
         return response_data
+
+    def patch(self, request, pk):
+        """Davomat ma'lumotlarini yangilash"""
+        try:
+            attendance = Attendance.objects.select_related(
+                'employee',
+                'employee__department'
+            ).get(id=pk, employee__branch_id=request.branch_id)
+
+            # Validatsiya
+            today = datetime.today()
+            # agar userni role superhr,or hr bulsa faqat bugungi tahrirlash mumkinn holos
+            if request.user.role.name == 'superhr' and attendance.date < today.date():
+                raise PermissionDenied
+
+            validator = AttendancePatchValidator(request.data, attendance)
+            validator.validate()
+
+            # O'zgarishlarni saqlash
+            old_status = attendance.status
+            old_work_hours = attendance.work_hours
+            old_overtime_hours = attendance.overtime_hours
+
+            status = request.data.get('status', attendance.status)
+            check_in = request.data.get('check_in')
+            check_out = request.data.get('check_out')
+
+            if check_in:
+                attendance.check_in = datetime.strptime(check_in, '%Y-%m-%dT%H:%M:%S.%f')
+            if check_out:
+                attendance.check_out = datetime.strptime(check_out, '%Y-%m-%dT%H:%M:%S.%f')
+
+            # Status o'zgarishi
+            if status:
+                attendance.status = status
+
+                # Agar ABSENT ga o'zgarsa
+                if status == 'ABSENT':
+                    attendance.check_in = None
+                    attendance.check_out = None
+                    attendance.work_hours = 0
+                    attendance.overtime_hours = 0
+
+                    # Oylikni o'chirish
+                    Salary.objects.filter(
+                        employee=attendance.employee,
+                        date=attendance.date
+                    ).delete()
+
+                # Agar ABSENT dan boshqa statusga o'zgarsa
+                elif old_status == 'ABSENT' and attendance.check_in:
+                    # Yangi holatga qarab ish soatlarini hisoblash
+                    self._calculate_work_hours(attendance)
+
+            # Vaqt o'zgarishi
+            elif check_in or check_out:
+                self._calculate_work_hours(attendance)
+
+            # O'zgarishlarni saqlash
+            attendance.save()
+
+            # Agar ish soatlari o'zgargan bo'lsa oylikni qayta hisoblash
+            if (old_work_hours != attendance.work_hours or
+                    old_overtime_hours != attendance.overtime_hours):
+                if attendance.status != 'ABSENT':
+                    calculator = AttendanceSalaryCalculator(attendance)
+                    calculator.calculate()
+
+            return ApiResponse.success({
+                'detail': "Davomat muvaffaqiyatli yangilandi",
+                'attendance': AttendanceListSerializer(attendance).data
+            })
+
+        except Attendance.DoesNotExist:
+            return ApiResponse.error(
+                {'detail': "Davomat topilmadi"},
+                status=HTTP_404_NOT_FOUND
+            )
+        except ValidationError as e:
+            return ApiResponse.error(str(e), status=HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return ApiResponse.error(
+                {'detail': str(e)},
+                status=HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    def _calculate_work_hours(self, attendance):
+        """Ish soatlarini qayta hisoblash"""
+        if not attendance.check_in or not attendance.check_out:
+            return
+
+        employee = attendance.employee
+        department = employee.department
+
+        # Bo'lim ish vaqtini olish
+        dept_start = datetime.combine(attendance.check_in.date(), department.start_time)
+        dept_end = datetime.combine(attendance.check_in.date(), department.end_time)
+
+        # Asosiy ish vaqti (soatda)
+        base_time = (dept_end - dept_start).total_seconds() / 3600
+
+        # Haqiqiy ishlangan vaqt
+        worked_time = (attendance.check_out - attendance.check_in).total_seconds() / 3600
+
+        if worked_time > base_time:
+            # Qo'shimcha ish vaqti
+            overtime = worked_time - base_time
+            attendance.work_hours = base_time
+            attendance.overtime_hours = overtime
+            attendance.status = 'OVERTIME'
+        else:
+            attendance.work_hours = worked_time
+            attendance.overtime_hours = 0
+
+            # Kechikish tekshirish
+            late_threshold = dept_start + timedelta(minutes=15)
+            if attendance.check_in > late_threshold:
+                attendance.status = 'LATE'
+            else:
+                attendance.status = 'PRESENT'

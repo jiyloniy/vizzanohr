@@ -1,8 +1,3 @@
-from datetime import datetime, timedelta
-
-from django.core.exceptions import ValidationError
-from django.utils import timezone
-
 from employer.models.models import Attendance, Employees
 
 
@@ -240,3 +235,265 @@ class AttendanceCreateValidator:
                     'detail': f"Noto'g'ri vaqt formati: {str(e)}",
                     'employee': item['employee']
                 })
+
+
+from datetime import datetime, timedelta
+from typing import Dict, Any, Optional
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+
+class AttendancePatchValidator:
+    """Davomat ma'lumotlarini yangilash uchun kuchaytirilgan validator"""
+
+    REQUIRED_FIELDS_BY_STATUS = {
+        'ABSENT': ['comment', 'date'],
+        'PRESENT': ['check_in', 'check_out'],
+        'LATE': ['check_in', 'check_out'],
+        'OVERTIME': ['check_in', 'check_out']
+    }
+
+    def __init__(self, data: Dict[str, Any], attendance: 'Attendance'):
+        self.data = data
+        self.attendance = attendance
+        self.employee = attendance.employee
+        self.department = attendance.employee.department
+        self.old_status = attendance.status
+        self.old_check_in = attendance.check_in
+        self.old_check_out = attendance.check_out
+        self.errors = []
+        self.cleaned_data = {}
+
+    def validate(self) -> bool:
+        """
+        Barcha validatsiyalarni ketma-ket ishga tushirish
+        Xatolar bo'lsa ValidationError ko'taradi
+        """
+        try:
+            self._validate_employee_status()
+            self._validate_base_data()
+            self._validate_status_change()
+            self._validate_time_data()
+
+            if self.errors:
+                raise ValidationError({
+                    'detail': "Validatsiya xatoliklari mavjud",
+                    'errors': self.errors
+                })
+
+            return True
+
+        except Exception as e:
+            if not isinstance(e, ValidationError):
+                self.errors.append(str(e))
+                raise ValidationError({
+                    'detail': "Validatsiya paytida xatolik yuz berdi",
+                    'errors': self.errors
+                })
+            raise
+
+    def _validate_employee_status(self):
+        """Xodim statusini tekshirish"""
+        if self.employee.status == 'kicked':
+            self.errors.append("Ishdan bo'shatilgan xodim uchun davomat o'zgartirib bo'lmaydi")
+
+        if not self.employee.department:
+            self.errors.append("Xodim hech qaysi bo'limga biriktirilmagan")
+
+    def _validate_base_data(self):
+        """
+        Asosiy ma'lumotlarni validatsiya qilish
+        - Majburiy maydonlar
+        - Ma'lumotlar formati
+        - Qiymatlar chegarasi
+        """
+        status = self.data.get('status')
+        if status and status not in dict(self.attendance.ATTENDANCE_STATUS):
+            self.errors.append({
+                'field': 'status',
+                'detail': "Noto'g'ri davomat statusi",
+                'allowed_values': list(dict(self.attendance.ATTENDANCE_STATUS).keys())
+            })
+
+        # Yangi status uchun majburiy maydonlarni tekshirish
+        if status:
+            required_fields = self.REQUIRED_FIELDS_BY_STATUS.get(status, [])
+            missing_fields = [
+                field for field in required_fields
+                if not self.data.get(field) and not getattr(self.attendance, field)
+            ]
+            if missing_fields:
+                self.errors.append({
+                    'field': 'required_fields',
+                    'detail': f"{status} statusi uchun quyidagi maydonlar to'ldirilishi shart",
+                    'missing_fields': missing_fields
+                })
+
+        # Comment validatsiya
+        comment = self.data.get('comment')
+        if comment is not None:
+            if not isinstance(comment, str):
+                self.errors.append({
+                    'field': 'comment',
+                    'detail': "Comment matn ko'rinishida bo'lishi kerak"
+                })
+            elif len(comment.strip()) < 3:
+                self.errors.append({
+                    'field': 'comment',
+                    'detail': "Comment kamida 3 ta belgidan iborat bo'lishi kerak"
+                })
+
+    def _validate_status_change(self):
+        """Status o'zgarishini validatsiya qilish"""
+        new_status = self.data.get('status')
+        if not new_status:
+            return
+
+        # ABSENT statusiga o'tish
+        if new_status == 'ABSENT':
+            if not self.data.get('comment'):
+                self.errors.append({
+                    'field': 'comment',
+                    'detail': "Kelmagan xodim uchun sabab ko'rsatilishi shart"
+                })
+
+        # ABSENT statusidan chiqish
+        elif self.old_status == 'ABSENT' and new_status != 'ABSENT':
+            if not self.data.get('check_in'):
+                self.errors.append({
+                    'field': 'check_in',
+                    'detail': "Kelgan xodim uchun kirish vaqti ko'rsatilishi shart"
+                })
+            if not self.data.get('check_out'):
+                self.errors.append({
+                    'field': 'check_in',
+                    'detail': "Kelgan xodim uchun kirish vaqti ko'rsatilishi shart"
+                })
+
+    def _validate_time_data(self):
+        """
+        Vaqt ma'lumotlarini validatsiya qilish
+        - Format
+        - Mantiqiy ketma-ketlik
+        - Chegaralar
+        """
+        check_in = self._parse_datetime('check_in')
+        check_out = self._parse_datetime('check_out')
+
+        if not check_in and not check_out:
+            return
+
+        current_time = timezone.now()
+        attendance_date = self.attendance.date
+
+        # Kirish vaqti validatsiyasi
+        if check_in:
+            # Sana tekshirish
+            if check_in.date() != attendance_date:
+                self.errors.append({
+                    'field': 'check_in',
+                    'detail': "Kirish vaqti davomatning sanasiga mos kelishi kerak"
+                })
+
+            # Kelajak vaqt tekshirish
+            if check_in > current_time:
+                self.errors.append({
+                    'field': 'check_in',
+                    'detail': "Kirish vaqti kelajak vaqt bo'lishi mumkin emas"
+                })
+
+            # Bo'lim ish vaqtiga moslik
+            dept_start_time = datetime.combine(attendance_date, self.department.start_time)
+            if check_in < dept_start_time - timedelta(minutes=15):
+                self.errors.append({
+                    'field': 'check_in',
+                    'detail': "Bo'lim ish boshlanish vaqtidan 30 daqiqadan oldin kirish mumkin emas"
+                })
+
+        # Chiqish vaqti validatsiyasi
+        if check_out:
+            if not (check_in or self.old_check_in):
+                self.errors.append({
+                    'field': 'check_out',
+                    'detail': "Chiqish vaqtini kiritish uchun kirish vaqti bo'lishi shart"
+                })
+
+            # Sana tekshirish
+            # if check_out.date() != attendance_date:
+            #     self.errors.append({
+            #         'field': 'check_out',
+            #         'detail': "Chiqish vaqti davomatning sanasiga mos kelishi kerak"
+            #     })
+
+            # Kelajak vaqt tekshirish
+            # if check_out > current_time:
+            #     self.errors.append({
+            #         'field': 'check_out',
+            #         'detail': "Chiqish vaqti kelajak vaqt bo'lishi mumkin emas"
+            #     })
+
+            # Kirish va chiqish vaqti ketma-ketligi
+            actual_check_in = check_in or self.old_check_in
+            if actual_check_in and check_out <= actual_check_in:
+                self.errors.append({
+                    'field': 'check_out',
+                    'detail': "Chiqish vaqti kirish vaqtidan oldin bo'lishi mumkin emas"
+                })
+
+            # Minimal ishlash vaqti
+            # if actual_check_in:
+            #     work_duration = (check_out - actual_check_in).total_seconds() / 3600
+            #     if work_duration < 1:
+            #         self.errors.append({
+            #             'field': 'check_out',
+            #             'detail': "Minimal ishlash vaqti 1 soat bo'lishi kerak"
+            #         })
+
+        # def _validate_business_rules(self):
+        """Biznes qoidalari validatsiyasi"""
+        # Kelmagan kunni o'zgartirish cheklovi
+        # if (self.old_status == 'ABSENT' and
+        #         self.attendance.date < (timezone.now().date() - timedelta(days=3))):
+        #     self.errors.append("3 kundan oldingi 'kelmagan' statusini o'zgartirib bo'lmaydi")
+
+        # Ish vaqti chegarasi
+        # check_in = self._parse_datetime('check_in')
+        # check_out = self._parse_datetime('check_out')
+
+        # if check_in and check_out:
+        #     work_hours = (check_out - check_in).total_seconds() / 3600
+        #     if work_hours > 16:
+        #         self.errors.append("Kunlik ish vaqti 16 soatdan oshmasligi kerak")
+
+        # Status va vaqt mosligini tekshirish
+        # new_status = self.data.get('status')
+        # if new_status == 'OVERTIME' and check_out:
+        #     dept_end = datetime.combine(self.attendance.date, self.department.end_time)
+        #     if check_out <= dept_end:
+        #         self.errors.append("OVERTIME status uchun ish vaqtidan keyin chiqish bo'lishi kerak")
+
+    def _parse_datetime(self, field: str) -> Optional[datetime]:
+        """DateTime formatini tekshirish va parse qilish"""
+        value = self.data.get(field)
+        if not value:
+            return None
+
+        try:
+            return datetime.strptime(value, '%Y-%m-%dT%H:%M:%S.%f')
+        except ValueError:
+            self.errors.append({
+                'field': field,
+                'detail': f"Noto'g'ri sana/vaqt formati. Format: YYYY-MM-DDThh:mm:ss.xxxxxx",
+                'received_value': value
+            })
+            return None
+
+    def get_cleaned_data(self) -> Dict[str, Any]:
+        """
+        Validatsiyadan o'tgan ma'lumotlarni qaytarish
+        Faqat validate() dan keyin chaqirish kerak
+        """
+        if self.errors:
+            raise ValidationError("Validatsiya amalga oshmagan")
+
+        return self.cleaned_data
