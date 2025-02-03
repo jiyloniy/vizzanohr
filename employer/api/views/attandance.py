@@ -329,8 +329,13 @@ class AttendancePatch(AttendanceView):
             if (old_work_hours != attendance.work_hours or
                     old_overtime_hours != attendance.overtime_hours):
                 if attendance.status != 'ABSENT':
-                    calculator = AttendanceSalaryCalculator(attendance)
-                    calculator.calculate()
+                    if attendance.employee.status != 'kicked':
+                        if attendance.check_out and attendance.status != 'ABSENT':
+
+                            if attendance.employee.payment_type == 'hourly' or attendance.employee.status == 'reserv':
+
+                                calculator = AttendanceSalaryCalculator(attendance)
+                                calculator.calculate()
 
             return ApiResponse.success({
                 'detail': "Davomat muvaffaqiyatli yangilandi",
