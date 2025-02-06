@@ -229,9 +229,9 @@ class AttendanceBulkCreateView(AttendanceView):
                 print('dept_end', dept_end)
                 base_time = (dept_end - dept_start).total_seconds() / (60 * 60)
                 worked_time = (check_out_dt - check_in_dt).total_seconds() / (60 * 60)
-                if worked_time > base_time:
+                if check_out_dt > dept_end:
                     # additionnal work
-                    over_time = worked_time - base_time
+                    over_time = (check_out_dt - dept_end).total_seconds() / (60 * 60)
                     base_time2 = worked_time - over_time
                     attendance.work_hours = base_time2
                     attendance.overtime_hours = over_time
@@ -239,6 +239,12 @@ class AttendanceBulkCreateView(AttendanceView):
                     # Normal holatda
                     work_duration = check_out_dt - check_in_dt
                     attendance.work_hours = work_duration.total_seconds() / (60 * 60)
+
+                    # late_threshold = dept_start + timedelta(minutes=30)
+                    # if attendance.check_in > late_threshold:
+                    #     attendance.status = 'LATE'
+                    # else:
+                    #     attendance.status = 'PRESENT'
 
         return attendance
 
@@ -296,31 +302,33 @@ class AttendancePatch(AttendanceView):
             comment = request.data.get('comment')
             if comment:
                 attendance.comment = comment
-            # Status o'zgarishi
-            if status:
+                # Status o'zgarishi
+                # if status:
                 attendance.status = status
 
                 # Agar ABSENT ga o'zgarsa
-                if status == 'ABSENT':
-                    attendance.check_in = None
-                    attendance.check_out = None
-                    attendance.work_hours = 0
-                    attendance.overtime_hours = 0
+            if status == 'ABSENT':
+                attendance.check_in = None
+                attendance.check_out = None
+                attendance.work_hours = 0
+                attendance.overtime_hours = 0
 
-                    # Oylikni o'chirish
-                    Salary.objects.filter(
-                        employee=attendance.employee,
-                        date=attendance.date
-                    ).delete()
+                # Oylikni o'chirish
+                Salary.objects.filter(
+                    employee=attendance.employee,
+                    date=attendance.date
+                ).delete()
 
-                # Agar ABSENT dan boshqa statusga o'zgarsa
-                elif old_status == 'ABSENT' and attendance.check_in:
-                    # Yangi holatga qarab ish soatlarini hisoblash
-                    self._calculate_work_hours(attendance)
+            # Agar ABSENT dan boshqa statusga o'zgarsa
+            # elif old_status == 'ABSENT' and attendance.check_in:
+            #     # Yangi holatga qarab ish soatlarini hisoblash
+            #     self._calculate_work_hours(attendance)
 
             # Vaqt o'zgarishi
-            elif check_in or check_out:
-                self._calculate_work_hours(attendance)
+            attendance.save()
+            if status != 'ABSENT':
+                if check_in or check_out:
+                    self._calculate_work_hours(attendance)
 
             # O'zgarishlarni saqlash
             attendance.save()
@@ -330,10 +338,8 @@ class AttendancePatch(AttendanceView):
                     old_overtime_hours != attendance.overtime_hours):
                 if attendance.status != 'ABSENT':
                     if attendance.employee.status != 'kicked':
-                        if attendance.check_out and attendance.status != 'ABSENT':
-
+                        if attendance.check_out:
                             if attendance.employee.payment_type == 'hourly' or attendance.employee.status == 'reserv':
-
                                 calculator = AttendanceSalaryCalculator(attendance)
                                 calculator.calculate()
 
@@ -372,11 +378,12 @@ class AttendancePatch(AttendanceView):
 
         # Haqiqiy ishlangan vaqt
         worked_time = (attendance.check_out - attendance.check_in).total_seconds() / 3600
-
-        if worked_time > base_time:
+        check_out = attendance.check_out
+        if check_out > dept_end:
             # Qo'shimcha ish vaqti
-            overtime = worked_time - base_time
-            attendance.work_hours = base_time
+            overtime = (check_out - dept_end).total_seconds() / (60*60)
+            base_time2 = worked_time - overtime
+            attendance.work_hours = base_time2
             attendance.overtime_hours = overtime
             attendance.status = 'OVERTIME'
         else:
