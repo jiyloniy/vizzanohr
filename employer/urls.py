@@ -1,10 +1,17 @@
 from django.urls import path
 
 from employer.api.views.attandance import DepartmentVew2, AttendanceBulkCreateView, AttendancePatch
+from employer.api.views.branchstatistik import  AttendanceStatisticsView
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, \
     EmployeeFilterView, DepartmentView, GroupView
 
 urlpatterns = [
+    path(
+        'statistics/',
+        AttendanceStatisticsView.as_view(),
+        name='branch-statistics'
+    ),
+
     path('employer/', EmployeeListCreateView.as_view(), name='employer'),
     path('employer/', EmployeeListCreateView.as_view(), name='employer'),
     path('department/', DepartmentView.as_view(), name='department'),
