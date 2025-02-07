@@ -203,55 +203,65 @@ class AttendanceBulkCreateView(AttendanceView):
         )
 
         if item['status'] != 'ABSENT':
-            # Get employee and department info
             employee = Employees.objects.select_related('department').get(id=item['employee'])
             department = employee.department
 
-            # Parse check-in time
+            # Kelish vaqtini olish
             check_in_dt = datetime.strptime(item['check_in'], '%Y-%m-%dT%H:%M:%S.%f')
             attendance.check_in = check_in_dt
 
-            # Get department start time
+            # Bo'lim vaqtlarini olish
             dept_start = datetime.combine(check_in_dt.date(), department.start_time)
+            dept_end = datetime.combine(check_in_dt.date(), department.end_time)
 
+            # Kechikishni tekshirish
             late_threshold = dept_start + timedelta(minutes=15)
             if check_in_dt > late_threshold:
                 attendance.status = 'LATE'
 
-            # Process check-out if exists
+            # Ketish vaqtini qayta ishlash
             if item.get('check_out'):
                 check_out_dt = datetime.strptime(item['check_out'], '%Y-%m-%dT%H:%M:%S.%f')
                 attendance.check_out = check_out_dt
-                print(check_out_dt)
-                # Get department end time
-                dept_end = datetime.combine(check_in_dt.date(), department.end_time)
 
-                print('dept_end', dept_end)
-                base_time = (dept_end - dept_start).total_seconds() / (60 * 60)
-                worked_time = (check_out_dt - check_in_dt).total_seconds() / (60 * 60)
+                # Ish soatlarini hisoblash
                 if check_out_dt > dept_end:
-                    # additionnal work
-                    over_time = (check_out_dt - dept_end).total_seconds() / (60 * 60)
-                    base_time2 = worked_time - over_time
-                    attendance.work_hours = base_time2
-                    attendance.overtime_hours = over_time
-                else:
-                    # Normal holatda
-                    work_duration = check_out_dt - check_in_dt
-                    attendance.work_hours = work_duration.total_seconds() / (60 * 60)
+                    # Regular hours - from check_in (or dept_start if came early) until dept_end
+                    regular_start = max(check_in_dt, dept_start)
+                    regular_hours = (dept_end - regular_start).total_seconds() / 3600
 
-                    # late_threshold = dept_start + timedelta(minutes=30)
-                    # if attendance.check_in > late_threshold:
-                    #     attendance.status = 'LATE'
-                    # else:
-                    #     attendance.status = 'PRESENT'
+                    # Overtime - from dept_end until check_out
+                    overtime_hours = (check_out_dt - dept_end).total_seconds() / 3600
+
+                    # Tushlik vaqtini ayirish (agar bo'lsa)
+                    # if hasattr(department, 'break_time') and department.break_time:
+                    #     break_hours = department.break_time / 60
+                    #     if regular_hours > 4:  # 4 soatdan ko'p ishlagan bo'lsagina
+                    #         regular_hours = max(0, regular_hours - break_hours)
+
+                    attendance.work_hours = round(regular_hours, 2)
+                    attendance.overtime_hours = round(overtime_hours, 2)
+                    attendance.status = 'OVERTIME'
+                else:
+                    # Normal ish kuni
+                    work_start = max(check_in_dt, dept_start)
+                    total_hours = (check_out_dt - work_start).total_seconds() / 3600
+
+                    # Tushlik vaqtini ayirish
+                    # if hasattr(department, 'break_time') and department.break_time:
+                    #     break_hours = department.break_time / 60
+                    #     if total_hours > 4:
+                    #         total_hours = max(0, total_hours - break_hours)
+
+                    attendance.work_hours = round(total_hours, 2)
+                    attendance.overtime_hours = 0
 
         return attendance
 
     def _calculate_salary(self, attendance):
         """Ish haqi hisoblash"""
         calculator = AttendanceSalaryCalculator(attendance)
-        salary_amount = calculator.calculate()
+        calculator.calculate()
 
         response_data = {
             'employee_id': attendance.employee_id,
@@ -281,7 +291,7 @@ class AttendancePatch(AttendanceView):
             today = datetime.today()
             # agar userni role superhr,or hr bulsa faqat bugungi tahrirlash mumkinn holos
             if request.user.role.name == 'superhr' and attendance.date < today.date():
-                raise PermissionDenied
+                raise PermissionDenied(detail='xatoliklar ichida yagonasan   sfaqat bugungini patch qilish mumkin uka ')
             print(request.data)
             validator = AttendancePatchValidator(request.data, attendance)
             validator.validate()
@@ -303,7 +313,7 @@ class AttendancePatch(AttendanceView):
             if comment:
                 attendance.comment = comment
                 # Status o'zgarishi
-                # if status:
+            if status:
                 attendance.status = status
 
                 # Agar ABSENT ga o'zgarsa
@@ -362,37 +372,108 @@ class AttendancePatch(AttendanceView):
             )
 
     def _calculate_work_hours(self, attendance):
-        """Ish soatlarini qayta hisoblash"""
-        if not attendance.check_in or not attendance.check_out:
-            return
+        """
+        Calculates working hours including regular hours and overtime.
 
-        employee = attendance.employee
-        department = employee.department
+        Args:
+            attendance (Attendance): The attendance record to calculate hours for
 
-        # Bo'lim ish vaqtini olish
-        dept_start = datetime.combine(attendance.check_in.date(), department.start_time)
-        dept_end = datetime.combine(attendance.check_in.date(), department.end_time)
+        Logic:
+            1. Regular hours are counted from check-in to department end time
+            2. Overtime is counted after department end time
+            3. Late arrival reduces regular hours
+            4. Early departure reduces regular hours
+        """
+        try:
+            # Basic validation
+            if not attendance.check_in or not attendance.check_out:
+                attendance.work_hours = 0
+                attendance.overtime_hours = 0
+                return
 
-        # Asosiy ish vaqti (soatda)
-        base_time = (dept_end - dept_start).total_seconds() / 3600
+            employee = attendance.employee
+            department = employee.department
 
-        # Haqiqiy ishlangan vaqt
-        worked_time = (attendance.check_out - attendance.check_in).total_seconds() / 3600
-        check_out = attendance.check_out
-        if check_out > dept_end:
-            # Qo'shimcha ish vaqti
-            overtime = (check_out - dept_end).total_seconds() / (60*60)
-            base_time2 = worked_time - overtime
-            attendance.work_hours = base_time2
-            attendance.overtime_hours = overtime
-            attendance.status = 'OVERTIME'
-        else:
-            attendance.work_hours = worked_time
-            attendance.overtime_hours = 0
+            # Get department schedule times for the check-in date
+            check_in_date = attendance.check_in.date()
+            dept_start = datetime.combine(check_in_date, department.start_time)
+            dept_end = datetime.combine(check_in_date, department.end_time)
 
-            # Kechikish tekshirish
-            late_threshold = dept_start + timedelta(minutes=30)
-            if attendance.check_in > late_threshold:
-                attendance.status = 'LATE'
+            # Calculate standard work duration for the department
+            # standard_work_duration = (dept_end - dept_start).total_seconds() / 3600
+
+            # Initialize values
+            regular_hours = 0
+            overtime_hours = 0
+
+            # Calculate actual start time for work hours
+            work_start = max(attendance.check_in, dept_start)
+
+            # If checked out after department end
+            if attendance.check_out > dept_end:
+                # Calculate regular hours (up to dept_end)
+                if attendance.check_in <= dept_end:
+                    regular_hours = (dept_end - work_start).total_seconds() / 3600
+                    # Calculate overtime (after dept_end)
+                    overtime_hours = (attendance.check_out - dept_end).total_seconds() / 3600
+                else:
+                    # If checked in after dept_end, all hours are overtime
+                    overtime_hours = (attendance.check_out - attendance.check_in).total_seconds() / 3600
+
+            else:  # Regular work day (no overtime)
+                regular_hours = (attendance.check_out - work_start).total_seconds() / 3600
+
+            # Handle break time if applicable
+            # if hasattr(department, 'break_time') and department.break_time:
+            #     break_hours = department.break_time / 60  # Convert minutes to hours
+            #     if regular_hours > 4:  # Only deduct break if worked more than 4 hours
+            #         regular_hours = max(0, regular_hours - break_hours)
+
+            # Round to 2 decimal places
+            regular_hours = max(0, regular_hours)
+            overtime_hours = max(0, overtime_hours)
+
+            # Update attendance record
+            attendance.work_hours = regular_hours
+            attendance.overtime_hours = overtime_hours
+
+            # Update status based on times
+            if overtime_hours > 0:
+                attendance.status = 'OVERTIME'
             else:
-                attendance.status = 'PRESENT'
+                late_threshold = dept_start + timedelta(minutes=30)
+                if attendance.check_in > late_threshold:
+                    attendance.status = 'LATE'
+                else:
+                    attendance.status = 'PRESENT'
+
+            # Calculate efficiency metrics
+            # total_hours = regular_hours + overtime_hours
+            # if standard_work_duration > 0:
+            #     efficiency = (regular_hours / standard_work_duration) * 100
+            # else:
+            #     efficiency = 0
+            #
+            # # Log calculation results for debugging
+            # print(f"""
+            # Calculation Results:
+            # Employee: {employee.name}
+            # Date: {check_in_date}
+            # Check-in: {attendance.check_in.time()}
+            # Check-out: {attendance.check_out.time()}
+            # Regular Hours: {regular_hours}
+            # Overtime Hours: {overtime_hours}
+            # Total Hours: {total_hours}
+            # Efficiency: {efficiency:.2f}%
+            # Status: {attendance.status}
+            # """)
+
+            return True
+
+        except Exception as e:
+            print(f"Error calculating work hours: {str(e)}")
+            # Set default values in case of error
+            attendance.work_hours = 0
+            attendance.overtime_hours = 0
+            attendance.status = 'PRESENT'
+            return False
