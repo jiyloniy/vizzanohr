@@ -248,8 +248,8 @@ class AttendanceBulkCreateView(AttendanceView):
                         regular_hours = convert_to_hours_minutes(regular_hours)
                         overtime_hours = convert_to_hours_minutes(overtime_hours)
 
-                        print(f"Асосий соатлар: {regular_hours}")  # Masalan: 9.19
-                        print(f"Қўшимча соатлар: {overtime_hours}")  # Masalan: 2.30
+                        # print(f"Асосий соатлар: {regular_hours}")  # Masalan: 9.19
+                        # print(f"Қўшимча соатлар: {overtime_hours}")  # Masalan: 2.30
                     else:
                         # Agar check_in ham bo'lim yakunidan keyin bo'lsa, hammasi overtime
                         regular_hours = 0
@@ -396,8 +396,8 @@ class AttendancePatch(AttendanceView):
             dept_start = datetime.combine(check_in_date, department.start_time)
             dept_end = datetime.combine(check_in_date, department.end_time)
 
-            print(f"\nДепартамент вақти: {department.start_time} - {department.end_time}")
-            print(f"Ҳақиқий вақт: {attendance.check_in.time()} - {attendance.check_out.time()}")
+            # print(f"\nДепартамент вақти: {department.start_time} - {department.end_time}")
+            # print(f"Ҳақиқий вақт: {attendance.check_in.time()} - {attendance.check_out.time()}")
 
             def convert_to_hours_minutes(hours):
                 """Convert decimal hours to hours.minutes format"""
@@ -426,18 +426,18 @@ class AttendancePatch(AttendanceView):
 
                     regular_hours = convert_to_hours_minutes(regular_hours)
                     overtime_hours = convert_to_hours_minutes(overtime_hours)
-                    print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
-                    print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
+                    # print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
+                    # print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
                 else:
                     # All hours are overtime if started after department end
                     overtime_hours = (attendance.check_out - attendance.check_in).total_seconds() / 3600
                     overtime_hours = convert_to_hours_minutes(overtime_hours)
-                    print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
+                    # print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
             else:
                 # Calculate total time between check_in and check_out
                 regular_hours = (attendance.check_out - attendance.check_in).total_seconds() / 3600
                 regular_hours = convert_to_hours_minutes(regular_hours)
-                print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
+                # print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
 
             # Set status
             late_threshold = dept_start + timedelta(minutes=15)
@@ -454,11 +454,11 @@ class AttendancePatch(AttendanceView):
             attendance.work_hours = regular_hours  # Will be stored as 9.19 for 9 hours 19 minutes
             attendance.overtime_hours = overtime_hours
 
-            print(f"\nЯкуний ҳисоб:")
-            print(f"Асосий вақт: {format_hours_minutes(attendance.work_hours)}")
-            print(f"Қўшимча вақт: {format_hours_minutes(attendance.overtime_hours)}")
-            print(f"Статус: {attendance.status}")
-            print(f"Database форматида: {attendance.work_hours} ва {attendance.overtime_hours}")
+            # print(f"\nЯкуний ҳисоб:")
+            # print(f"Асосий вақт: {format_hours_minutes(attendance.work_hours)}")
+            # print(f"Қўшимча вақт: {format_hours_minutes(attendance.overtime_hours)}")
+            # print(f"Статус: {attendance.status}")
+            # print(f"Database форматида: {attendance.work_hours} ва {attendance.overtime_hours}")
 
             return True
 
