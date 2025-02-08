@@ -227,7 +227,7 @@ class AttendanceBulkCreateView(AttendanceView):
                 # Ish soatlarini hisoblash
                 if check_out_dt > dept_end:
                     # Regular hours - from check_in (or dept_start if came early) until dept_end
-                    regular_start = max(check_in_dt, dept_start)
+                    regular_start = check_in_dt
                     regular_hours = (dept_end - regular_start).total_seconds() / 3600
 
                     # Overtime - from dept_end until check_out
@@ -239,12 +239,12 @@ class AttendanceBulkCreateView(AttendanceView):
                     #     if regular_hours > 4:  # 4 soatdan ko'p ishlagan bo'lsagina
                     #         regular_hours = max(0, regular_hours - break_hours)
 
-                    attendance.work_hours = round(regular_hours, 2)
-                    attendance.overtime_hours = round(overtime_hours, 2)
+                    attendance.work_hours = regular_hours
+                    attendance.overtime_hours = overtime_hours
                     attendance.status = 'OVERTIME'
                 else:
                     # Normal ish kuni
-                    work_start = max(check_in_dt, dept_start)
+                    work_start = check_in_dt
                     total_hours = (check_out_dt - work_start).total_seconds() / 3600
 
                     # Tushlik vaqtini ayirish
@@ -253,7 +253,7 @@ class AttendanceBulkCreateView(AttendanceView):
                     #     if total_hours > 4:
                     #         total_hours = max(0, total_hours - break_hours)
 
-                    attendance.work_hours = round(total_hours, 2)
+                    attendance.work_hours = total_hours
                     attendance.overtime_hours = 0
 
         return attendance
@@ -407,7 +407,7 @@ class AttendancePatch(AttendanceView):
             overtime_hours = 0
 
             # Calculate actual start time for work hours
-            work_start = max(attendance.check_in, dept_start)
+            work_start = attendance.check_in
 
             # If checked out after department end
             if attendance.check_out > dept_end:
@@ -422,12 +422,6 @@ class AttendancePatch(AttendanceView):
 
             else:  # Regular work day (no overtime)
                 regular_hours = (attendance.check_out - work_start).total_seconds() / 3600
-
-            # Handle break time if applicable
-            # if hasattr(department, 'break_time') and department.break_time:
-            #     break_hours = department.break_time / 60  # Convert minutes to hours
-            #     if regular_hours > 4:  # Only deduct break if worked more than 4 hours
-            #         regular_hours = max(0, regular_hours - break_hours)
 
             # Round to 2 decimal places
             regular_hours = max(0, regular_hours)
@@ -447,32 +441,10 @@ class AttendancePatch(AttendanceView):
                 else:
                     attendance.status = 'PRESENT'
 
-            # Calculate efficiency metrics
-            # total_hours = regular_hours + overtime_hours
-            # if standard_work_duration > 0:
-            #     efficiency = (regular_hours / standard_work_duration) * 100
-            # else:
-            #     efficiency = 0
-            #
-            # # Log calculation results for debugging
-            # print(f"""
-            # Calculation Results:
-            # Employee: {employee.name}
-            # Date: {check_in_date}
-            # Check-in: {attendance.check_in.time()}
-            # Check-out: {attendance.check_out.time()}
-            # Regular Hours: {regular_hours}
-            # Overtime Hours: {overtime_hours}
-            # Total Hours: {total_hours}
-            # Efficiency: {efficiency:.2f}%
-            # Status: {attendance.status}
-            # """)
-
             return True
 
         except Exception as e:
             print(f"Error calculating work hours: {str(e)}")
-            # Set default values in case of error
             attendance.work_hours = 0
             attendance.overtime_hours = 0
             attendance.status = 'PRESENT'
