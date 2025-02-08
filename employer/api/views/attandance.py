@@ -203,10 +203,11 @@ class AttendanceBulkCreateView(AttendanceView):
         )
 
         if item['status'] != 'ABSENT':
+            # Employee va department ma'lumotlarini olish
             employee = Employees.objects.select_related('department').get(id=item['employee'])
             department = employee.department
 
-            # Kelish vaqtini olish
+            # Kelish vaqtini olish va o'rnatish
             check_in_dt = datetime.strptime(item['check_in'], '%Y-%m-%dT%H:%M:%S.%f')
             attendance.check_in = check_in_dt
 
@@ -225,35 +226,26 @@ class AttendanceBulkCreateView(AttendanceView):
                 attendance.check_out = check_out_dt
 
                 # Ish soatlarini hisoblash
+                total_duration = (check_out_dt - check_in_dt).total_seconds() / 3600
+
+                # Agar ketish vaqti bo'lim yakunidan keyin bo'lsa
                 if check_out_dt > dept_end:
-                    # Regular hours - from check_in (or dept_start if came early) until dept_end
-                    regular_start = check_in_dt
-                    regular_hours = (dept_end - regular_start).total_seconds() / 3600
+                    if check_in_dt <= dept_end:
+                        # Regular hours - check_in dan dept_end gacha
+                        regular_hours = (dept_end - check_in_dt).total_seconds() / 3600
+                        # Overtime - dept_end dan check_out gacha
+                        overtime_hours = (check_out_dt - dept_end).total_seconds() / 3600
+                    else:
+                        # Agar check_in ham bo'lim yakunidan keyin bo'lsa, hammasi overtime
+                        regular_hours = 0
+                        overtime_hours = total_duration
 
-                    # Overtime - from dept_end until check_out
-                    overtime_hours = (check_out_dt - dept_end).total_seconds() / 3600
-
-                    # Tushlik vaqtini ayirish (agar bo'lsa)
-                    # if hasattr(department, 'break_time') and department.break_time:
-                    #     break_hours = department.break_time / 60
-                    #     if regular_hours > 4:  # 4 soatdan ko'p ishlagan bo'lsagina
-                    #         regular_hours = max(0, regular_hours - break_hours)
-
-                    attendance.work_hours = regular_hours
-                    attendance.overtime_hours = overtime_hours
+                    attendance.work_hours = round(max(0, regular_hours), 2)
+                    attendance.overtime_hours = round(max(0, overtime_hours), 2)
                     attendance.status = 'OVERTIME'
                 else:
-                    # Normal ish kuni
-                    work_start = check_in_dt
-                    total_hours = (check_out_dt - work_start).total_seconds() / 3600
-
-                    # Tushlik vaqtini ayirish
-                    # if hasattr(department, 'break_time') and department.break_time:
-                    #     break_hours = department.break_time / 60
-                    #     if total_hours > 4:
-                    #         total_hours = max(0, total_hours - break_hours)
-
-                    attendance.work_hours = total_hours
+                    # Normal ish kuni - hamma soatlar regular
+                    attendance.work_hours = round(max(0, total_duration), 2)
                     attendance.overtime_hours = 0
 
         return attendance
@@ -373,23 +365,18 @@ class AttendancePatch(AttendanceView):
 
     def _calculate_work_hours(self, attendance):
         """
-        Calculates working hours including regular hours and overtime.
-
-        Args:
-            attendance (Attendance): The attendance record to calculate hours for
+        Calculates working hours and overtime without break time.
 
         Logic:
-            1. Regular hours are counted from check-in to department end time
-            2. Overtime is counted after department end time
-            3. Late arrival reduces regular hours
-            4. Early departure reduces regular hours
+        1. Regular hours: from check-in to department end time
+        2. Overtime: after department end time
+        3. Status updates based on timing
         """
         try:
-            # Basic validation
             if not attendance.check_in or not attendance.check_out:
                 attendance.work_hours = 0
                 attendance.overtime_hours = 0
-                return
+                return False
 
             employee = attendance.employee
             department = employee.department
@@ -399,47 +386,38 @@ class AttendancePatch(AttendanceView):
             dept_start = datetime.combine(check_in_date, department.start_time)
             dept_end = datetime.combine(check_in_date, department.end_time)
 
-            # Calculate standard work duration for the department
-            # standard_work_duration = (dept_end - dept_start).total_seconds() / 3600
-
-            # Initialize values
+            # Initialize hours
             regular_hours = 0
             overtime_hours = 0
 
-            # Calculate actual start time for work hours
-            work_start = attendance.check_in
+            # Calculate actual work duration
+            total_duration = (attendance.check_out - attendance.check_in).total_seconds() / 3600
 
-            # If checked out after department end
+            # If checked out after department end time (potential overtime)
             if attendance.check_out > dept_end:
-                # Calculate regular hours (up to dept_end)
+                # Calculate regular hours up to department end time
                 if attendance.check_in <= dept_end:
-                    regular_hours = (dept_end - work_start).total_seconds() / 3600
-                    # Calculate overtime (after dept_end)
+                    regular_hours = (dept_end - attendance.check_in).total_seconds() / 3600
                     overtime_hours = (attendance.check_out - dept_end).total_seconds() / 3600
                 else:
-                    # If checked in after dept_end, all hours are overtime
-                    overtime_hours = (attendance.check_out - attendance.check_in).total_seconds() / 3600
+                    # If checked in after department end, all hours are overtime
+                    overtime_hours = total_duration
+            else:
+                # Regular work day (no overtime)
+                regular_hours = total_duration
 
-            else:  # Regular work day (no overtime)
-                regular_hours = (attendance.check_out - work_start).total_seconds() / 3600
-
-            # Round to 2 decimal places
-            regular_hours = max(0, regular_hours)
-            overtime_hours = max(0, overtime_hours)
-
-            # Update attendance record
-            attendance.work_hours = regular_hours
-            attendance.overtime_hours = overtime_hours
-
-            # Update status based on times
-            if overtime_hours > 0:
+            # Update status based on check-in time
+            late_threshold = dept_start + timedelta(minutes=15)
+            if attendance.check_in > late_threshold:
+                attendance.status = 'LATE'
+            elif overtime_hours > 0:
                 attendance.status = 'OVERTIME'
             else:
-                late_threshold = dept_start + timedelta(minutes=30)
-                if attendance.check_in > late_threshold:
-                    attendance.status = 'LATE'
-                else:
-                    attendance.status = 'PRESENT'
+                attendance.status = 'PRESENT'
+
+            # Round to 2 decimal places and ensure no negative values
+            attendance.work_hours = round(max(0, regular_hours), 2)
+            attendance.overtime_hours = round(max(0, overtime_hours), 2)
 
             return True
 
@@ -447,5 +425,4 @@ class AttendancePatch(AttendanceView):
             print(f"Error calculating work hours: {str(e)}")
             attendance.work_hours = 0
             attendance.overtime_hours = 0
-            attendance.status = 'PRESENT'
             return False
