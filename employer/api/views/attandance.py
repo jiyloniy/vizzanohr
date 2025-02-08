@@ -193,6 +193,14 @@ class AttendanceBulkCreateView(AttendanceView):
 
     def _create_attendance(self, item, branch_id):
         """Davomat yaratish va statusni aniqlash"""
+
+        def convert_to_hours_minutes(hours):
+            """Soatlarni hours.minutes formatiga o'tkazish"""
+            total_minutes = int(hours * 60)
+            hours = total_minutes // 60
+            minutes = total_minutes % 60
+            return float(f"{hours}.{minutes:02d}")  # 9 soat 19 minut = 9.19
+
         attendance = Attendance(
             employee_id=item['employee'],
             status=item['status'],
@@ -235,17 +243,24 @@ class AttendanceBulkCreateView(AttendanceView):
                         regular_hours = (dept_end - check_in_dt).total_seconds() / 3600
                         # Overtime - dept_end dan check_out gacha
                         overtime_hours = (check_out_dt - dept_end).total_seconds() / 3600
+
+                        # Soat.minut formatiga o'tkazish
+                        regular_hours = convert_to_hours_minutes(regular_hours)
+                        overtime_hours = convert_to_hours_minutes(overtime_hours)
+
+                        print(f"Асосий соатлар: {regular_hours}")  # Masalan: 9.19
+                        print(f"Қўшимча соатлар: {overtime_hours}")  # Masalan: 2.30
                     else:
                         # Agar check_in ham bo'lim yakunidan keyin bo'lsa, hammasi overtime
                         regular_hours = 0
-                        overtime_hours = total_duration
+                        overtime_hours = convert_to_hours_minutes(total_duration)
 
-                    attendance.work_hours = round(max(0, regular_hours), 2)
-                    attendance.overtime_hours = round(max(0, overtime_hours), 2)
+                    attendance.work_hours = regular_hours  # Endi format: 9.19 (9 soat 19 minut)
+                    attendance.overtime_hours = overtime_hours
                     attendance.status = 'OVERTIME'
                 else:
                     # Normal ish kuni - hamma soatlar regular
-                    attendance.work_hours = round(max(0, total_duration), 2)
+                    attendance.work_hours = convert_to_hours_minutes(total_duration)
                     attendance.overtime_hours = 0
 
         return attendance
@@ -365,12 +380,7 @@ class AttendancePatch(AttendanceView):
 
     def _calculate_work_hours(self, attendance):
         """
-        Calculates working hours and overtime without break time.
-
-        Logic:
-        1. Regular hours: from check-in to department end time
-        2. Overtime: after department end time
-        3. Status updates based on timing
+        Calculates working hours and overtime, storing as hours.minutes format
         """
         try:
             if not attendance.check_in or not attendance.check_out:
@@ -381,48 +391,79 @@ class AttendancePatch(AttendanceView):
             employee = attendance.employee
             department = employee.department
 
-            # Get department schedule times for the check-in date
+            # Get department schedule times
             check_in_date = attendance.check_in.date()
             dept_start = datetime.combine(check_in_date, department.start_time)
             dept_end = datetime.combine(check_in_date, department.end_time)
+
+            print(f"\nДепартамент вақти: {department.start_time} - {department.end_time}")
+            print(f"Ҳақиқий вақт: {attendance.check_in.time()} - {attendance.check_out.time()}")
+
+            def convert_to_hours_minutes(hours):
+                """Convert decimal hours to hours.minutes format"""
+                total_minutes = int(hours * 60)
+                hours = total_minutes // 60
+                minutes = total_minutes % 60
+                return float(f"{hours}.{minutes:02d}")  # Returns like 9.19 for 9 hours 19 minutes
+
+            def format_hours_minutes(hours_minutes):
+                """Format hours.minutes to display string"""
+                hours = int(hours_minutes)
+                minutes = int((hours_minutes % 1) * 100)
+                return f"{hours} соат {minutes} минут"
 
             # Initialize hours
             regular_hours = 0
             overtime_hours = 0
 
-            # Calculate actual work duration
-            total_duration = (attendance.check_out - attendance.check_in).total_seconds() / 3600
-
-            # If checked out after department end time (potential overtime)
+            # Case 1: If checked out after department end
             if attendance.check_out > dept_end:
-                # Calculate regular hours up to department end time
                 if attendance.check_in <= dept_end:
+                    # Regular hours from check_in to dept_end
                     regular_hours = (dept_end - attendance.check_in).total_seconds() / 3600
+                    # Overtime from dept_end to check_out
                     overtime_hours = (attendance.check_out - dept_end).total_seconds() / 3600
-                else:
-                    # If checked in after department end, all hours are overtime
-                    overtime_hours = total_duration
-            else:
-                # Regular work day (no overtime)
-                regular_hours = total_duration
 
-            # Update status based on check-in time
+                    regular_hours = convert_to_hours_minutes(regular_hours)
+                    overtime_hours = convert_to_hours_minutes(overtime_hours)
+                    print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
+                    print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
+                else:
+                    # All hours are overtime if started after department end
+                    overtime_hours = (attendance.check_out - attendance.check_in).total_seconds() / 3600
+                    overtime_hours = convert_to_hours_minutes(overtime_hours)
+                    print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
+            else:
+                # Calculate total time between check_in and check_out
+                regular_hours = (attendance.check_out - attendance.check_in).total_seconds() / 3600
+                regular_hours = convert_to_hours_minutes(regular_hours)
+                print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
+
+            # Set status
             late_threshold = dept_start + timedelta(minutes=15)
-            if attendance.check_in > late_threshold:
+            if attendance.check_in > dept_end:
+                attendance.status = 'OVERTIME'
+            elif attendance.check_in > late_threshold:
                 attendance.status = 'LATE'
             elif overtime_hours > 0:
                 attendance.status = 'OVERTIME'
             else:
                 attendance.status = 'PRESENT'
 
-            # Round to 2 decimal places and ensure no negative values
-            attendance.work_hours = round(max(0, regular_hours), 2)
-            attendance.overtime_hours = round(max(0, overtime_hours), 2)
+            # Store values in hours.minutes format
+            attendance.work_hours = regular_hours  # Will be stored as 9.19 for 9 hours 19 minutes
+            attendance.overtime_hours = overtime_hours
+
+            print(f"\nЯкуний ҳисоб:")
+            print(f"Асосий вақт: {format_hours_minutes(attendance.work_hours)}")
+            print(f"Қўшимча вақт: {format_hours_minutes(attendance.overtime_hours)}")
+            print(f"Статус: {attendance.status}")
+            print(f"Database форматида: {attendance.work_hours} ва {attendance.overtime_hours}")
 
             return True
 
         except Exception as e:
-            print(f"Error calculating work hours: {str(e)}")
+            print(f"Хатолик юз берди: {str(e)}")
             attendance.work_hours = 0
             attendance.overtime_hours = 0
             return False
