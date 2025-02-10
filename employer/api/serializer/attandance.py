@@ -160,6 +160,7 @@ class AttendanceListSerializer(serializers.ModelSerializer):
             'employee_name',
             'employee_username',
             'department_name',
+            'group_name',
             'date',
             'status',
             'check_in',
