@@ -1,0 +1,328 @@
+from uuid import uuid4
+
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator
+from django.core.validators import MinValueValidator
+from django.db import models
+from django.utils.translation import gettext_lazy as _
+
+from employer.models.models import Branch
+
+
+def validate_not_empty(value):
+    if not value or (isinstance(value, str) and value.strip() == ""):
+        raise ValidationError(_("This field cannot be empty."), code="invalid")
+
+
+class Modell(models.Model):
+    name = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = "models"
+        managed = True
+        verbose_name = "Model"
+        verbose_name_plural = "Models"
+
+
+class SubModel(models.Model):
+    name = models.CharField(max_length=255)
+    model = models.ForeignKey(
+        Modell, on_delete=models.PROTECT, related_name="submodels"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = "sub_models"
+
+
+class Orders(models.Model):
+    name = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    quantity = models.IntegerField()
+    status = models.CharField(max_length=255)
+    start_date = models.DateTimeField()
+    end_date = models.DateTimeField()
+    rasxod = models.FloatField()
+    branch = models.ForeignKey(
+        Branch, on_delete=models.PROTECT, null=True, blank=True
+    )
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = "orders"
+        managed = True
+        verbose_name = "Order"
+        verbose_name_plural = "Orders"
+
+
+class OrderModels(models.Model):
+    order = models.ForeignKey(
+        Orders, on_delete=models.PROTECT, related_name="order_models"
+    )
+    material = models.ForeignKey("Item", on_delete=models.PROTECT)
+    model = models.ForeignKey(Modell, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.order.name
+
+    class Meta:
+        db_table = "order_models"
+        managed = True
+        verbose_name = "Order Model"
+        verbose_name_plural = "Order Models"
+
+
+class Sizes(models.Model):
+    model = models.ForeignKey(Modell, on_delete=models.PROTECT)
+    name = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = "sizes"
+        managed = True
+        verbose_name = "Sizer"
+        verbose_name_plural = "Sizers"
+
+
+class Color(models.Model):
+    name = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = "colors"
+        managed = True
+        verbose_name = "Color"
+        verbose_name_plural = "Colors"
+
+
+class Unit(models.Model):
+    name = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = "units"
+        managed = True
+        verbose_name = "Unit"
+        verbose_name_plural = "Units"
+
+
+class ItemType(models.Model):
+    name = models.CharField(max_length=50)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "item_types"
+
+
+class Item(models.Model):
+    name = models.CharField(max_length=255)
+    price = models.FloatField(
+        validators=[
+            MaxValueValidator(99999999999999999999),
+        ]
+    )
+    unit = models.ForeignKey("Unit", on_delete=models.PROTECT)
+    code = models.CharField(max_length=255, unique=True)
+    color = models.ForeignKey("Color", on_delete=models.PROTECT)
+    type = models.ForeignKey(ItemType, on_delete=models.PROTECT)
+    image = models.ImageField(upload_to="rasmlar/", null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    qr_code = models.CharField(max_length=255, default=uuid4())
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = "items"
+        managed = True
+        verbose_name = "Item"
+        verbose_name_plural = "Items"
+
+
+class ModelColor(models.Model):
+    submodel = models.ForeignKey(SubModel, on_delete=models.PROTECT)
+    color = models.ForeignKey(Color, on_delete=models.PROTECT)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "model_colors"
+
+
+class Recip(models.Model):
+    size = models.ForeignKey(Sizes, on_delete=models.PROTECT)
+    item = models.ForeignKey("Item", on_delete=models.PROTECT)
+    model_color = models.ForeignKey(
+        ModelColor, on_delete=models.PROTECT, related_name="recipes"
+    )
+    quantity = models.IntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.size.name
+
+    class Meta:
+        db_table = "recipes"
+        managed = True
+        verbose_name = "Recip"
+        verbose_name_plural = "Recips"
+
+
+class OrderSubModels(models.Model):
+    order_model = models.ForeignKey(
+        OrderModels, on_delete=models.PROTECT, related_name="order_submmodel_order"
+    )
+    submodel = models.ForeignKey(
+        SubModel, on_delete=models.PROTECT, related_name="order_sub_models"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.order_model.order.name
+
+    class Meta:
+        db_table = "order_sub_models"
+        managed = True
+        verbose_name = "Order Sub Model"
+        verbose_name_plural = "Order Sub Models"
+
+
+class OrderRecip(models.Model):
+    order = models.ForeignKey(
+        Orders, on_delete=models.PROTECT, related_name="order_recipi"
+    )
+    item = models.ForeignKey("Item", on_delete=models.PROTECT)
+    quantity = models.IntegerField()
+    submodel = models.ForeignKey("SubModel", on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "order_recipes"
+
+
+class OrderSizes(models.Model):
+    order_model = models.ForeignKey(
+        OrderModels, on_delete=models.PROTECT, related_name="order_models_sizes"
+    )
+    size = models.ForeignKey(Sizes, on_delete=models.PROTECT)
+    quantity = models.IntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "order_sizes"
+
+
+class Razryad(models.Model):
+    name = models.CharField(max_length=255)
+    salary = models.DecimalField(max_digits=10, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = "razryads"
+
+
+class TarificationCategories(models.Model):
+    # tarification_categories
+    name = models.CharField(max_length=255)
+    submodel = models.ForeignKey("OrderSubModels", on_delete=models.PROTECT, related_name="tari_categories")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "tarification_categories"
+
+
+class TypeWriter(models.Model):
+    name = models.CharField(max_length=255)
+    comment = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "type_writers"
+        managed = True
+        verbose_name = "Type Writer"
+        verbose_name_plural = "Type Writers"
+
+
+class Tarifications(models.Model):
+    tarification_categories = models.ForeignKey("TarificationCategories", on_delete=models.PROTECT,
+                                                related_name="tari_categori")
+    user = models.ForeignKey("Employees", on_delete=models.PROTECT, related_name="tari_employer")
+    name = models.CharField(max_length=255)
+    razryad = models.ForeignKey(Razryad, on_delete=models.PROTECT, related_name="tari_razryad")
+    typewriter = models.ForeignKey("TypeWriter", on_delete=models.PROTECT, related_name="tari_writer")
+    second = models.FloatField()
+    summa = models.FloatField()
+    code = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "tarifications"
+        managed = True
+        verbose_name = "Tarifications"
+        verbose_name_plural = "Tarifications"
+
+
+class DailyWork(models.Model):
+    """Kunlik bajarilgan ishlar"""
+    employee = models.ForeignKey('Employees', on_delete=models.PROTECT)
+
+    # Tarifikatsiya orqali barcha ma'lumotlarni olamiz
+    tarification = models.ForeignKey('Tarifications', on_delete=models.PROTECT)
+    is_own_task = models.BooleanField(default=True)  # True=o'zining ishi, False=boshqaning
+
+    # Bajarilgan miqdor
+    quantity = models.IntegerField(validators=[MinValueValidator(1)])
+    date = models.DateField(auto_now_add=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.employee.name} - {self.tarification.name} - {self.quantity} dona"
+
+    class Meta:
+        db_table = 'daily_works'
+        indexes = [
+            models.Index(fields=['employee', 'date']),
+            models.Index(fields=['tarification']),
+        ]
