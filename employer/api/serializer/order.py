@@ -1,6 +1,7 @@
+from django.db.models import Sum
 from rest_framework import serializers
 
-from employer.models.mdoels2 import Orders, OrderModels, OrderSubModels
+from employer.models.mdoels2 import Orders, OrderModels, OrderSubModels, OrderSizes
 
 
 class OrderSerializer(serializers.ModelSerializer):
@@ -21,6 +22,19 @@ class OrderModelSerializer(serializers.ModelSerializer):
             'id', 'order_name', 'start_date', 'end_date', 'model_name'
         ]
 
+
+class OrderModelSerializer2(serializers.ModelSerializer):
+    order_name = serializers.CharField(source='order.name', read_only=True)
+    tatal_quantity = serializers.SerializerMethodField()
+
+    def get_tatal_quantity(self, obj):
+        data = OrderSizes.objects.filter(order_model=obj).aggregate(Sum('quantity'))['quantity__sum'] or 0
+        return data
+    class Meta:
+        model = OrderModels
+        fields = [
+            'id', 'order_name', 'tatal_quantity', '', ''
+        ]
 
 class OrderSubModelSerializer(serializers.ModelSerializer):
     class Meta:

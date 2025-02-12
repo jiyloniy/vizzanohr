@@ -6,7 +6,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
-from employer.models.models import Branch
+from employer.models.models import Branch, Group
 
 
 def validate_not_empty(value):
@@ -283,7 +283,7 @@ class TypeWriter(models.Model):
 
 
 class Tarifications(models.Model):
-    tarification_categories = models.ForeignKey("TarificationCategories", on_delete=models.PROTECT,
+    tarification_category = models.ForeignKey("TarificationCategories", on_delete=models.PROTECT,
                                                 related_name="tari_categori")
     user = models.ForeignKey("Employees", on_delete=models.PROTECT, related_name="tari_employer")
     name = models.CharField(max_length=255)
@@ -311,7 +311,7 @@ class DailyWork(models.Model):
     is_own_task = models.BooleanField(default=True)  # True=o'zining ishi, False=boshqaning
 
     # Bajarilgan miqdor
-    quantity = models.IntegerField(validators=[MinValueValidator(1)])
+    quantity = models.IntegerField(validators=[MinValueValidator(0)])
     date = models.DateField(auto_now_add=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -326,3 +326,15 @@ class DailyWork(models.Model):
             models.Index(fields=['employee', 'date']),
             models.Index(fields=['tarification']),
         ]
+
+
+class OrderGroup(models.Model):
+    order = models.ForeignKey('Orders', on_delete=models.PROTECT)
+    submodel = models.ForeignKey('OrderSubModels', on_delete=models.PROTECT)
+    group = models.ForeignKey(Group, on_delete=models.PROTECT)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "order_groups"

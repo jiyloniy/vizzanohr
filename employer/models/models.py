@@ -238,3 +238,5 @@ class Attendance(models.Model):
             'total_work_hours': total_work_hours,
             'total_overtime_hours': total_overtime_hours,
         }
+
+
