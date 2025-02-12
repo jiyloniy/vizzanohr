@@ -6,7 +6,7 @@ from user.models import User
 
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-
+print(hash_password('1001'))
 
 def generate_username(branch_id: int) -> str:
     """

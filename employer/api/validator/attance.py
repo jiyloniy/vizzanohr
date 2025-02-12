@@ -248,7 +248,6 @@ class AttendanceCreateValidator:
 from datetime import datetime, timedelta
 from typing import Dict, Any, Optional
 from django.core.exceptions import ValidationError
-from django.utils import timezone
 
 
 class AttendancePatchValidator:
@@ -279,9 +278,13 @@ class AttendancePatchValidator:
         """
         try:
             self._validate_employee_status()
+            print('validadte _validate_employee_status', 1)
             self._validate_base_data()
+            print('_validate_base_data', 1)
             self._validate_status_change()
+            print('_validate_status_change', 1)
             self._validate_time_data()
+            print('_validate_time_data', 1)
 
             if self.errors:
                 raise ValidationError({
@@ -386,16 +389,18 @@ class AttendancePatchValidator:
         - Chegaralar
         """
         check_in = self._parse_datetime('check_in')
+        print('1123')
         check_out = self._parse_datetime('check_out')
-
+        print('123')
         if not check_in and not check_out:
             return
 
         current_time = datetime.now()
         attendance_date = self.attendance.date
-
+        print(check_in, check_out, current_time, attendance_date)
         # Kirish vaqti validatsiyasi
         if check_in:
+            print('kirdi')
             # Sana tekshirish
             if check_in.date() != attendance_date:
                 self.errors.append({
@@ -419,7 +424,9 @@ class AttendancePatchValidator:
                 })
 
         # Chiqish vaqti validatsiyasi
+        print('salomat')
         if check_out:
+            print('kirdi2')
             if not (check_in or self.old_check_in):
                 self.errors.append({
                     'field': 'check_out',
@@ -441,8 +448,11 @@ class AttendancePatchValidator:
             #     })
 
             # Kirish va chiqish vaqti ketma-ketligi
+            print("kirdi3")
             actual_check_in = check_in or self.old_check_in
+            print("kirdi4")
             if actual_check_in and check_out <= actual_check_in:
+                print("kirdi5")
                 self.errors.append({
                     'field': 'check_out',
                     'detail': "Chiqish vaqti kirish vaqtidan oldin bo'lishi mumkin emas"
