@@ -1,8 +1,8 @@
 from django.urls import path
 
 from employer.api.views.attandance import DepartmentVew2, AttendanceBulkCreateView, AttendancePatch
-from employer.api.views.branchstatistik import  AttendanceStatisticsView
-from employer.api.views.models import OrderModelView, UnassignedEmployeesView
+from employer.api.views.branchstatistik import AttendanceStatisticsView
+from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, \
     EmployeeFilterView, DepartmentView, GroupView
 
@@ -14,6 +14,7 @@ urlpatterns = [
     ),
 
     path('employer/', EmployeeListCreateView.as_view(), name='employer'),
+    path('order-models/<int:order_model_id>/employees/<int:employee_id>/', EmployeeOrderModelDetailView.as_view()),
     path('models/', OrderModelView.as_view(), name='models'),
     path('models/<int:pk>/', OrderModelView.as_view(), name='models-deteils'),
     path('models/<int:order_model_id>/unassigned/', UnassignedEmployeesView.as_view(), name='unassigned'),

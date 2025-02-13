@@ -335,3 +335,202 @@ class UnassignedEmployeesView(BaseEmployeeView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
+
+class EmployeeOrderModelDetailView(BaseEmployeeView):
+    def get(self, request, order_model_id, employee_id):
+        try:
+            order_model = OrderModels.objects.get(pk=order_model_id)
+            employee = Employees.objects.get(pk=employee_id)
+
+            # Model umumiy ma'lumotlari
+            total_size_quantity = order_model.order_models_sizes.aggregate(
+                total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+            )['total']
+
+            # 1. Ishchiga biriktirilgan ishlar va ularni kimlar bajargan
+            my_tasks = []
+            my_tasks_tarifications = Tarifications.objects.filter(
+                tarification_category__submodel__order_model=order_model,
+                user=employee
+            ).select_related('tarification_category')
+
+            for tarif in my_tasks_tarifications:
+                # Bu tarifikatsiya bo'yicha bajarilgan barcha ishlar
+                task_works = DailyWork.objects.filter(
+                    tarification=tarif
+                ).select_related('employee').order_by('date')
+
+                completed_by_others = []
+                # Boshqalar bajargan ishlarni sanalar bo'yicha yig'ish
+                for other_emp in task_works.exclude(employee=employee).values('employee', 'employee__name').distinct():
+                    emp_works = task_works.filter(employee_id=other_emp['employee'])
+                    completed_by_others.append({
+                        'employee': {
+                            'id': other_emp['employee'],
+                            'name': other_emp['employee__name']
+                        },
+                        'total_quantity': float(emp_works.aggregate(Sum('quantity'))['quantity__sum'] or 0),
+                        'total_earned': float(
+                            emp_works.aggregate(earned=Sum(F('quantity') * F('tarification__summa')))['earned'] or 0),
+                        'works_by_date': [
+                            {
+                                'date': work.date,
+                                'quantity': work.quantity,
+                                'earned': float(work.quantity * work.tarification.summa)
+                            } for work in emp_works
+                        ]
+                    })
+
+                # O'zi bajargan ishlar sanalar bo'yicha
+                my_completed = task_works.filter(employee=employee, is_own_task=True)
+                my_tasks.append({
+                    'id': tarif.id,
+                    'name': tarif.name,
+                    'category': tarif.tarification_category.name,
+                    'price': float(tarif.summa),
+                    'total_quantity': float(total_size_quantity),
+                    'my_works': [
+                        {
+                            'date': work.date,
+                            'quantity': work.quantity,
+                            'earned': float(work.quantity * work.tarification.summa)
+                        } for work in my_completed
+                    ],
+                    'my_total': {
+                        'quantity': float(my_completed.aggregate(Sum('quantity'))['quantity__sum'] or 0),
+                        'earned': float(
+                            my_completed.aggregate(earned=Sum(F('quantity') * F('tarification__summa')))['earned'] or 0)
+                    },
+                    'completed_by_others': completed_by_others,
+                    'remaining_quantity': float(
+                        total_size_quantity - task_works.aggregate(Sum('quantity'))['quantity__sum'] or 0)
+                })
+
+            # 2. Boshqalarning qaysi ishlarini bajargan
+            helped_tasks = {}
+            helped_works = DailyWork.objects.filter(
+                tarification__tarification_category__submodel__order_model=order_model,
+                employee=employee,
+                is_own_task=False
+            ).select_related(
+                'tarification',
+                'tarification__tarification_category',
+                'tarification__user'
+            ).order_by('date')
+
+            for work in helped_works:
+                task_key = f"{work.tarification.id}"
+                if task_key not in helped_tasks:
+                    helped_tasks[task_key] = {
+                        'task': {
+                            'id': work.tarification.id,
+                            'name': work.tarification.name,
+                            'category': work.tarification.tarification_category.name,
+                            'price': float(work.tarification.summa)
+                        },
+                        'owner': {
+                            'id': work.tarification.user.id,
+                            'name': work.tarification.user.name
+                        },
+                        'works_by_date': [],
+                        'total_quantity': 0,
+                        'total_earned': 0
+                    }
+
+                helped_tasks[task_key]['works_by_date'].append({
+                    'date': work.date,
+                    'quantity': work.quantity,
+                    'earned': float(work.quantity * work.tarification.summa)
+                })
+                helped_tasks[task_key]['total_quantity'] += work.quantity
+                helped_tasks[task_key]['total_earned'] += float(work.quantity * work.tarification.summa)
+
+            # 3. Sanalar bo'yicha bajarilgan barcha ishlar
+            all_dates = DailyWork.objects.filter(
+                tarification__tarification_category__submodel__order_model=order_model,
+                employee=employee
+            ).values_list('date', flat=True).distinct().order_by('date')
+
+            daily_works = []
+            total_summary = {
+                'own_works_quantity': 0,
+                'own_works_earned': 0,
+                'helped_works_quantity': 0,
+                'helped_works_earned': 0
+            }
+
+            for work_date in all_dates:
+                date_works = DailyWork.objects.filter(
+                    tarification__tarification_category__submodel__order_model=order_model,
+                    employee=employee,
+                    date=work_date
+                ).select_related(
+                    'tarification',
+                    'tarification__tarification_category',
+                    'tarification__user'
+                )
+
+                own_works = []
+                helped_works = []
+
+                for work in date_works:
+                    work_data = {
+                        'task': {
+                            'id': work.tarification.id,
+                            'name': work.tarification.name,
+                            'category': work.tarification.tarification_category.name,
+                            'price': float(work.tarification.summa)
+                        },
+                        'quantity': work.quantity,
+                        'earned': float(work.quantity * work.tarification.summa)
+                    }
+
+                    if work.is_own_task:
+                        own_works.append(work_data)
+                        total_summary['own_works_quantity'] += work.quantity
+                        total_summary['own_works_earned'] += float(work.quantity * work.tarification.summa)
+                    else:
+                        work_data['owner'] = {
+                            'id': work.tarification.user.id,
+                            'name': work.tarification.user.name
+                        }
+                        helped_works.append(work_data)
+                        total_summary['helped_works_quantity'] += work.quantity
+                        total_summary['helped_works_earned'] += float(work.quantity * work.tarification.summa)
+
+                daily_works.append({
+                    'date': work_date,
+                    'own_works': own_works,
+                    'helped_works': helped_works,
+                    'total_quantity': sum(w.quantity for w in date_works),
+                    'total_earned': float(sum(w.quantity * w.tarification.summa for w in date_works))
+                })
+
+            response_data = {
+                'model': {
+                    'id': order_model.id,
+                    'order_name': order_model.order.name,
+                    'model_name': order_model.model.name,
+                    'total_quantity': float(total_size_quantity)
+                },
+                'employee': {
+                    'id': employee.id,
+                    'name': employee.name,
+                    'department': employee.department.name if employee.department else None,
+                    'group': employee.group.name if employee.group else None
+                },
+                'my_tasks': my_tasks,
+                'helped_in_tasks': list(helped_tasks.values()),
+                'daily_works': daily_works,
+                'total_summary': total_summary
+            }
+
+            return ApiResponse.success(data=response_data)
+
+        except OrderModels.DoesNotExist:
+            return ApiResponse.error({'error': 'OrderModel topilmadi'}, status=404)
+        except Employees.DoesNotExist:
+            return ApiResponse.error({'error': 'Ishchi topilmadi'}, status=404)
+        except Exception as e:
+            return ApiResponse.error(str(e))
