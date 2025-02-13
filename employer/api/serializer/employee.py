@@ -512,10 +512,10 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
 
 
 class EmployeerSer(serializers.ModelSerializer):
-    group = serializers.CharField(source='group.name', read_only=True, allow_null=True)
-    group_id = serializers.IntegerField(source='group.id', read_only=True, allow_null=True)
-    department_id = serializers.IntegerField(source="department.id", read_only=True, allow_null=True)
-    department_name = serializers.CharField(source='department.name', read_only=True, allow_null=True)
+    group = serializers.CharField(source='group.name', read_only=True)
+    group_id = serializers.IntegerField(source='group.id', read_only=True)
+    department_id = serializers.IntegerField(source="department.id", read_only=True)
+    department_name = serializers.CharField(source='department.name', read_only=True)
 
     class Meta:
         model = Employees
