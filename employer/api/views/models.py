@@ -1,8 +1,8 @@
-from django.db.models import Sum, Q, F, IntegerField,FloatField
+from django.db.models import Sum, Q, FloatField
 from django.db.models.functions import Coalesce, Cast
-from django.forms import DecimalField
 
 from employer.api.response import ApiResponse
+from employer.api.serializer import EmployeerSer
 from employer.api.serializer.order import OrderModelSerializer
 from employer.api.views.views import BaseEmployeeView
 from employer.models.mdoels2 import OrderModels, Tarifications, DailyWork, Orders, OrderSubModels, \
@@ -100,7 +100,7 @@ class OrderModelView(BaseEmployeeView):
                             'tarif_id': tarif.id,
                             'name': tarif.name,
                             'category': tarif.tarification_category.name,
-                            'assigned_to': tarif.user.name,
+                            'assigned_to': EmployeerSer(tarif.user).data,
                             'price': float(tarif.summa),  # Bitta dona uchun narx
                             'total_price': task_price,  # Jami narx (summa * quantity)
                             'own_work': {
@@ -172,8 +172,8 @@ class UnassignedEmployeesView(BaseEmployeeView):
             ).exclude(
                 Q(id__in=assigned_employees) | Q(id__in=worked_employees)
             ).values('id', 'name')
-
-            return ApiResponse.success(data=list(unassigned_employees))
+            data = EmployeerSer(unassigned_employees, many=True).data
+            return ApiResponse.success(data=data)
 
         except Exception as e:
             return ApiResponse.error(str(e))
