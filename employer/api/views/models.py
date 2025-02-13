@@ -23,12 +23,12 @@ class OrderModelView(BaseEmployeeView):
                     # OrderModel ma'lumotlarini olish
                     order_model = OrderModels.objects.get(pk=pk)
 
-                    # OrderSizes dan jami quantity olish
+                    # OrderSizes dan jami quantity
                     total_size_quantity = order_model.order_models_sizes.aggregate(
                         total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
                     )['total']
 
-                    # OrderModel uchun barcha tarifikatsiyalarni olish
+                    # OrderModel uchun barcha tarifikatsiyalar
                     tarifications = Tarifications.objects.filter(
                         tarification_category__submodel__order_model=order_model
                     ).select_related('user', 'tarification_category')
@@ -38,19 +38,7 @@ class OrderModelView(BaseEmployeeView):
                         total=Coalesce(Cast(Sum('summa'), output_field=FloatField()), 0.0)
                     )['total']
 
-                    # Asosiy ma'lumotlar
-                    base_data = {
-                        'id': order_model.id,
-                        'order_name': order_model.order.name,
-                        'model_name': order_model.model.name,
-                        'material': order_model.material.name,
-                        'total_quantity': float(total_size_quantity),
-                        'total_tarif_sum': float(total_tarif_sum),
-                        'total_money': float(total_size_quantity) * float(total_tarif_sum),
-                        'tasks': []
-                    }
-
-                    # Barcha bajarilgan ishlarni olish
+                    # Barcha bajarilgan ishlar
                     all_completed_works = DailyWork.objects.filter(
                         tarification__tarification_category__submodel__order_model=order_model
                     ).select_related(
@@ -60,97 +48,127 @@ class OrderModelView(BaseEmployeeView):
                         'tarification__user'
                     )
 
-                    # Barcha ishlagan ishchilar
-                    all_workers = all_completed_works.values_list('employee_id', flat=True).distinct()
-                    total_quantity2 = 0
+                    # Barcha ishchilar (biriktirilgan va bajaruvchilar)
+                    all_employees = set(
+                        [w.employee_id for w in all_completed_works] +
+                        [t.user_id for t in tarifications]
+                    )
+
+                    employees_data = {}
+                    tasks_list = []
                     total_earned = 0
 
+                    # Tarifikatsiyalar ro'yxati
                     for tarif in tarifications:
-                        # Tarifikatsiya egasining ishlari
-                        own_works = all_completed_works.filter(
-                            tarification=tarif,
-                            employee=tarif.user,
-                            is_own_task=True
-                        ).aggregate(
-                            total_quantity=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
-                        )
-
-                        # Boshqalar bajargan ishlar
-                        employee_works = {}
-
-                        # Barcha ishlagan ishchilarning ishlari
-                        other_works = all_completed_works.filter(
-                            tarification=tarif,
-                            employee_id__in=all_workers
-                        ).exclude(
-                            Q(employee=tarif.user, is_own_task=True)
-                        )
-
-                        # Employee_works dictionary ga yig'ish
-                        for work in other_works:
-                            emp_id = work.employee_id
-                            if emp_id not in employee_works:
-                                employee_works[emp_id] = {
-                                    'employee_id': emp_id,
-                                    'employee_name': work.employee.name,
-                                    'quantity': 0,
-                                    'completed_works': []
-                                }
-
-                            employee_works[emp_id]['quantity'] += work.quantity
-                            employee_works[emp_id]['completed_works'].append({
-                                'date': work.date,
-                                'quantity': work.quantity,
-                                'from_tarification': {
-                                    'id': work.tarification.id,
-                                    'name': work.tarification.name,
-                                    'category': work.tarification.tarification_category.name,
-                                    'assigned_to': EmployeerSer(work.tarification.user).data
-                                }
-                            })
-
-                        # Task data
-                        task_data = {
-                            'tarif_id': tarif.id,
+                        tasks_list.append({
+                            'id': tarif.id,
                             'name': tarif.name,
                             'category': tarif.tarification_category.name,
-                            'assigned_to': EmployeerSer(tarif.user).data,
                             'price': float(tarif.summa),
                             'total_price': float(tarif.summa) * float(total_size_quantity),
-                            'own_work': {
-                                'quantity': float(own_works['total_quantity']),
-                                'completed_works': [
-                                    {
-                                        'date': work.date,
-                                        'quantity': work.quantity,
-                                        'from_tarification': {
-                                            'id': work.tarification.id,
-                                            'name': work.tarification.name,
-                                            'category': work.tarification.tarification_category.name,
-                                            'assigned_to': EmployeerSer(work.tarification.user).data
-                                        }
-                                    } for work in all_completed_works.filter(
-                                        tarification=tarif,
-                                        employee=tarif.user,
-                                        is_own_task=True
-                                    )
-                                ]
-                            },
-                            'other_works': list(employee_works.values())
-                        }
+                            'assigned_to': EmployeerSer(tarif.user).data,
+                        })
 
-                        # Umumiy bajarilgan ishlar summasi
-                        total_quantity = (
-                                float(own_works['total_quantity']) +
-                                sum(work['quantity'] for work in employee_works.values())
-                        )
-                        total_earned += total_quantity * float(tarif.summa)
-                        total_quantity2 += total_quantity
+                    # Har bir ishchi uchun ma'lumotlar
+                    for emp_id in all_employees:
+                        try:
+                            employee = Employees.objects.get(id=emp_id)
+                            employee_total_earned = 0
+                            own_works_sum = 0
+                            helped_works_sum = 0
 
-                        base_data['tasks'].append(task_data)
+                            # O'ziga biriktirilgan ishlar
+                            assigned_works = []
+                            for tarif in tarifications.filter(user=employee):
+                                completed = all_completed_works.filter(
+                                    tarification=tarif,
+                                    employee=employee,
+                                    is_own_task=True
+                                )
+                                # O'z ishlaridan topilgan summa
+                                tarif_own_work_sum = sum(w.quantity * tarif.summa for w in completed)
+                                own_works_sum += tarif_own_work_sum
 
-                    base_data['total_earned'] = float(total_earned)
-                    base_data['done_quantity'] = total_quantity2
+                                assigned_works.append({
+                                    'id': tarif.id,
+                                    'name': tarif.name,
+                                    'category': tarif.tarification_category.name,
+                                    'price': float(tarif.summa),
+                                    'total_quantity': total_size_quantity,
+                                    'earned_amount': float(tarif_own_work_sum),
+                                    'remaining_quantity': float(total_size_quantity) - sum(
+                                        w.quantity for w in completed),
+                                    'completed_works': [
+                                        {
+                                            'id': w.id,
+                                            'date': w.date,
+                                            'quantity': w.quantity,
+                                            'earned': float(w.quantity * tarif.summa)
+                                        } for w in completed
+                                    ],
+                                    'done_by_others': [
+                                        {
+                                            'id': w.id,
+                                            'employee': EmployeerSer(w.employee).data,
+                                            'date': w.date,
+                                            'quantity': w.quantity,
+                                            'earned': float(w.quantity * tarif.summa)
+                                        } for w in all_completed_works.filter(
+                                            tarification=tarif
+                                        ).exclude(employee=employee)
+                                    ]
+                                })
+
+                            # Boshqalarga biriktirilgan ishlarni bajargan
+                            helped_works = []
+                            for work in all_completed_works.filter(
+                                    employee=employee,
+                                    is_own_task=False
+                            ):
+                                work_earned = work.quantity * work.tarification.summa
+                                helped_works_sum += work_earned
+                                helped_works.append({
+                                    'id': work.id,
+                                    'date': work.date,
+                                    'quantity': work.quantity,
+                                    'earned': float(work_earned),
+                                    'task': {
+                                        'id': work.tarification.id,
+                                        'name': work.tarification.name,
+                                        'category': work.tarification.tarification_category.name,
+                                        'assigned_to': EmployeerSer(work.tarification.user).data,
+                                        'price': float(work.tarification.summa)
+                                    }
+                                })
+
+                            employee_total_earned = own_works_sum + helped_works_sum
+                            total_earned += employee_total_earned
+
+                            employees_data[emp_id] = {
+                                'employee': EmployeerSer(employee).data,
+                                'assigned_works': assigned_works,
+                                'helped_works': helped_works,
+                                'total_earned': float(employee_total_earned),
+                                'own_works_earned': float(own_works_sum),
+                                'helped_works_earned': float(helped_works_sum)
+                            }
+
+                        except Employees.DoesNotExist:
+                            continue
+
+                    # Response data
+                    base_data = {
+                        'id': order_model.id,
+                        'order_name': order_model.order.name,
+                        'model_name': order_model.model.name,
+                        'material': order_model.material.name,
+                        'total_quantity': float(total_size_quantity),
+                        'total_tarif_sum': float(total_tarif_sum),
+                        'total_money': float(total_size_quantity) * float(total_tarif_sum),
+                        'total_earned': float(total_earned),
+                        'employees': list(employees_data.values()),
+                        'tasks': tasks_list
+                    }
 
                     return ApiResponse.success(data=base_data)
 
