@@ -329,7 +329,7 @@ class UnassignedEmployeesView(BaseEmployeeView):
                 branch_id=branch_id
             ).exclude(
                 Q(id__in=assigned_employees) | Q(id__in=worked_employees)
-            ).values('id', 'name')
+            ).all()
             data = EmployeerSer(unassigned_employees, many=True).data
             return ApiResponse.success(data=data)
 
