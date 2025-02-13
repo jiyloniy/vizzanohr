@@ -1,13 +1,16 @@
-from django.db.models import Sum, Q, FloatField
+from django.db.models import Sum, Q, FloatField, F
 from django.db.models.functions import Coalesce, Cast
+from rest_framework.exceptions import ValidationError
 
 from employer.api.response import ApiResponse
 from employer.api.serializer import EmployeerSer
 from employer.api.serializer.order import OrderModelSerializer
+from employer.api.validator.ish import DailyWorkUpdateValidator, DailyWorkCreateValidator
 from employer.api.views.views import BaseEmployeeView
 from employer.models.mdoels2 import OrderModels, Tarifications, DailyWork, Orders, OrderSubModels, \
     TarificationCategories
 from employer.models.models import Employees
+from employer.models.salary import Salary
 
 
 class OrderModelView(BaseEmployeeView):
@@ -54,7 +57,7 @@ class OrderModelView(BaseEmployeeView):
 
                     # Barcha ishlagan ishchilar
                     all_workers = all_completed_works.values_list('employee_id', flat=True).distinct()
-
+                    total_quantity2 = 0
                     total_earned = 0
                     for tarif in tarifications:
                         # Tarifikatsiya egasining ishlari
@@ -115,10 +118,11 @@ class OrderModelView(BaseEmployeeView):
                                 sum(work['quantity'] for work in employee_works.values())
                         )
                         total_earned += total_quantity * float(tarif.summa)
-
+                        total_quantity2 += total_quantity
                         base_data['tasks'].append(task_data)
 
                     base_data['total_earned'] = float(total_earned)
+                    base_data['done_quantity'] = total_quantity2
 
                     return ApiResponse.success(data=base_data)
 
@@ -135,6 +139,99 @@ class OrderModelView(BaseEmployeeView):
                 data = OrderModelSerializer(order_models, many=True).data
                 return ApiResponse.success(data=data)
 
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+    def post(self, request):
+        try:
+            # Validatsiya
+            validator = DailyWorkCreateValidator(request.data, request.branch_id)
+            validator.validate()
+
+            daily_works = []
+            for item in request.data:
+                # DailyWork yaratish
+                daily_work = DailyWork.objects.create(
+                    employee_id=item['employee'],
+                    tarification_id=item['tarification'],
+                    is_own_task=item.get('is_own_task', True),
+                    quantity=item['quantity'],
+                    date=item['date']
+                )
+                daily_works.append(daily_work)
+
+                # Salary ni olish yoki yaratish
+                employee = daily_work.employee
+                if employee.payment_type == 'piece_work':
+                    salary, created = Salary.objects.get_or_create(
+                        employee=employee,
+                        date=daily_work.date,
+                        defaults={'amount': 0}
+                    )
+
+                    # Summani hisoblash
+                    earned_amount = daily_work.quantity * daily_work.tarification.summa
+                    salary.amount += earned_amount
+                    salary.save()
+
+            return ApiResponse.success(data="Ma'lumotlar saqlandi")
+
+        except ValidationError as e:
+            return ApiResponse.error(e.detail)
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+    def patch(self, request, pk):
+        try:
+            daily_work = DailyWork.objects.get(pk=pk)
+
+            # Validatsiya
+            validator = DailyWorkUpdateValidator(daily_work, request.data)
+            validator.validate()
+
+            # Eski summani saqlash
+            old_amount = daily_work.quantity * daily_work.tarification.summa
+
+            # DailyWork ni yangilash
+            daily_work.quantity = request.data['quantity']
+            daily_work.save()
+
+            # Salary ni yangilash
+            employee = daily_work.employee
+            if employee.payment_type == 'piece_work':
+                # O'sha kundagi barcha bajarilgan ishlar summasini hisoblash
+                daily_works_sum = DailyWork.objects.filter(
+                    employee=employee,
+                    date=daily_work.date
+                ).exclude(
+                    id=daily_work.id  # Yangilangan ishni hisobga olmaymiz
+                ).aggregate(
+                    total=Coalesce(
+                        Sum(F('quantity') * F('tarification__summa')),
+                        0.0,
+                        output_field=FloatField()
+                    )
+                )['total']
+
+                # Yangi ish summasini qo'shish
+                new_amount = daily_work.quantity * daily_work.tarification.summa
+                total_amount = float(daily_works_sum) + new_amount
+
+                # Salary ni yangilash yoki yaratish
+                salary, created = Salary.objects.update_or_create(
+                    employee=employee,
+                    date=daily_work.date,
+                    defaults={
+                        'amount': total_amount
+                    }
+                )
+
+            return ApiResponse.success(data="Ma'lumotlar yangilandi")
+
+        except DailyWork.DoesNotExist:
+            return ApiResponse.error("Ma'lumot topilmadi", status=404)
+        except ValidationError as e:
+            return ApiResponse.error(e.detail)
         except Exception as e:
             return ApiResponse.error(str(e))
 
