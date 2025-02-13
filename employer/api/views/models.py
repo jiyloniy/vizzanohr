@@ -53,12 +53,18 @@ class OrderModelView(BaseEmployeeView):
                     # Barcha bajarilgan ishlarni olish
                     all_completed_works = DailyWork.objects.filter(
                         tarification__tarification_category__submodel__order_model=order_model
-                    ).select_related('employee', 'tarification')
+                    ).select_related(
+                        'employee',
+                        'tarification',
+                        'tarification__tarification_category',
+                        'tarification__user'
+                    )
 
                     # Barcha ishlagan ishchilar
                     all_workers = all_completed_works.values_list('employee_id', flat=True).distinct()
                     total_quantity2 = 0
                     total_earned = 0
+
                     for tarif in tarifications:
                         # Tarifikatsiya egasining ishlari
                         own_works = all_completed_works.filter(
@@ -78,36 +84,57 @@ class OrderModelView(BaseEmployeeView):
                             employee_id__in=all_workers
                         ).exclude(
                             Q(employee=tarif.user, is_own_task=True)
-                        ).values(
-                            'employee__id',
-                            'employee__name'
-                        ).annotate(
-                            total_quantity=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
                         )
 
                         # Employee_works dictionary ga yig'ish
                         for work in other_works:
-                            emp_id = work['employee__id']
+                            emp_id = work.employee_id
                             if emp_id not in employee_works:
                                 employee_works[emp_id] = {
                                     'employee_id': emp_id,
-                                    'employee_name': work['employee__name'],
-                                    'quantity': 0
+                                    'employee_name': work.employee.name,
+                                    'quantity': 0,
+                                    'completed_works': []
                                 }
-                            employee_works[emp_id]['quantity'] += float(work['total_quantity'])
 
-                        # Tarifikatsiya uchun summa
-                        task_price = float(tarif.summa) * float(total_size_quantity)
+                            employee_works[emp_id]['quantity'] += work.quantity
+                            employee_works[emp_id]['completed_works'].append({
+                                'date': work.date,
+                                'quantity': work.quantity,
+                                'from_tarification': {
+                                    'id': work.tarification.id,
+                                    'name': work.tarification.name,
+                                    'category': work.tarification.tarification_category.name,
+                                    'assigned_to': EmployeerSer(work.tarification.user).data
+                                }
+                            })
 
+                        # Task data
                         task_data = {
                             'tarif_id': tarif.id,
                             'name': tarif.name,
                             'category': tarif.tarification_category.name,
                             'assigned_to': EmployeerSer(tarif.user).data,
-                            'price': float(tarif.summa),  # Bitta dona uchun narx
-                            'total_price': task_price,  # Jami narx (summa * quantity)
+                            'price': float(tarif.summa),
+                            'total_price': float(tarif.summa) * float(total_size_quantity),
                             'own_work': {
-                                'quantity': float(own_works['total_quantity'])
+                                'quantity': float(own_works['total_quantity']),
+                                'completed_works': [
+                                    {
+                                        'date': work.date,
+                                        'quantity': work.quantity,
+                                        'from_tarification': {
+                                            'id': work.tarification.id,
+                                            'name': work.tarification.name,
+                                            'category': work.tarification.tarification_category.name,
+                                            'assigned_to': EmployeerSer(work.tarification.user).data
+                                        }
+                                    } for work in all_completed_works.filter(
+                                        tarification=tarif,
+                                        employee=tarif.user,
+                                        is_own_task=True
+                                    )
+                                ]
                             },
                             'other_works': list(employee_works.values())
                         }
@@ -119,6 +146,7 @@ class OrderModelView(BaseEmployeeView):
                         )
                         total_earned += total_quantity * float(tarif.summa)
                         total_quantity2 += total_quantity
+
                         base_data['tasks'].append(task_data)
 
                     base_data['total_earned'] = float(total_earned)
@@ -144,35 +172,50 @@ class OrderModelView(BaseEmployeeView):
 
     def post(self, request):
         try:
+            # request.data ni list formatiga o'tkazish
+            data = request.data if isinstance(request.data, list) else [request.data]
+
             # Validatsiya
-            validator = DailyWorkCreateValidator(request.data, request.branch_id)
+            validator = DailyWorkCreateValidator(data, request.branch_id)
             validator.validate()
 
             daily_works = []
-            for item in request.data:
+            for item in data:  # request.data o'rniga data ishlatamiz
+                if not isinstance(item, dict):
+                    raise ValidationError({
+                        'detail': "Noto'g'ri ma'lumot formati",
+                        'data': item
+                    })
+
                 # DailyWork yaratish
                 daily_work = DailyWork.objects.create(
-                    employee_id=item['employee'],
-                    tarification_id=item['tarification'],
+                    employee_id=item.get('employee'),
+                    tarification_id=item.get('tarification'),
                     is_own_task=item.get('is_own_task', True),
-                    quantity=item['quantity'],
-                    date=item['date']
+                    quantity=item.get('quantity'),
+                    date=item.get('date')
                 )
                 daily_works.append(daily_work)
 
                 # Salary ni olish yoki yaratish
                 employee = daily_work.employee
                 if employee.payment_type == 'piece_work':
-                    salary, created = Salary.objects.get_or_create(
+                    # O'sha kundagi barcha ishlarni qayta hisoblash
+                    total_amount = DailyWork.objects.filter(
+                        employee=employee,
+                        date=daily_work.date
+                    ).annotate(
+                        work_amount=F('quantity') * F('tarification__summa')
+                    ).aggregate(
+                        total=Coalesce(Sum('work_amount'), 0,
+                                       output_field=FloatField())
+                    )['total']
+
+                    salary, _ = Salary.objects.update_or_create(
                         employee=employee,
                         date=daily_work.date,
-                        defaults={'amount': 0}
+                        defaults={'amount': total_amount}
                     )
-
-                    # Summani hisoblash
-                    earned_amount = daily_work.quantity * daily_work.tarification.summa
-                    salary.amount += earned_amount
-                    salary.save()
 
             return ApiResponse.success(data="Ma'lumotlar saqlandi")
 

@@ -2,8 +2,8 @@ from datetime import datetime
 
 from django.core.exceptions import ValidationError
 from django.db.models import Sum
+from django.db.models.fields import IntegerField
 from django.db.models.functions import Coalesce, Cast
-from django.forms import FloatField
 
 from employer.models.mdoels2 import Tarifications, DailyWork
 from employer.models.models import Attendance, Employees
@@ -142,7 +142,7 @@ class DailyWorkCreateValidator:
 
     def _validate_quantity(self):
         for item in self.data:
-            quantity = item.get('quantity')
+            quantity = int(item.get('quantity'))
             tarification_id = item.get('tarification')
 
             if not (quantity and tarification_id):
@@ -165,14 +165,14 @@ class DailyWorkCreateValidator:
 
                 # OrderModel uchun jami quantity
                 total_size_quantity = order_model.order_models_sizes.aggregate(
-                    total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                    total=Coalesce(Cast(Sum('quantity'), output_field=IntegerField()), 0)
                 )['total']
 
                 # Shu tarifikatsiya bo'yicha bajarilgan ishlar miqdori
                 completed_quantity = DailyWork.objects.filter(
                     tarification=tarification
                 ).aggregate(
-                    total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                    total=Coalesce(Cast(Sum('quantity'), output_field=IntegerField()), 0)
                 )['total']
 
                 # Qolgan miqdor
@@ -190,23 +190,7 @@ class DailyWorkCreateValidator:
                     })
                     continue
 
-                # Agar o'zining ishi bo'lmasa, tegishli ishchining normasi borligini tekshirish
-                if not item.get('is_own_task', True):
-                    original_work = DailyWork.objects.filter(
-                        tarification=tarification,
-                        employee=tarification.user,
-                        is_own_task=True
-                    ).aggregate(
-                        total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
-                    )['total']
 
-                    if original_work <= 0:
-                        self.errors.append({
-                            'detail': "Bu ishni bajarish uchun avval ish egasi o'z normasini kiritishi kerak",
-                            'tarification_id': tarification_id,
-                            'original_employee': tarification.user.name
-                        })
-                        continue
 
             except Tarifications.DoesNotExist:
                 self.errors.append({
@@ -219,7 +203,6 @@ class DailyWorkCreateValidator:
                     'detail': f"Miqdorni tekshirishda xatolik: {str(e)}",
                     'tarification_id': tarification_id
                 })
-
 
 
 class DailyWorkUpdateValidator:
@@ -305,7 +288,7 @@ class DailyWorkUpdateValidator:
             })
 
     def _validate_quantity(self):
-        quantity = self.data.get('quantity')
+        quantity = int(self.data.get('quantity'))
         if not quantity:
             return
 
@@ -325,7 +308,7 @@ class DailyWorkUpdateValidator:
 
             # OrderModel uchun jami quantity
             total_size_quantity = order_model.order_models_sizes.aggregate(
-                total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                total=Coalesce(Cast(Sum('quantity'), output_field=IntegerField()), 0)
             )['total']
 
             # Shu tarifikatsiya bo'yicha bajarilgan ishlar miqdori (o'zimnikidan tashqari)
@@ -334,7 +317,7 @@ class DailyWorkUpdateValidator:
             ).exclude(
                 id=self.instance.id  # O'zimnikini hisobga olmaymiz
             ).aggregate(
-                total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                total=Coalesce(Cast(Sum('quantity'), output_field=IntegerField()), 0)
             )['total']
 
             # Qolgan miqdor (o'zimnikini ham qo'shib)
@@ -360,7 +343,7 @@ class DailyWorkUpdateValidator:
                     employee=self.instance.tarification.user,
                     is_own_task=True
                 ).aggregate(
-                    total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                    total=Coalesce(Cast(Sum('quantity'), output_field=IntegerField()), 0)
                 )['total']
 
                 if original_work <= 0:
