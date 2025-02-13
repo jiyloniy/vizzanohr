@@ -518,7 +518,8 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                     'id': employee.id,
                     'name': employee.name,
                     'department': employee.department.name if employee.department else None,
-                    'group': employee.group.name if employee.group else None
+                    'group': employee.group.name if employee.group else None,
+                    'img': employee.img if employee.img else None
                 },
                 'my_tasks': my_tasks,
                 'helped_in_tasks': list(helped_tasks.values()),
