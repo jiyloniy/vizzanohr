@@ -335,7 +335,7 @@ class UnassignedEmployeesView(BaseEmployeeView):
             # - tarifikatsiyada qatnashmaganlarini VA
             # - shu ordermodel bo'yicha ishlamaganlarni olish
             unassigned_employees = Employees.objects.filter(
-                branch_id=branch_id
+                branch_id=branch_id,status='kicked'
             ).exclude(
                 Q(id__in=assigned_employees) | Q(id__in=worked_employees)
             ).all()
