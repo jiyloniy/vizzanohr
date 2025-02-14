@@ -335,8 +335,8 @@ class UnassignedEmployeesView(BaseEmployeeView):
             # - tarifikatsiyada qatnashmaganlarini VA
             # - shu ordermodel bo'yicha ishlamaganlarni olish
             unassigned_employees = Employees.objects.filter(
-                branch_id=branch_id,status='kicked'
-            ).exclude(
+                branch_id=branch_id,
+            ).filter(~Q(status='kicked')).exclude(
                 Q(id__in=assigned_employees) | Q(id__in=worked_employees)
             ).all()
             data = EmployeerSer(unassigned_employees, many=True).data
@@ -357,7 +357,7 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                 total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
             )['total']
 
-            # 1. Ishchiga biriktirilgan ishlar va ularni kimlar bajargan
+            # 1. Ishchiga biriktirilgan ishlar
             my_tasks = []
             my_tasks_tarifications = Tarifications.objects.filter(
                 tarification_category__submodel__order_model=order_model,
@@ -365,23 +365,32 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
             ).select_related('tarification_category')
 
             for tarif in my_tasks_tarifications:
-                # Bu tarifikatsiya bo'yicha bajarilgan barcha ishlar
+                # Bu tarifikatsiya bo'yicha bajarilgan ishlar
                 task_works = DailyWork.objects.filter(
                     tarification=tarif
                 ).select_related('employee').order_by('date')
 
+                # Boshqalar bajargan ishlar
                 completed_by_others = []
-                # Boshqalar bajargan ishlarni sanalar bo'yicha yig'ish
                 for other_emp in task_works.exclude(employee=employee).values('employee', 'employee__name').distinct():
                     emp_works = task_works.filter(employee_id=other_emp['employee'])
+
+                    total_quantity = emp_works.aggregate(
+                        total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                    )['total']
+
+                    total_earned = emp_works.aggregate(
+                        earned=Coalesce(Cast(Sum(F('quantity') * F('tarification__summa')), output_field=FloatField()),
+                                        0.0)
+                    )['earned']
+
                     completed_by_others.append({
                         'employee': {
                             'id': other_emp['employee'],
                             'name': other_emp['employee__name']
                         },
-                        'total_quantity': float(emp_works.aggregate(Sum('quantity'))['quantity__sum'] or 0),
-                        'total_earned': float(
-                            emp_works.aggregate(earned=Sum(F('quantity') * F('tarification__summa')))['earned'] or 0),
+                        'total_quantity': float(total_quantity),
+                        'total_earned': float(total_earned),
                         'works_by_date': [
                             {
                                 'date': work.date,
@@ -391,8 +400,22 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                         ]
                     })
 
-                # O'zi bajargan ishlar sanalar bo'yicha
+                # O'zi bajargan ishlar
                 my_completed = task_works.filter(employee=employee, is_own_task=True)
+
+                my_total_quantity = my_completed.aggregate(
+                    total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                )['total']
+
+                my_total_earned = my_completed.aggregate(
+                    earned=Coalesce(Cast(Sum(F('quantity') * F('tarification__summa')), output_field=FloatField()), 0.0)
+                )['earned']
+
+                # Umumiy bajarilgan ishlar
+                total_completed = task_works.aggregate(
+                    total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                )['total']
+
                 my_tasks.append({
                     'id': tarif.id,
                     'name': tarif.name,
@@ -407,16 +430,14 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                         } for work in my_completed
                     ],
                     'my_total': {
-                        'quantity': float(my_completed.aggregate(Sum('quantity'))['quantity__sum'] or 0),
-                        'earned': float(
-                            my_completed.aggregate(earned=Sum(F('quantity') * F('tarification__summa')))['earned'] or 0)
+                        'quantity': float(my_total_quantity),
+                        'earned': float(my_total_earned)
                     },
                     'completed_by_others': completed_by_others,
-                    'remaining_quantity': float(
-                        total_size_quantity - task_works.aggregate(Sum('quantity'))['quantity__sum'] or 0)
+                    'remaining_quantity': float(total_size_quantity - total_completed)
                 })
 
-            # 2. Boshqalarning qaysi ishlarini bajargan
+            # 2. Boshqalarning ishlarida yordam bergan
             helped_tasks = {}
             helped_works = DailyWork.objects.filter(
                 tarification__tarification_category__submodel__order_model=order_model,
@@ -455,7 +476,7 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                 helped_tasks[task_key]['total_quantity'] += work.quantity
                 helped_tasks[task_key]['total_earned'] += float(work.quantity * work.tarification.summa)
 
-            # 3. Sanalar bo'yicha bajarilgan barcha ishlar
+            # 3. Kunlik ishlar
             all_dates = DailyWork.objects.filter(
                 tarification__tarification_category__submodel__order_model=order_model,
                 employee=employee
