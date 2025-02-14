@@ -88,15 +88,34 @@ class OrderModelView(BaseEmployeeView):
                             helped_works_sum = 0
 
                             # O'ziga biriktirilgan ishlar
+                            # O'ziga biriktirilgan ishlar
                             assigned_works = []
                             for tarif in tarifications.filter(user=employee):
+                                # O'zi bajargan ishlar
                                 completed = all_completed_works.filter(
                                     tarification=tarif,
                                     employee=employee,
                                     is_own_task=True
                                 )
+
+                                # O'zi bajargan ishlar miqdori
+                                my_completed = completed.aggregate(
+                                    total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                                )['total']
+
+                                # Bu tarifikatsiya bo'yicha jami bajarilgan ishlar
+                                total_completed = all_completed_works.filter(
+                                    tarification=tarif
+                                ).aggregate(
+                                    total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                                )['total']
+
                                 # O'z ishlaridan topilgan summa
-                                tarif_own_work_sum = sum(w.quantity * tarif.summa for w in completed)
+                                tarif_own_work_sum = completed.aggregate(
+                                    total=Coalesce(
+                                        Cast(Sum(F('quantity') * F('tarification__summa')), output_field=FloatField()),
+                                        0.0)
+                                )['total']
                                 own_works_sum += tarif_own_work_sum
 
                                 assigned_works.append({
@@ -104,10 +123,11 @@ class OrderModelView(BaseEmployeeView):
                                     'name': tarif.name,
                                     'category': tarif.tarification_category.name,
                                     'price': float(tarif.summa),
-                                    'total_quantity': total_size_quantity,
+                                    'total_quantity': float(total_size_quantity),
                                     'earned_amount': float(tarif_own_work_sum),
-                                    'remaining_quantity': float(total_size_quantity) - sum(
-                                        w.quantity for w in completed),
+                                    'remaining_quantity': float(total_size_quantity - total_completed),
+                                    'total_completed': float(total_completed),
+                                    'my_completed': float(my_completed),
                                     'completed_works': [
                                         {
                                             'id': w.id,
