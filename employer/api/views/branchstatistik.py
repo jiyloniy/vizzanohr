@@ -17,6 +17,8 @@ class AttendanceStatsSerializer(serializers.Serializer):
     absent = serializers.IntegerField()
     late = serializers.IntegerField()
     total_work_hours = serializers.FloatField()
+    best_attendance = serializers.ListField(child=serializers.DictField())  # Top performers
+    most_overtime = serializers.ListField(child=serializers.DictField())  # Most overtime
 
 
 class DepartmentStatsSerializer(serializers.Serializer):
@@ -25,6 +27,44 @@ class DepartmentStatsSerializer(serializers.Serializer):
     present = serializers.IntegerField()
     absent = serializers.IntegerField()
     total_work_hours = serializers.FloatField()
+
+
+def get_best_performers(queryset, start_date, end_date, limit=5):
+    """Get top performing employees based on attendance and work hours"""
+    return queryset.filter(
+        date__range=[start_date, end_date]
+    ).values(
+        'employee_id',
+        'employee__name',
+        'employee__department__name'
+    ).annotate(
+        attendance_days=Count('id', filter=Q(status='PRESENT')),
+        total_work_hours=Sum('work_hours'),
+        overtime_hours=Sum('overtime_hours'),
+        late_count=Count('id', filter=Q(status='LATE')),
+        absent_count=Count('id', filter=Q(status='ABSENT'))
+    ).order_by(
+        '-attendance_days',
+        '-total_work_hours',
+        'late_count',
+        'absent_count'
+    )[:limit]
+
+
+def get_overtime_performers(queryset, start_date, end_date, limit=5):
+    """Get employees with most overtime hours"""
+    return queryset.filter(
+        date__range=[start_date, end_date],
+        overtime_hours__gt=0
+    ).values(
+        'employee_id',
+        'employee__name',
+        'employee__department__name'
+    ).annotate(
+        total_overtime=Sum('overtime_hours'),
+        regular_hours=Sum('work_hours'),
+        days_with_overtime=Count('id', filter=Q(overtime_hours__gt=0))
+    ).order_by('-total_overtime')[:limit]
 
 
 class AttendanceStatisticsView(BaseEmployeeView):
@@ -38,7 +78,6 @@ class AttendanceStatisticsView(BaseEmployeeView):
         - month: Oy raqami (1-12)
         - year: Yil (2024)
         - department_id: Bo'lim ID si (optional)
-
     """
 
     def get(self, request):
@@ -63,7 +102,7 @@ class AttendanceStatisticsView(BaseEmployeeView):
             if stats_type == 'today':
                 start_date = timezone.now().date()
                 end_date = start_date
-                trend_start = start_date - timedelta(days=7)  # So'nggi 7 kun
+                trend_start = start_date - timedelta(days=7)
                 trend_end = start_date
             elif stats_type == 'month':
                 start_date = datetime(year, month, 1).date()
@@ -81,6 +120,12 @@ class AttendanceStatisticsView(BaseEmployeeView):
 
             # Current period statistics
             current_queryset = queryset.filter(date__range=[start_date, end_date])
+
+            # Get performance statistics
+            best_performers = get_best_performers(current_queryset, start_date, end_date)
+            overtime_performers = get_overtime_performers(current_queryset, start_date, end_date)
+
+            # Base statistics
             totals = current_queryset.aggregate(
                 total_employees=Count('employee_id', distinct=True),
                 present=Count('id', filter=Q(status='PRESENT')),
@@ -88,6 +133,27 @@ class AttendanceStatisticsView(BaseEmployeeView):
                 late=Count('id', filter=Q(status='LATE')),
                 total_work_hours=Sum('work_hours')
             )
+
+            # Add performance data to totals
+            totals['best_attendance'] = [{
+                'employee_id': p['employee_id'],
+                'name': p['employee__name'],
+                'department': p['employee__department__name'],
+                'attendance_days': p['attendance_days'],
+                'total_work_hours': float(p['total_work_hours'] or 0),
+                'overtime_hours': float(p['overtime_hours'] or 0),
+                'late_count': p['late_count'],
+                'absent_count': p['absent_count']
+            } for p in best_performers]
+
+            totals['most_overtime'] = [{
+                'employee_id': p['employee_id'],
+                'name': p['employee__name'],
+                'department': p['employee__department__name'],
+                'overtime_hours': float(p['total_overtime'] or 0),
+                'regular_hours': float(p['regular_hours'] or 0),
+                'days_with_overtime': p['days_with_overtime']
+            } for p in overtime_performers]
 
             # Department statistics
             departments = current_queryset.values(
@@ -109,7 +175,6 @@ class AttendanceStatisticsView(BaseEmployeeView):
 
             # Previous period comparison
             if stats_type == 'month':
-                # O'tgan oy
                 if month == 1:
                     prev_month = 12
                     prev_year = year - 1
@@ -122,7 +187,6 @@ class AttendanceStatisticsView(BaseEmployeeView):
                 else:
                     prev_end = datetime(prev_year, prev_month + 1, 1).date() - timedelta(days=1)
             else:
-                # O'tgan yil yoki kun
                 prev_start = start_date - timedelta(days=1)
                 prev_end = prev_start
 
@@ -135,8 +199,7 @@ class AttendanceStatisticsView(BaseEmployeeView):
                 work_hours=Sum('work_hours')
             )
 
-            # Trend statistics (Line chart uchun)
-            # Trend statistics (Line chart uchun)
+            # Trend statistics
             trend = queryset.filter(
                 date__range=[trend_start, trend_end]
             ).annotate(
@@ -148,7 +211,6 @@ class AttendanceStatisticsView(BaseEmployeeView):
                 work_hours=Coalesce(Sum('work_hours'), 0, output_field=DecimalField())
             ).order_by('date')
 
-            # Response formats qismini ham o'zgartiramiz
             trend_data = [{
                 'date': item['date'],
                 'present': item['present'],
@@ -171,7 +233,7 @@ class AttendanceStatisticsView(BaseEmployeeView):
                     },
                     'previous_period': prev_stats
                 },
-                'trend': trend_data  # O'zgartirilgan trend data
+                'trend': trend_data
             }
             return ApiResponse.success(response)
 
