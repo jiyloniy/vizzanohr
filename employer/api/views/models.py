@@ -198,18 +198,28 @@ class OrderModelView(BaseEmployeeView):
             validator.validate()
 
             daily_works = []
-            for item in data:  # request.data o'rniga data ishlatamiz
+            for item in data:
                 if not isinstance(item, dict):
                     raise ValidationError({
                         'detail': "Noto'g'ri ma'lumot formati",
                         'data': item
                     })
 
+                # Tarifikatsiyani olish va is_own_task ni aniqlash
+                try:
+                    tarification = Tarifications.objects.get(id=item.get('tarification'))
+                    is_own_task = tarification.user_id == item.get('employee')
+                except Tarifications.DoesNotExist:
+                    raise ValidationError({
+                        'detail': "Tarifikatsiya topilmadi",
+                        'tarification_id': item.get('tarification')
+                    })
+
                 # DailyWork yaratish
                 daily_work = DailyWork.objects.create(
                     employee_id=item.get('employee'),
                     tarification_id=item.get('tarification'),
-                    is_own_task=item.get('is_own_task', True),
+                    is_own_task=is_own_task,  # Tekshirilgan qiymat
                     quantity=item.get('quantity'),
                     date=item.get('date')
                 )
@@ -225,8 +235,7 @@ class OrderModelView(BaseEmployeeView):
                     ).annotate(
                         work_amount=F('quantity') * F('tarification__summa')
                     ).aggregate(
-                        total=Coalesce(Sum('work_amount'), 0,
-                                       output_field=FloatField())
+                        total=Coalesce(Sum('work_amount'), 0, output_field=FloatField())
                     )['total']
 
                     salary, _ = Salary.objects.update_or_create(
