@@ -519,7 +519,7 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                     'name': employee.name,
                     'department': employee.department.name if employee.department else None,
                     'group': employee.group.name if employee.group else None,
-                    'img': employee.img.url if employee.img.url else None
+                    'img': getattr(employee.img, 'url', None) if employee.img else None
                 },
                 'my_tasks': my_tasks,
                 'helped_in_tasks': list(helped_tasks.values()),
