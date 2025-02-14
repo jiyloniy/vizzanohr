@@ -36,7 +36,8 @@ def get_best_performers(queryset, start_date, end_date, limit=5):
     ).values(
         'employee_id',
         'employee__name',
-        'employee__department__name'
+        'employee__department__name',
+        'employee__img'
     ).annotate(
         attendance_days=Count('id', filter=Q(status='PRESENT')),
         total_work_hours=Sum('work_hours'),
@@ -48,7 +49,7 @@ def get_best_performers(queryset, start_date, end_date, limit=5):
         '-total_work_hours',
         'late_count',
         'absent_count'
-    )[:limit]
+    ).all()
 
 
 def get_overtime_performers(queryset, start_date, end_date, limit=5):
@@ -137,6 +138,7 @@ class AttendanceStatisticsView(BaseEmployeeView):
             # Add performance data to totals
             totals['best_attendance'] = [{
                 'employee_id': p['employee_id'],
+                'img':p['employee__img'] or None,
                 'name': p['employee__name'],
                 'department': p['employee__department__name'],
                 'attendance_days': p['attendance_days'],
