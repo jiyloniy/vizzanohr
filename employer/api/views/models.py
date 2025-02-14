@@ -60,9 +60,30 @@ class OrderModelView(BaseEmployeeView):
 
                     # Tarifikatsiyalar ro'yxati
                     for tarif in tarifications:
-                        # Bu tarifikatsiya bo'yicha bajarilgan ishlar miqdori
-                        tarif_completed = all_completed_works.filter(
-                            tarification=tarif
+                        # Bu tarifikatsiya bo'yicha bajarilgan ishlarni olish
+                        completed_works = all_completed_works.filter(tarification=tarif)
+
+                        # Bajarilgan ishlar miqdori
+                        total_completed = completed_works.aggregate(
+                            total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                        )['total']
+
+                        # Qolgan ishlar va jami narx
+                        remaining = float(total_size_quantity - total_completed)
+                        total_price = float(remaining) * float(tarif.summa)
+
+                        # O'zi bajargan
+                        own_works = completed_works.filter(
+                            employee=tarif.user,
+                            is_own_task=True
+                        ).aggregate(
+                            total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                        )['total']
+
+                        # Boshqalar bajargan
+                        others_works = completed_works.exclude(
+                            employee=tarif.user,
+                            is_own_task=True
                         ).aggregate(
                             total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
                         )['total']
@@ -71,12 +92,20 @@ class OrderModelView(BaseEmployeeView):
                             'id': tarif.id,
                             'name': tarif.name,
                             'category': tarif.tarification_category.name,
-                            'price': float(tarif.summa),
-                            'total_price': float(tarif.summa) * float(total_size_quantity),
                             'assigned_to': EmployeerSer(tarif.user).data,
-                            'total_quantity': float(total_size_quantity),  # Jami qilinishi kerak bo'lgan
-                            'done_quantity': float(tarif_completed),  # Jami qilingan
-                            'remaining_quantity': float(total_size_quantity - tarif_completed)  # Qolgan
+                            'price': float(tarif.summa),
+                            'total_quantity': float(total_size_quantity),
+                            'statistics': {
+                                'completed': {
+                                    'total': float(total_completed),
+                                    'by_owner': float(own_works),
+                                    'by_others': float(others_works)
+                                },
+                                'remaining': {
+                                    'quantity': float(remaining),
+                                    'price': float(total_price)
+                                }
+                            }
                         })
 
                     # Har bir ishchi uchun ma'lumotlar
