@@ -60,6 +60,13 @@ class OrderModelView(BaseEmployeeView):
 
                     # Tarifikatsiyalar ro'yxati
                     for tarif in tarifications:
+                        # Bu tarifikatsiya bo'yicha bajarilgan ishlar miqdori
+                        tarif_completed = all_completed_works.filter(
+                            tarification=tarif
+                        ).aggregate(
+                            total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
+                        )['total']
+
                         tasks_list.append({
                             'id': tarif.id,
                             'name': tarif.name,
@@ -67,6 +74,9 @@ class OrderModelView(BaseEmployeeView):
                             'price': float(tarif.summa),
                             'total_price': float(tarif.summa) * float(total_size_quantity),
                             'assigned_to': EmployeerSer(tarif.user).data,
+                            'total_quantity': float(total_size_quantity),  # Jami qilinishi kerak bo'lgan
+                            'done_quantity': float(tarif_completed),  # Jami qilingan
+                            'remaining_quantity': float(total_size_quantity - tarif_completed)  # Qolgan
                         })
 
                     # Har bir ishchi uchun ma'lumotlar
