@@ -312,7 +312,7 @@ class DailyWork(models.Model):
 
     # Bajarilgan miqdor
     quantity = models.IntegerField(validators=[MinValueValidator(0)])
-    date = models.DateField(auto_now_add=True)
+    date = models.DateField()
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
