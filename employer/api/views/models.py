@@ -281,10 +281,19 @@ class OrderModelView(BaseEmployeeView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
-    def patch(self, request, pk):
+    def patch(self, request,pk):
         try:
-            daily_work = DailyWork.objects.get(pk=pk)
+            a = ['tarification', 'date', 'employee', 'quantity']
+            missing_fields = [
+                field for field in a if not request.data.get(field)
+            ]
+            if missing_fields:
+                raise ValidationError({
+                    'detail': "Quyidagi maydonlar to'ldirilishi shart",
+                    'missing_fields': missing_fields
+                })
 
+            daily_work = DailyWork.objects.get(pk=pk)
             # Validatsiya
             validator = DailyWorkUpdateValidator(daily_work, request.data)
             validator.validate()
@@ -423,6 +432,8 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                         'total_earned': float(total_earned),
                         'works_by_date': [
                             {
+                                'id': work.id,
+                                'daily_work_id': work.id,
                                 'date': work.date,
                                 'quantity': work.quantity,
                                 'earned': float(work.quantity * work.tarification.summa)
@@ -454,6 +465,8 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                     'total_quantity': float(total_size_quantity),
                     'my_works': [
                         {
+                            'id': work.id,
+                            'daily_work_id': work.id,
                             'date': work.date,
                             'quantity': work.quantity,
                             'earned': float(work.quantity * work.tarification.summa)
@@ -499,6 +512,8 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                     }
 
                 helped_tasks[task_key]['works_by_date'].append({
+                    'id': work.id,
+                    'daily_work_id': work.id,
                     'date': work.date,
                     'quantity': work.quantity,
                     'earned': float(work.quantity * work.tarification.summa)
@@ -536,6 +551,8 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
 
                 for work in date_works:
                     work_data = {
+                        'id': work.id,
+                        'daily_work_id': work.id,
                         'task': {
                             'id': work.tarification.id,
                             'name': work.tarification.name,
