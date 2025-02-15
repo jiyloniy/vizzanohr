@@ -32,7 +32,7 @@ class DailyWorkCreateValidator:
 
     def _validate_base_data(self):
         for item in self.data:
-            required_fields = ['employee', 'tarification', 'quantity']
+            required_fields = ['employee', 'tarification', 'quantity', 'date']
             missing_fields = [
                 field for field in required_fields
                 if not item.get(field)
@@ -94,21 +94,19 @@ class DailyWorkCreateValidator:
     def _validate_employee_attendance(self):
         for item in self.data:
             employee_id = item.get('employee')
+            date = item.get('date')
             if not employee_id:
                 continue
 
-            attendance = Attendance.objects.filter(
-                employee_id=employee_id,
-                date=self.today
-            ).first()
+            attendance = Attendance.objects.filter(employee_id=employee_id, date=date).exists()
 
             if not attendance:
                 self.errors.append({
-                    'detail': "Hodim bugun ishga kelmagan",
+                    'detail': f"Hodim {date} kuni ishga kelmagan",
                     'employee_id': employee_id
                 })
                 continue
-
+            attendance = Attendance.objects.filter(employee_id=employee_id, date=date).first()
             if attendance.status == 'ABSENT':
                 self.errors.append({
                     'detail': "Hodim bugun ishga kelmagan (ABSENT)",
