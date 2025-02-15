@@ -158,6 +158,15 @@ class OrderAnalyticsView(BaseEmployeeView):
             # print(quality_metrics,'quality_metrics')
             # resource_utilization = self._get_resource_utilization(daily_works)
             # print(resource_utilization, "resource_utilization")
+            print(self._get_overall_stats(order, daily_works))
+            print('\n')
+            print(self._get_production_trends(daily_works, group_by))
+            print('\n')
+            print(self._get_efficiency_metrics(daily_works))
+            print('\n')
+            print(self._get_quality_metrics(daily_works))
+            print('\n')
+            print(self._get_resource_utilization(daily_works))
             production_analysis = {
                 "overall_stats": self._get_overall_stats(order, daily_works),
                 "production_trends": self._get_production_trends(daily_works, group_by),
@@ -167,7 +176,10 @@ class OrderAnalyticsView(BaseEmployeeView):
             }
             print(2222222222222222)
             # 2. Ishchilar tahlili
-
+            print( self._get_worker_performance(daily_works))
+            print('\n\n\n\n\n\n\n\t')
+            print(self._get_team_productivity(daily_works))
+            print('\n\n\n\n\n\n\n\t')
             workforce_analysis = {
                 "worker_performance": self._get_worker_performance(daily_works),
                 "team_productivity": self._get_team_productivity(daily_works),
@@ -222,52 +234,55 @@ class OrderAnalyticsView(BaseEmployeeView):
             return ApiResponse.error(str(e))
 
     def _get_optimization_suggestions(self, daily_works):
-        """Optimizatsiya tavsiyalari"""
-        # Worker performance analysis
-        worker_performance = self._get_worker_performance(daily_works)
+        if daily_works:
+            """Optimizatsiya tavsiyalari"""
+            # Worker performance analysis
+            worker_performance = self._get_worker_performance(daily_works)
 
-        # Resource utilization
-        resource_util = self._get_resource_utilization(daily_works)
+            # Resource utilization
+            resource_util = self._get_resource_utilization(daily_works)
 
-        # Efficiency analysis
-        efficiency_metrics = self._get_efficiency_metrics(daily_works)
+            # Efficiency analysis
+            efficiency_metrics = self._get_efficiency_metrics(daily_works)
 
-        suggestions = []
+            suggestions = []
 
-        # Worker related suggestions
-        if worker_performance.filter(efficiency_score__lt=70).exists():
-            suggestions.append({
-                'type': 'training_needed',
-                'priority': 'high',
-                'description': 'Some workers showing low efficiency scores',
-                'affected_workers': list(worker_performance.filter(
-                    efficiency_score__lt=70
-                ).values('employee_id', 'employee__name', 'efficiency_score'))
-            })
+            # Worker related suggestions
+            if worker_performance.filter(efficiency_score__lt=70).exists():
+                suggestions.append({
+                    'type': 'training_needed',
+                    'priority': 'high',
+                    'description': 'Some workers showing low efficiency scores',
+                    'affected_workers': list(worker_performance.filter(
+                        efficiency_score__lt=70
+                    ).values('employee_id', 'employee__name', 'efficiency_score'))
+                })
 
-        # Resource utilization suggestions
-        if resource_util['worker_utilization']['avg_worker_utilization'] < 70:
-            suggestions.append({
-                'type': 'resource_optimization',
-                'priority': 'medium',
-                'description': 'Worker utilization is below optimal levels',
-                'details': resource_util['worker_utilization']
-            })
+            # Resource utilization suggestions
+            if resource_util['worker_utilization']['avg_worker_utilization'] < 70:
+                suggestions.append({
+                    'type': 'resource_optimization',
+                    'priority': 'medium',
+                    'description': 'Worker utilization is below optimal levels',
+                    'details': resource_util['worker_utilization']
+                })
 
-        # Efficiency improvement suggestions
-        if efficiency_metrics['avg_productivity'] < 0.8:
-            suggestions.append({
-                'type': 'process_improvement',
-                'priority': 'high',
-                'description': 'Overall productivity is below target',
-                'metrics': efficiency_metrics
-            })
+            # Efficiency improvement suggestions
+            if efficiency_metrics['avg_productivity'] < 0.8:
+                suggestions.append({
+                    'type': 'process_improvement',
+                    'priority': 'high',
+                    'description': 'Overall productivity is below target',
+                    'metrics': efficiency_metrics
+                })
 
-        return {
-            'suggestions': suggestions,
-            'implementation_priority': self._get_implementation_priority(suggestions),
-            'expected_impact': self._calculate_optimization_impact(suggestions)
-        }
+            return {
+                'suggestions': suggestions,
+                'implementation_priority': self._get_implementation_priority(suggestions),
+                'expected_impact': self._calculate_optimization_impact(suggestions)
+            }
+        else:
+            {}
 
     def _get_implementation_priority(self, suggestions):
         """Amalga oshirish ustuvorligini aniqlash"""
@@ -966,23 +981,27 @@ class OrderAnalyticsView(BaseEmployeeView):
         return metrics
 
     def _get_quality_metrics(self, daily_works):
+
         """Sifat ko'rsatkichlari"""
-        return daily_works.aggregate(
-            total_production=Sum('quantity'),
-            defect_rate=ExpressionWrapper(
-                Count('id', filter=Q(quantity__lt=0)) * 100.0 / Count('id'),
-                output_field=FloatField()
-            ),
-            rework_rate=ExpressionWrapper(
-                Count('id', filter=Q(is_own_task=False)) * 100.0 / Count('id'),
-                output_field=FloatField()
-            ),
-            first_pass_yield=ExpressionWrapper(
-                (Count('id') - Count('id', filter=Q(quantity__lt=0) | Q(is_own_task=False)))
-                * 100.0 / Count('id'),
-                output_field=FloatField()
+        if daily_works:
+            return daily_works.aggregate(
+                total_production=Sum('quantity'),
+                defect_rate=ExpressionWrapper(
+                    Count('id', filter=Q(quantity__lt=0)) * 100.0 / Count('id'),
+                    output_field=FloatField()
+                ),
+                rework_rate=ExpressionWrapper(
+                    Count('id', filter=Q(is_own_task=False)) * 100.0 / Count('id'),
+                    output_field=FloatField()
+                ),
+                first_pass_yield=ExpressionWrapper(
+                    (Count('id') - Count('id', filter=Q(quantity__lt=0) | Q(is_own_task=False)))
+                    * 100.0 / Count('id'),
+                    output_field=FloatField()
+                )
             )
-        )
+        else:
+            return {}
 
     def _get_resource_utilization(self, daily_works):
         """Resurslardan foydalanish"""
