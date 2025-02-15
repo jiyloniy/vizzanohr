@@ -236,20 +236,6 @@ class DailyWorkUpdateValidator:
                 'detail': "Ishdan ketgan hodimning ma'lumotlarini o'zgartirib bo'lmaydi"
             })
 
-        # if employee.status == 'reserv':
-        #     self.errors.append({
-        #         'detail': "Rezerv hodimning ma'lumotlarini o'zgartirib bo'lmaydi"
-        #     })
-        #
-        # if employee.type == 'aup':
-        #     self.errors.append({
-        #         'detail': "AUP hodimning ma'lumotlarini o'zgartirib bo'lmaydi"
-        #     })
-        #
-        # if employee.payment_type == 'hourly':
-        #     self.errors.append({
-        #         'detail': "Soatbay to'lov oluvchi hodimning ma'lumotlarini o'zgartirib bo'lmaydi"
-        #     })
 
     def _validate_employee_attendance(self):
         """Hodimning shu kundagi davomatini tekshirish"""
@@ -286,7 +272,8 @@ class DailyWorkUpdateValidator:
             })
 
     def _validate_quantity(self):
-        quantity = int(self.data.get('quantity'))
+        """Miqdorni tekshirish"""
+        quantity = int(self.data.get('quantity', 0))
         if not quantity:
             return
 
@@ -299,7 +286,7 @@ class DailyWorkUpdateValidator:
 
         try:
             # Eski miqdorni saqlash
-            old_quantity = self.instance.quantity
+            old_quantity = self.instance.quantity or 0
 
             # Tarifikatsiya va OrderModel ma'lumotlarini olish
             order_model = self.instance.tarification.tarification_category.submodel.order_model
@@ -312,54 +299,27 @@ class DailyWorkUpdateValidator:
             # Shu tarifikatsiya bo'yicha bajarilgan ishlar miqdori (o'zimnikidan tashqari)
             completed_quantity = DailyWork.objects.filter(
                 tarification=self.instance.tarification
-
+            ).exclude(
+                id=self.instance.id  # O'zimizni hisobga olmaymiz
             ).aggregate(
                 total=Coalesce(Cast(Sum('quantity'), output_field=IntegerField()), 0)
             )['total']
 
-            # Qolgan miqdor (o'zimnikini ham qo'shib)
+            # Qolgan miqdor = Jami - (Bajarilgan - O'zimizniki)
             remaining_quantity = total_size_quantity - completed_quantity
 
             # Yangi miqdor qolgan miqdordan oshib ketmasligi kerak
-            if quantity > remaining_quantity:  # old_quantity ni qo'shamiz
+            if quantity > (remaining_quantity + old_quantity):
                 self.errors.append({
                     'detail': "Kiritilgan miqdor qolgan miqdordan oshib ketdi",
                     'tarification_id': self.instance.tarification_id,
                     'kiritilgan_miqdor': quantity,
-                    'qolgan_miqdor': remaining_quantity,
+                    'qolgan_miqdor': remaining_quantity + old_quantity,  # O'zimiznikini qo'shamiz
                     'jami_miqdor': total_size_quantity,
                     'bajarilgan_miqdor': completed_quantity,
                     'avvalgi_miqdor': old_quantity
                 })
                 return
-
-            # Agar o'zining ishi bo'lmasa
-            # if not self.instance.is_own_task:
-            #     original_work = DailyWork.objects.filter(
-            #         tarification=self.instance.tarification,
-            #         employee=self.instance.tarification.user,
-            #         is_own_task=True
-            #     ).aggregate(
-            #         total=Coalesce(Cast(Sum('quantity'), output_field=IntegerField()), 0)
-            #     )['total']
-            #
-            #     if original_work <= 0:
-            #         self.errors.append({
-            #             'detail': "Bu ishni o'zgartirish uchun avval ish egasi o'z normasini kiritishi kerak",
-            #             'tarification_id': self.instance.tarification_id,
-            #             'original_employee': self.instance.tarification.user.name
-            #         })
-            #         return
-            #
-            #     # Yangi miqdor ish egasining miqdoridan oshib ketmasligi kerak
-            #     if quantity > original_work:
-            #         self.errors.append({
-            #             'detail': "Kiritilgan miqdor ish egasining miqdoridan oshib ketdi",
-            #             'tarification_id': self.instance.tarification_id,
-            #             'kiritilgan_miqdor': quantity,
-            #             'ish_egasi_miqdori': original_work,
-            #             'ish_egasi': self.instance.tarification.user.name
-            #         })
 
         except Exception as e:
             self.errors.append({
