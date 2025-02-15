@@ -9,7 +9,7 @@ from rest_framework import serializers
 
 from employer.api.response import ApiResponse
 from employer.api.views.views import BaseEmployeeView
-from employer.models.mdoels2 import Orders, DailyWork
+from employer.models.mdoels2 import Orders, DailyWork, Tarifications
 
 
 class OrderModelSerializer(serializers.Serializer):
@@ -75,6 +75,9 @@ class OrderListView(BaseEmployeeView):
                 daily_works = DailyWork.objects.filter(
                     tarification__tarification_category__submodel__order_model__order=order
                 )
+                quantity = Tarifications.objects.filter(
+                    tarification_category__submodel__order_model__order=order
+                ).count()
 
                 # Completed quantity
                 completed_qty = daily_works.aggregate(
@@ -83,7 +86,7 @@ class OrderListView(BaseEmployeeView):
                         0
                     )
                 )['total']
-
+                print(completed_qty, "\n", quantity)
                 # Total workers
                 total_workers = daily_works.values('employee').distinct().count()
 
@@ -102,15 +105,15 @@ class OrderListView(BaseEmployeeView):
 
                 # Progress percentage
                 progress = 0.0
-                if order.quantity and order.quantity > 0:
-                    progress = float(completed_qty * 100.0) / float(order.quantity)
+                if order.quantity and quantity > 0:
+                    progress = float(completed_qty * 100.0) / (float(order.quantity * float(quantity)))
 
                 # Remaining days
                 remaining = (order.end_date.date() - datetime.now().date()).days
 
                 # Is delayed
                 is_delayed = False
-                if order.end_date < datetime.now() and completed_qty < order.quantity:
+                if order.end_date < datetime.now() and completed_qty < (order.quantity * quantity):
                     is_delayed = True
                 models_names = order.order_models.select_related('model').values_list('model__name', flat=True)
 
@@ -118,6 +121,8 @@ class OrderListView(BaseEmployeeView):
                     'id': order.id,
                     'name': order.name,
                     'quantity': order.quantity,
+                    'total_work': quantity,
+                    'total_quantity': order.quantity * quantity,
                     'status': order.status,
                     'start_date': order.start_date,
                     'end_date': order.end_date,
