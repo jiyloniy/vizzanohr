@@ -216,7 +216,7 @@ class OrderModelView(BaseEmployeeView):
                 return ApiResponse.success(data=data)
 
         except Exception as e:
-            return ApiResponse.error(str(e))
+            return ApiResponse.error(str(e))    
 
     def post(self, request):
         try:

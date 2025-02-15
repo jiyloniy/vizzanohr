@@ -297,9 +297,7 @@ class AttendancePatch(AttendanceView):
             # Validatsiya
             today = datetime.today()
             # agar userni role superhr,or hr bulsa faqat bugungi tahrirlash mumkinn holos
-            if request.user.role.name == 'superhr' and attendance.date < today.date():
-                raise PermissionDenied(detail='xatoliklar ichida yagonasan   sfaqat bugungini patch qilish mumkin uka ')
-            print(request.data)
+
             validator = AttendancePatchValidator(request.data, attendance)
             validator.validate()
 

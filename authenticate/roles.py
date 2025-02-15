@@ -16,7 +16,7 @@ class IsHr(BasePermission):
             'GET': ['hr', 'superhr'],
             'POST': ['hr', 'superhr'],
             'PUT': ['hr', 'superhr'],
-            'PATCH': ['hr', 'superhr'],
+            'PATCH': ['hr', 'superhr','ceo'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
