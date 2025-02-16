@@ -115,6 +115,7 @@ class OrderAnalyticsView(BaseEmployeeView):
             top_by_production = daily_works.values(
                 'employee_id',
                 'employee__name',
+                'employee__img',
                 'employee__department__name',
                 'employee__group__name'
             ).annotate(
@@ -142,6 +143,7 @@ class OrderAnalyticsView(BaseEmployeeView):
             top_by_amount = daily_works.values(
                 'employee_id',
                 'employee__name',
+                'employee__img',
                 'employee__department__name',
                 'employee__group__name'
             ).annotate(
@@ -279,7 +281,7 @@ class OrderAnalyticsView(BaseEmployeeView):
             # Overall stats
             overall_stats = daily_works.values(
                 'employee__group_id',
-                'employee__group__name'
+                'employee__group__name',
             ).annotate(
                 **group_annotations,
                 avg_per_worker=Case(
@@ -354,7 +356,8 @@ class OrderAnalyticsView(BaseEmployeeView):
                 'employee__group_id',
                 'employee__group__name',
                 'employee_id',
-                'employee__name'
+                'employee__name',
+                'employee__img'
             ).annotate(
                 **group_annotations,
                 avg_daily=Case(
@@ -450,19 +453,23 @@ class OrderAnalyticsView(BaseEmployeeView):
     def _get_tarification_stats(self, daily_works, order):
         """Order bo'yicha tarifikatsiyalar statistikasi"""
         try:
-            # Get total plan quantity (order.quantity * number of tarifications)
-            total_quantity = float(order.quantity) * Tarifications.objects.filter(
+            # Get all tarifications for this order
+            all_tarifications = Tarifications.objects.filter(
                 tarification_category__submodel__order_model__order=order
-            ).count()
+            ).values(
+                'id',
+                'name',
+                'code',
+                'summa'
+            )
 
-            # Get all tarifications for this order with related models
-            tarification_stats = daily_works.values(
+            # Calculate total plan
+            total_quantity = float(order.quantity) * all_tarifications.count()
+
+            # Get completed work stats for each tarification
+            completed_stats = daily_works.values(
                 'tarification_id',
-                'tarification__name',
-                'tarification__code',
-                'tarification__summa',
             ).annotate(
-                # Total production and amount
                 total_production=Cast(
                     Coalesce(Sum('quantity'), Value(0)),
                     FloatField()
@@ -474,7 +481,6 @@ class OrderAnalyticsView(BaseEmployeeView):
                     ),
                     output_field=FloatField()
                 ),
-                # Workers stats
                 worker_count=Cast(
                     Coalesce(Count('employee', distinct=True), Value(0)),
                     IntegerField()
@@ -484,7 +490,6 @@ class OrderAnalyticsView(BaseEmployeeView):
                     IntegerField()
                 )
             ).annotate(
-                # Average per worker
                 avg_per_worker=Case(
                     When(
                         worker_count__gt=0,
@@ -496,7 +501,6 @@ class OrderAnalyticsView(BaseEmployeeView):
                     default=Value(0.0),
                     output_field=FloatField()
                 ),
-                # Average per day
                 avg_per_day=Case(
                     When(
                         work_days__gt=0,
@@ -508,13 +512,14 @@ class OrderAnalyticsView(BaseEmployeeView):
                     default=Value(0.0),
                     output_field=FloatField()
                 )
-            ).order_by('-total_production')
+            )
 
-            # Get workers data separately to avoid type mixing
+            # Get workers data for completed works
             workers_data = daily_works.values(
                 'tarification_id',
                 'employee_id',
                 'employee__name',
+                'employee__img',
                 'employee__department__name',
                 'employee__group__name'
             ).annotate(
@@ -533,9 +538,9 @@ class OrderAnalyticsView(BaseEmployeeView):
                     Coalesce(Count('date', distinct=True), Value(0)),
                     IntegerField()
                 )
-            ).order_by('-production')
+            )
 
-            # Get daily stats separately
+            # Get daily stats for completed works
             daily_data = daily_works.values(
                 'tarification_id',
                 'date'
@@ -559,77 +564,63 @@ class OrderAnalyticsView(BaseEmployeeView):
 
             # Combine all data
             result = []
-            for stat in tarification_stats:
-                tarif_workers = [w for w in workers_data if w['tarification_id'] == stat['tarification_id']]
-                tarif_daily = [d for d in daily_data if d['tarification_id'] == stat['tarification_id']]
+            completed_dict = {stat['tarification_id']: stat for stat in completed_stats}
 
-                # Individual tarification plan (order.quantity)
+            for tarif in all_tarifications:
+                # Get completed stats if exists, otherwise use defaults
+                completed = completed_dict.get(tarif['id'], {
+                    'total_production': 0,
+                    'total_amount': 0,
+                    'worker_count': 0,
+                    'work_days': 0,
+                    'avg_per_worker': 0,
+                    'avg_per_day': 0
+                })
+
+                tarif_workers = [w for w in workers_data if w['tarification_id'] == tarif['id']]
+                tarif_daily = [d for d in daily_data if d['tarification_id'] == tarif['id']]
+
                 individual_plan = float(order.quantity)
+                total_production = float(completed.get('total_production', 0))
 
                 result.append({
-                    'id': stat['tarification_id'],
-                    'name': stat['tarification__name'],
-                    'code': stat['tarification__code'],
-                    'summa': float(stat['tarification__summa']),
-                    'total_quantity': individual_plan,  # har bir tarifikatsiya uchun plan
-                    'total_production': float(stat['total_production']),
-                    'total_amount': float(stat['total_amount']),
-                    'remaining': max(0, individual_plan - float(stat['total_production'])),
+                    'id': tarif['id'],
+                    'name': tarif['name'],
+                    'code': tarif['code'],
+                    'summa': float(tarif['summa']),
+                    'total_quantity': individual_plan,
+                    'total_production': total_production,
+                    'total_amount': float(completed.get('total_amount', 0)),
+                    'remaining': max(0, individual_plan - total_production),
                     'completion_percentage': round(
-                        (float(stat['total_production']) / individual_plan * 100)
+                        (total_production / individual_plan * 100)
                         if individual_plan else 0,
                         2
                     ),
-                    'worker_count': int(stat['worker_count']),
-                    'work_days': int(stat['work_days']),
-                    'avg_per_worker': float(stat['avg_per_worker']),
-                    'avg_per_day': float(stat['avg_per_day']),
+                    'worker_count': int(completed.get('worker_count', 0)),
+                    'work_days': int(completed.get('work_days', 0)),
+                    'avg_per_worker': float(completed.get('avg_per_worker', 0)),
+                    'avg_per_day': float(completed.get('avg_per_day', 0)),
                     'workers': tarif_workers,
                     'daily_stats': tarif_daily
                 })
 
-            # Calculate overall stats
-            total_completed = daily_works.aggregate(
-                total=Cast(
-                    Coalesce(Sum('quantity'), Value(0)),
-                    FloatField()
-                )
-            )['total']
-
-            # Calculate summary
-            total_stats = daily_works.aggregate(
-                total_production=Cast(
-                    Coalesce(Sum('quantity'), Value(0)),
-                    FloatField()
-                ),
-                total_amount=ExpressionWrapper(
-                    Cast(
-                        Coalesce(Sum(F('quantity') * F('tarification__summa')), Value(0)),
-                        FloatField()
-                    ),
-                    output_field=FloatField()
-                ),
-                total_workers=Cast(
-                    Coalesce(Count('employee', distinct=True), Value(0)),
-                    IntegerField()
-                )
-            )
-
+            # Calculate totals...
             return {
                 "total_plan": total_quantity,
-                "total_completed": float(total_completed),
-                "total_remaining": max(0, total_quantity - float(total_completed)),
+                "total_completed": sum(r['total_production'] for r in result),
+                "total_remaining": max(0, total_quantity - sum(r['total_production'] for r in result)),
                 "completion_percentage": round(
-                    (float(total_completed) / total_quantity * 100)
+                    (sum(r['total_production'] for r in result) / total_quantity * 100)
                     if total_quantity else 0,
                     2
                 ),
                 "tarifications": result,
                 "summary": {
                     "total_tarifications": len(result),
-                    "total_workers": int(total_stats['total_workers']),
-                    "total_production": float(total_stats['total_production']),
-                    "total_amount": float(total_stats['total_amount'])
+                    "total_workers": sum(r['worker_count'] for r in result),
+                    "total_production": sum(r['total_production'] for r in result),
+                    "total_amount": sum(r['total_amount'] for r in result)
                 }
             }
 
