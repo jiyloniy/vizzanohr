@@ -70,6 +70,7 @@ class OrderModelView(BaseEmployeeView):
                         tasks_list.append({
                             'id': tarif.id,
                             'name': tarif.name,
+                            'code': tarif.code,
                             'category': tarif.tarification_category.name,
                             'price': float(tarif.summa),
                             'total_price': float(tarif.summa) * float(total_size_quantity),
@@ -121,6 +122,7 @@ class OrderModelView(BaseEmployeeView):
                                 assigned_works.append({
                                     'id': tarif.id,
                                     'name': tarif.name,
+                                    'tarif': tarif.code,
                                     'category': tarif.tarification_category.name,
                                     'price': float(tarif.summa),
                                     'total_quantity': float(total_size_quantity),
@@ -165,6 +167,7 @@ class OrderModelView(BaseEmployeeView):
                                     'task': {
                                         'id': work.tarification.id,
                                         'name': work.tarification.name,
+                                        'code': work.tarification.code,
                                         'category': work.tarification.tarification_category.name,
                                         'assigned_to': EmployeerSer(work.tarification.user).data,
                                         'price': float(work.tarification.summa)
@@ -216,7 +219,7 @@ class OrderModelView(BaseEmployeeView):
                 return ApiResponse.success(data=data)
 
         except Exception as e:
-            return ApiResponse.error(str(e))    
+            return ApiResponse.error(str(e))
 
     def post(self, request):
         try:
@@ -281,7 +284,7 @@ class OrderModelView(BaseEmployeeView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
-    def patch(self, request,pk):
+    def patch(self, request, pk):
         try:
             a = ['tarification', 'date', 'employee', 'quantity']
             missing_fields = [
