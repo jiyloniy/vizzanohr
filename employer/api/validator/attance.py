@@ -383,10 +383,10 @@ class AttendancePatchValidator:
 
     def _validate_time_data(self):
         """
-        Vaqt ma'lumotlarini validatsiya qilish
-        - Format
-        - Mantiqiy ketma-ketlik
-        - Chegaralar
+            - Vaqt ma'lumotlarini validatsiya qilish
+            - Format
+            - Mantiqiy ketma-ketlik
+            - Chegaralar
         """
         check_in = self._parse_datetime('check_in')
         print('1123')
@@ -433,20 +433,6 @@ class AttendancePatchValidator:
                     'detail': "Chiqish vaqtini kiritish uchun kirish vaqti bo'lishi shart"
                 })
 
-            # Sana tekshirish
-            # if check_out.date() != attendance_date:
-            #     self.errors.append({
-            #         'field': 'check_out',
-            #         'detail': "Chiqish vaqti davomatning sanasiga mos kelishi kerak"
-            #     })
-
-            # Kelajak vaqt tekshirish
-            # if check_out > current_time:
-            #     self.errors.append({
-            #         'field': 'check_out',
-            #         'detail': "Chiqish vaqti kelajak vaqt bo'lishi mumkin emas"
-            #     })
-
             # Kirish va chiqish vaqti ketma-ketligi
             print("kirdi3")
             actual_check_in = check_in or self.old_check_in
@@ -457,38 +443,6 @@ class AttendancePatchValidator:
                     'field': 'check_out',
                     'detail': "Chiqish vaqti kirish vaqtidan oldin bo'lishi mumkin emas"
                 })
-
-            # Minimal ishlash vaqti
-            # if actual_check_in:
-            #     work_duration = (check_out - actual_check_in).total_seconds() / 3600
-            #     if work_duration < 1:
-            #         self.errors.append({
-            #             'field': 'check_out',
-            #             'detail': "Minimal ishlash vaqti 1 soat bo'lishi kerak"
-            #         })
-
-        # def _validate_business_rules(self):
-        """Biznes qoidalari validatsiyasi"""
-        # Kelmagan kunni o'zgartirish cheklovi
-        # if (self.old_status == 'ABSENT' and
-        #         self.attendance.date < (timezone.now().date() - timedelta(days=3))):
-        #     self.errors.append("3 kundan oldingi 'kelmagan' statusini o'zgartirib bo'lmaydi")
-
-        # Ish vaqti chegarasi
-        # check_in = self._parse_datetime('check_in')
-        # check_out = self._parse_datetime('check_out')
-
-        # if check_in and check_out:
-        #     work_hours = (check_out - check_in).total_seconds() / 3600
-        #     if work_hours > 16:
-        #         self.errors.append("Kunlik ish vaqti 16 soatdan oshmasligi kerak")
-
-        # Status va vaqt mosligini tekshirish
-        # new_status = self.data.get('status')
-        # if new_status == 'OVERTIME' and check_out:
-        #     dept_end = datetime.combine(self.attendance.date, self.department.end_time)
-        #     if check_out <= dept_end:
-        #         self.errors.append("OVERTIME status uchun ish vaqtidan keyin chiqish bo'lishi kerak")
 
     def _parse_datetime(self, field: str) -> Optional[datetime]:
         """DateTime formatini tekshirish va parse qilish"""
