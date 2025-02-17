@@ -27,7 +27,8 @@ class AttendanceSalaryCalculator:
                 print(self.check_out)
                 print(self.check_in)
                 # Ishlagan vaqtni hisoblash (soatda)
-                time_diff = self.check_out - make_naive(self.check_in)
+                check_in_naive = make_naive(self.check_in) if self.check_in.tzinfo else self.check_in
+                time_diff = self.check_out - check_in_naive
                 total_hours = Decimal(str(time_diff.total_seconds() / 3600))
 
                 if self.employee.type == 'aup':

@@ -421,42 +421,52 @@ class AttendancePatch(AttendanceView):
             overtime_hours = 0
 
             # Case 1: If checked out after department end
-            print(attendance.check_out)
-            print(dept_end)
+            # print(attendance.check_in)
+            # print(attendance.check_out)
+            # print(dept_end)
             if attendance.check_out > dept_end:
-                print('kirdi 1')
-                print(dept_end)
-                print(make_naive(attendance.check_in))
-                print(attendance.check_out)
-                if make_naive(attendance.check_in) <= dept_end:
-                    print('kirdi 2')
+                # print('kirdi 1')
+                # print(dept_end)
+                # print( make_naive(
+                #     attendance.check_in) if attendance.check_in.tzinfo else attendance.check_in )
+                # print(attendance.check_out)
+                check_intime = make_naive(
+                    attendance.check_in) if attendance.check_in.tzinfo else attendance.check_in
+                if check_intime <= dept_end:
+                    # print('kirdi 2')
                     # Regular hours from check_in to dept_end
-                    regular_hours = (dept_end - make_naive(attendance.check_in)).total_seconds() / 3600
+                    check_intime = make_naive(
+                        attendance.check_in) if attendance.check_in.tzinfo else attendance.check_in
+                    regular_hours = (dept_end - check_intime).total_seconds() / 3600
                     # Overtime from dept_end to check_out
-                    print("kirdi 3")
+                    # print("kirdi 3")
                     overtime_hours = (attendance.check_out - dept_end).total_seconds() / 3600
-                    print(regular_hours)
-                    print(overtime_hours)
+                    # print(regular_hours)
+                    # print(overtime_hours)
                     regular_hours = convert_to_hours_minutes(regular_hours)
                     overtime_hours = convert_to_hours_minutes(overtime_hours)
-                    print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
-                    print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
+                    # print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
+                    # print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
                 else:
+                    check_intime = make_naive(
+                        attendance.check_in) if attendance.check_in.tzinfo else attendance.check_in
                     # All hours are overtime if started after department end
-                    overtime_hours = (attendance.check_out - make_naive(attendance.check_in)).total_seconds() / 3600
+                    overtime_hours = (attendance.check_out - check_intime).total_seconds() / 3600
                     overtime_hours = convert_to_hours_minutes(overtime_hours)
-                    print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
+                    # print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
             else:
+                check_intime = make_naive(attendance.check_in) if attendance.check_in.tzinfo else attendance.check_in
                 # Calculate total time between check_in and check_out
-                regular_hours = (attendance.check_out - make_naive(attendance.check_in)).total_seconds() / 3600
+                regular_hours = (attendance.check_out - check_intime).total_seconds() / 3600
                 regular_hours = convert_to_hours_minutes(regular_hours)
-                print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
+                # print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
 
             # Set status
             late_threshold = dept_start + timedelta(minutes=15)
-            if make_naive(attendance.check_in) > dept_end:
+            check_intime = make_naive(attendance.check_in) if attendance.check_in.tzinfo else attendance.check_in
+            if check_intime > dept_end:
                 attendance.status = 'OVERTIME'
-            elif make_naive(attendance.check_in) > late_threshold:
+            elif check_intime > late_threshold:
                 attendance.status = 'LATE'
             elif overtime_hours > 0:
                 attendance.status = 'OVERTIME'
@@ -467,16 +477,17 @@ class AttendancePatch(AttendanceView):
             attendance.work_hours = regular_hours  # Will be stored as 9.19 for 9 hours 19 minutes
             attendance.overtime_hours = overtime_hours
 
-            print(f"\nЯкуний ҳисоб:")
-            print(f"Асосий вақт: {format_hours_minutes(attendance.work_hours)}")
-            print(f"Қўшимча вақт: {format_hours_minutes(attendance.overtime_hours)}")
-            print(f"Статус: {attendance.status}")
-            print(f"Database форматида: {attendance.work_hours} ва {attendance.overtime_hours}")
+            # print(f"\nЯкуний ҳисоб:")
+            # print(f"Асосий вақт: {format_hours_minutes(attendance.work_hours)}")
+            # print(f"Қўшимча вақт: {format_hours_minutes(attendance.overtime_hours)}")
+            # print(f"Статус: {attendance.status}")
+            # print(f"Database форматида: {attendance.work_hours} ва {attendance.overtime_hours}")
 
             return True
 
         except Exception as e:
-            print(f"Хатолик юз берди: {str(e)}")
-            attendance.work_hours = 0
-            attendance.overtime_hours = 0
-            return False
+            # print(f"Хатолик юз берди: {str(e)}")
+            # attendance.work_hours = 0
+            # attendance.overtime_hours = 0
+
+            raise ApiResponse.error(str(e), status=HTTP_400_BAD_REQUEST)
