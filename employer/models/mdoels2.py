@@ -338,3 +338,21 @@ class OrderGroup(models.Model):
 
     class Meta:
         db_table = "order_groups"
+
+
+class Images(models.Model):
+    image = models.ImageField()
+
+class Post(models.Model):
+    name = models.CharField(max_length=255)
+    img = models.ManyToManyField(Images)
+
+
+
+class Post(models.Model):
+    name = models.CharField(max_length=255)
+
+
+class Images(models.Model):
+    post = models.ForeignKey('Post', on_delete=models.PROTECT)
+    image = models.ImageField()

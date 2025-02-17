@@ -418,12 +418,12 @@ class AttendancePatchValidator:
                 })
 
             # Bo'lim ish vaqtiga moslik
-            dept_start_time = datetime.combine(attendance_date, self.department.start_time)
-            if check_in < dept_start_time - timedelta(minutes=15):
-                self.errors.append({
-                    'field': 'check_in',
-                    'detail': "Bo'lim ish boshlanish vaqtidan 30 daqiqadan oldin kirish mumkin emas"
-                })
+            # dept_start_time = datetime.combine(attendance_date, self.department.start_time)
+            # if check_in < dept_start_time - timedelta(minutes=15):
+            #     self.errors.append({
+            #         'field': 'check_in',
+            #         'detail': "Bo'lim ish boshlanish vaqtidan 30 daqiqadan oldin kirish mumkin emas"
+            #     })
 
         # Chiqish vaqti validatsiyasi
         print('salomat')

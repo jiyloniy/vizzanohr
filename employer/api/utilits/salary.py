@@ -28,7 +28,8 @@ class AttendanceSalaryCalculator:
                 print(self.check_in)
                 # Ishlagan vaqtni hisoblash (soatda)
                 check_in_naive = make_naive(self.check_in) if self.check_in.tzinfo else self.check_in
-                time_diff = self.check_out - check_in_naive
+                check_out_naive = make_naive(self.check_out) if self.check_out.tzinfo else self.check_out
+                time_diff = check_out_naive - check_in_naive
                 total_hours = Decimal(str(time_diff.total_seconds() / 3600))
 
                 if self.employee.type == 'aup':
@@ -44,18 +45,9 @@ class AttendanceSalaryCalculator:
     def _calculate_aup_salary(self, total_hours):
         """AUP xodimlar ish haqini hisoblash"""
         aup_data = self.employee.aup_employees
-        working_hours = Decimal(str(aup_data.working_hours))
         hourly_rate = Decimal(str(aup_data.hourly_rate))
 
-        # Ish soatlari va qo'shimcha soatlarni hisoblash
-        # if total_hours > working_hours:
-        #     self.attendance.work_hours = working_hours
-        #     self.attendance.overtime_hours = total_hours - working_hours
-        # else:
-        #     self.attendance.work_hours = total_hours
-        #     self.attendance.overtime_hours = 0
 
-        # Ish haqi hisoblash
         amount = total_hours * hourly_rate
 
         self._save_salary(amount)
@@ -86,15 +78,6 @@ class AttendanceSalaryCalculator:
         day_end = datetime.combine(datetime.today(), end_time)
         total_day_hours = Decimal(str((day_end - day_start).total_seconds() / 3600))
 
-        # Ish soatlari va qo'shimcha soatlarni hisoblash
-        # if total_hours > total_day_hours:
-        #     self.attendance.work_hours = total_day_hours
-        #     self.attendance.overtime_hours = total_hours - total_day_hours
-        # else:
-        #     self.attendance.work_hours = total_hours
-        #     self.attendance.overtime_hours = 0
-
-        # Ish haqi hisoblash
         amount = total_hours * salary_rate
 
         self._save_salary(amount)
@@ -110,15 +93,7 @@ class AttendanceSalaryCalculator:
         working_hours = Decimal(str(simple_data.working_hours))
         hourly_rate = Decimal(str(simple_data.hourly_rate))
 
-        # Ish soatlari va qo'shimcha soatlarni hisoblash
-        # if total_hours > working_hours:
-        #     self.attendance.work_hours = working_hours
-        #     self.attendance.overtime_hours = total_hours - working_hours
-        # else:
-        #     self.attendance.work_hours = total_hours
-        #     self.attendance.overtime_hours = 0
 
-        # Ish haqi hisoblash
         amount = total_hours * hourly_rate
 
         self._save_salary(amount)

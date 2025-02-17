@@ -226,7 +226,7 @@ class AttendanceBulkCreateView(AttendanceView):
             dept_end = datetime.combine(check_in_dt.date(), department.end_time)
 
             # Kechikishni tekshirish
-            late_threshold = dept_start + timedelta(minutes=15)
+            late_threshold = dept_start + timedelta(minutes=30)
             if check_in_dt > late_threshold:
                 attendance.status = 'LATE'
 
