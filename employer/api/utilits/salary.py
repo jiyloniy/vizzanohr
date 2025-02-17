@@ -2,6 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from django.db import transaction
+from django.utils.timezone import make_naive
 
 from employer.models.models import Attendance
 from employer.models.salary import Salary
@@ -23,8 +24,10 @@ class AttendanceSalaryCalculator:
 
         try:
             with transaction.atomic():
+                print(self.check_out)
+                print(self.check_in)
                 # Ishlagan vaqtni hisoblash (soatda)
-                time_diff = self.check_out - self.check_in
+                time_diff = self.check_out - make_naive(self.check_in)
                 total_hours = Decimal(str(time_diff.total_seconds() / 3600))
 
                 if self.employee.type == 'aup':

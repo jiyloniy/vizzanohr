@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta
 
+import pytz
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils.timezone import make_naive, make_aware
 from rest_framework import status
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.status import HTTP_500_INTERNAL_SERVER_ERROR, HTTP_400_BAD_REQUEST, HTTP_404_NOT_FOUND
@@ -314,6 +316,9 @@ class AttendancePatch(AttendanceView):
                 attendance.check_in = datetime.strptime(check_in, '%Y-%m-%dT%H:%M:%S.%f')
             if check_out:
                 attendance.check_out = datetime.strptime(check_out, '%Y-%m-%dT%H:%M:%S.%f')
+            print(attendance.check_in)
+
+            print(attendance.check_out)
             comment = request.data.get('comment')
             if comment:
                 attendance.comment = comment
@@ -393,9 +398,10 @@ class AttendancePatch(AttendanceView):
             check_in_date = attendance.check_in.date()
             dept_start = datetime.combine(check_in_date, department.start_time)
             dept_end = datetime.combine(check_in_date, department.end_time)
-
-            # print(f"\nДепартамент вақти: {department.start_time} - {department.end_time}")
-            # print(f"Ҳақиқий вақт: {attendance.check_in.time()} - {attendance.check_out.time()}")
+            print(attendance.check_in)
+            print(attendance.check_out)
+            print(f"\nДепартамент вақти: {department.start_time} - {department.end_time}")
+            print(f"Ҳақиқий вақт: {attendance.check_in.time()} - {attendance.check_out.time()}")
 
             def convert_to_hours_minutes(hours):
                 """Convert decimal hours to hours.minutes format"""
@@ -415,33 +421,42 @@ class AttendancePatch(AttendanceView):
             overtime_hours = 0
 
             # Case 1: If checked out after department end
+            print(attendance.check_out)
+            print(dept_end)
             if attendance.check_out > dept_end:
-                if attendance.check_in <= dept_end:
+                print('kirdi 1')
+                print(dept_end)
+                print(make_naive(attendance.check_in))
+                print(attendance.check_out)
+                if make_naive(attendance.check_in) <= dept_end:
+                    print('kirdi 2')
                     # Regular hours from check_in to dept_end
-                    regular_hours = (dept_end - attendance.check_in).total_seconds() / 3600
+                    regular_hours = (dept_end - make_naive(attendance.check_in)).total_seconds() / 3600
                     # Overtime from dept_end to check_out
+                    print("kirdi 3")
                     overtime_hours = (attendance.check_out - dept_end).total_seconds() / 3600
-
+                    print(regular_hours)
+                    print(overtime_hours)
                     regular_hours = convert_to_hours_minutes(regular_hours)
                     overtime_hours = convert_to_hours_minutes(overtime_hours)
-                    # print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
-                    # print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
+                    print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
+                    print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
                 else:
                     # All hours are overtime if started after department end
-                    overtime_hours = (attendance.check_out - attendance.check_in).total_seconds() / 3600
+                    overtime_hours = (attendance.check_out - make_naive(attendance.check_in)).total_seconds() / 3600
                     overtime_hours = convert_to_hours_minutes(overtime_hours)
-                    # print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
+                    print(f"Қўшимча вақт: {format_hours_minutes(overtime_hours)}")
             else:
                 # Calculate total time between check_in and check_out
-                regular_hours = (attendance.check_out - attendance.check_in).total_seconds() / 3600
+                regular_hours = (attendance.check_out - make_naive(attendance.check_in)).total_seconds() / 3600
                 regular_hours = convert_to_hours_minutes(regular_hours)
-                # print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
+                print(f"Асосий вақт: {format_hours_minutes(regular_hours)}")
 
             # Set status
             late_threshold = dept_start + timedelta(minutes=15)
-            if attendance.check_in > dept_end:
+            if make_naive(attendance.check_in) > dept_end:
                 attendance.status = 'OVERTIME'
-            elif attendance.check_in > late_threshold:
+            elif make_naive(attendance.check_in) > late_threshold:
                 attendance.status = 'LATE'
             elif overtime_hours > 0:
                 attendance.status = 'OVERTIME'
@@ -452,11 +467,11 @@ class AttendancePatch(AttendanceView):
             attendance.work_hours = regular_hours  # Will be stored as 9.19 for 9 hours 19 minutes
             attendance.overtime_hours = overtime_hours
 
-            # print(f"\nЯкуний ҳисоб:")
-            # print(f"Асосий вақт: {format_hours_minutes(attendance.work_hours)}")
-            # print(f"Қўшимча вақт: {format_hours_minutes(attendance.overtime_hours)}")
-            # print(f"Статус: {attendance.status}")
-            # print(f"Database форматида: {attendance.work_hours} ва {attendance.overtime_hours}")
+            print(f"\nЯкуний ҳисоб:")
+            print(f"Асосий вақт: {format_hours_minutes(attendance.work_hours)}")
+            print(f"Қўшимча вақт: {format_hours_minutes(attendance.overtime_hours)}")
+            print(f"Статус: {attendance.status}")
+            print(f"Database форматида: {attendance.work_hours} ва {attendance.overtime_hours}")
 
             return True
 

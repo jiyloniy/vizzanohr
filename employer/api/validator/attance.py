@@ -1,3 +1,5 @@
+from django.utils.timezone import make_naive
+
 from employer.models.models import Attendance, Employees
 
 
@@ -245,9 +247,10 @@ class AttendanceCreateValidator:
                 })
 
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional
 from django.core.exceptions import ValidationError
+
 
 class AttendancePatchValidator:
     """Davomat ma'lumotlarini yangilash uchun kuchaytirilgan validator"""
@@ -450,44 +453,20 @@ class AttendancePatchValidator:
             print("kirdi3")
             actual_check_in = check_in or self.old_check_in
             print("kirdi4")
+            if actual_check_in.tzinfo:
+                actual_check_in = make_naive(actual_check_in)
+            if check_out.tzinfo:
+                check_out = make_naive(check_out)
+
+            print(check_out)
+
+            print(actual_check_in)
             if actual_check_in and check_out <= actual_check_in:
                 print("kirdi5")
                 self.errors.append({
                     'field': 'check_out',
                     'detail': "Chiqish vaqti kirish vaqtidan oldin bo'lishi mumkin emas"
                 })
-
-            # Minimal ishlash vaqti
-            # if actual_check_in:
-            #     work_duration = (check_out - actual_check_in).total_seconds() / 3600
-            #     if work_duration < 1:
-            #         self.errors.append({
-            #             'field': 'check_out',
-            #             'detail': "Minimal ishlash vaqti 1 soat bo'lishi kerak"
-            #         })
-
-        # def _validate_business_rules(self):
-        """Biznes qoidalari validatsiyasi"""
-        # Kelmagan kunni o'zgartirish cheklovi
-        # if (self.old_status == 'ABSENT' and
-        #         self.attendance.date < (timezone.now().date() - timedelta(days=3))):
-        #     self.errors.append("3 kundan oldingi 'kelmagan' statusini o'zgartirib bo'lmaydi")
-
-        # Ish vaqti chegarasi
-        # check_in = self._parse_datetime('check_in')
-        # check_out = self._parse_datetime('check_out')
-
-        # if check_in and check_out:
-        #     work_hours = (check_out - check_in).total_seconds() / 3600
-        #     if work_hours > 16:
-        #         self.errors.append("Kunlik ish vaqti 16 soatdan oshmasligi kerak")
-
-        # Status va vaqt mosligini tekshirish
-        # new_status = self.data.get('status')
-        # if new_status == 'OVERTIME' and check_out:
-        #     dept_end = datetime.combine(self.attendance.date, self.department.end_time)
-        #     if check_out <= dept_end:
-        #         self.errors.append("OVERTIME status uchun ish vaqtidan keyin chiqish bo'lishi kerak")
 
     def _parse_datetime(self, field: str) -> Optional[datetime]:
         """DateTime formatini tekshirish va parse qilish"""
