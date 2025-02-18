@@ -34,7 +34,7 @@ urlpatterns = [
     path('modelanaltika/', OrderListView.as_view(), name='OrderListView'),
     path('modelanaltika/<int:order_id>/', OrderAnalyticsView.as_view(), name='OrderListView'),
     path('transport/', TransportView.as_view(), name='transport'),
-    path('transport/<int:transport_id>', TransportView.as_view(), name='transport'),
+    path('transport/<int:transport_id>/', TransportView.as_view(), name='transport'),
     path('attandance/transport/', TransportAttendanceView.as_view(), name='attandance'),
     path('transport/salary/', TransportSalaryView.as_view(), name='salary'),
 

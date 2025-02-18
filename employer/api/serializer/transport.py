@@ -9,7 +9,7 @@ class TransportSerializer(serializers.ModelSerializer):
     class Meta:
         model = Transport
         fields = ['id', 'name', 'phone', 'address', 'branch', 'branch_name',
-                  'code',
+                  'code','model',
                   'salary', 'is_active', 'created_at']
         read_only_fields = ['branch_name']
 
