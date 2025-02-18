@@ -173,4 +173,4 @@ class OrderListView(BaseEmployeeView):
             return ApiResponse.success(response)
 
         except Exception as e:
-            return ApiResponse.error(str(e))
+            return ApiResponse.error(str(e),status=400)

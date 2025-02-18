@@ -29,32 +29,26 @@ class TransportView(BaseEmployeeView):
             branch_id = request.branch_id
 
             if transport_id:
-                # Asosiy filter
-                filters = {
-                    'id': transport_id,
-                    'branch_id': branch_id
-                }
-
-                transport = Transport.objects.filter(**filters).first()
+                transport = Transport.objects.filter(id=transport_id).first()
                 if not transport:
                     return ApiResponse.error("Transport topilmadi")
 
-                # Transport asosiy ma'lumotlari
                 transport_data = TransportSerializer(transport).data
 
                 # Vaqt bo'yicha filterlar
                 date_from = request.GET.get('date_from')
                 date_to = request.GET.get('date_to')
-                month = request.GET.get('month')  # Format: 2024-02
+                month = request.GET.get('month')
                 year = request.GET.get('year')
+                days_limit = int(request.GET.get('days_limit', 30))
 
                 attendance_filters = {'transport': transport}
                 salary_filters = {'transport': transport}
 
+                # Apply date filters
                 if date_from and date_to:
-                    date_range = [date_from, date_to]
-                    attendance_filters['date__range'] = date_range
-                    salary_filters['date__range'] = date_range
+                    attendance_filters['date__range'] = [date_from, date_to]
+                    salary_filters['date__range'] = [date_from, date_to]
                 elif month:
                     date_obj = datetime.strptime(month, '%Y-%m')
                     attendance_filters['date__month'] = date_obj.month
@@ -65,7 +59,7 @@ class TransportView(BaseEmployeeView):
                     attendance_filters['date__year'] = year
                     salary_filters['date__year'] = year
 
-                # Status filterlari
+                # Status filters
                 is_checked = request.GET.get('is_checked')
                 if is_checked is not None:
                     attendance_filters['is_checked'] = is_checked == 'true'
@@ -74,70 +68,63 @@ class TransportView(BaseEmployeeView):
                 if is_paid is not None:
                     salary_filters['is_paid'] = is_paid == 'true'
 
-                # Vaqt oralig'i filterlari (kun ichida)
-                time_from = request.GET.get('time_from')  # Format: 09:00:00
-                time_to = request.GET.get('time_to')  # Format: 18:00:00
-
+                # Time range filters
+                time_from = request.GET.get('time_from')
+                time_to = request.GET.get('time_to')
                 if time_from:
                     attendance_filters['date__time__gte'] = time_from
                 if time_to:
                     attendance_filters['date__time__lte'] = time_to
 
-                # Limit filterlar
-                days_limit = int(request.GET.get('days_limit', 30))  # Default: 30 kun
-                salary_months = int(request.GET.get('salary_months', 12))  # Default: 12 oy
+                # Get base queryset
+                attendances = TransportAttendance.objects.filter(**attendance_filters).order_by('-date')
 
-                # Davomatlar
-                attendances = TransportAttendance.objects.filter(
-                    **attendance_filters
-                ).order_by('-date')
-
+                # Apply limit only if no date filters are present
                 if not any([date_from, date_to, month, year]):
                     attendances = attendances[:days_limit]
 
-                # Davomatlar statistikasi
+                # Calculate attendance stats
                 attendance_stats = {
                     'total_days': attendances.count(),
-                    'present_days': attendances.filter(is_checked=True).count(),
-                    'absent_days': attendances.filter(is_checked=False).count(),
-                    'attendance_by_day': []
-                }
-
-                # Kunlik davomatlar
-                for attendance in attendances:
-                    attendance_stats['attendance_by_day'].append({
+                    'present_days': sum(1 for a in attendances if a.is_checked),
+                    'absent_days': sum(1 for a in attendances if not a.is_checked),
+                    'attendance_by_day': [{
                         'date': attendance.date.strftime('%Y-%m-%d'),
                         'time': attendance.date.strftime('%H:%M:%S'),
                         'is_checked': attendance.is_checked,
                         'checked_by': attendance.checked_by.name if attendance.checked_by else None,
-                    })
+                    } for attendance in attendances]
+                }
 
-                # Performance statistikasi
+                # Performance calculation
                 if attendance_stats['total_days'] > 0:
+                    on_time_count = sum(1 for a in attendances
+                                        if a.is_checked and a.date.time() <= datetime.strptime('09:00:00',
+                                                                                               '%H:%M:%S').time())
+                    late_count = sum(1 for a in attendances
+                                     if
+                                     a.is_checked and a.date.time() > datetime.strptime('09:00:00', '%H:%M:%S').time())
+
                     attendance_stats['performance'] = {
                         'attendance_percentage': round(
                             attendance_stats['present_days'] / attendance_stats['total_days'] * 100, 2
                         ),
-                        'on_time_count': attendances.filter(
-                            is_checked=True,
-                            date__time__lte=datetime.strptime('09:00:00', '%H:%M:%S').time()
-                        ).count(),
-                        'late_count': attendances.filter(
-                            is_checked=True,
-                            date__time__gt=datetime.strptime('09:00:00', '%H:%M:%S').time()
-                        ).count()
+                        'on_time_count': on_time_count,
+                        'late_count': late_count
                     }
+
                     if attendance_stats['present_days'] > 0:
                         attendance_stats['performance']['on_time_percentage'] = round(
-                            attendance_stats['performance']['on_time_count'] / attendance_stats['present_days'] * 100, 2
+                            on_time_count / attendance_stats['present_days'] * 100, 2
                         )
 
-                # Oyliklar
+                # Salary processing remains the same
+                salary_months = int(request.GET.get('salary_months', 12))
                 salaries = TransportSalary.objects.filter(**salary_filters).order_by('-date')
+
                 if not any([date_from, date_to, month, year]):
                     salaries = salaries[:salary_months]
 
-                # Oyliklar statistikasi
                 salary_stats = {
                     'base_salary': float(transport.salary),
                     'total': {
@@ -148,7 +135,7 @@ class TransportView(BaseEmployeeView):
                     'salary_by_month': []
                 }
 
-                # Oylar bo'yicha statistika
+                # Monthly statistics
                 months_data = salaries.dates('date', 'month')
                 for month in months_data:
                     month_salaries = salaries.filter(date__month=month.month, date__year=month.year)
@@ -160,23 +147,18 @@ class TransportView(BaseEmployeeView):
                         'paid': float(month_salaries.filter(is_paid=True).aggregate(Sum('salary'))['salary__sum'] or 0),
                         'unpaid': float(
                             month_salaries.filter(is_paid=False).aggregate(Sum('salary'))['salary__sum'] or 0),
-                        'working_days': month_attendances.filter(is_checked=True).count(),
+                        'working_days': sum(1 for a in month_attendances if a.is_checked),
                         'total_days': month_attendances.count()
                     })
 
-                response_data = {
+                return ApiResponse.success(data={
                     'transport': transport_data,
                     'attendance': attendance_stats,
                     'salary': salary_stats
-                }
+                })
 
-                return ApiResponse.success(data=response_data)
-
-            # Agar ID kelmagan bo'lsa, transportlar ro'yxati
             else:
-                filters = {'branch_id': branch_id}
-
-                transports = Transport.objects.filter(**filters)
+                transports = Transport.objects.filter(branch_id=branch_id)
                 data = TransportSerializer(transports, many=True).data
                 return ApiResponse.success(data=data)
 
