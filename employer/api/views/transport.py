@@ -24,7 +24,7 @@ class BaseEmployeeView(APIView):
 
 
 class TransportView(BaseEmployeeView):
-    def get(self, request, transport_id):
+    def get(self, request, transport_id=None):
         try:
             branch_id = request.branch_id
 
@@ -555,4 +555,3 @@ class TransportSalaryView(BaseEmployeeView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
-    

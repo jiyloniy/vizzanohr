@@ -1,5 +1,5 @@
-# serializers.py
 from rest_framework import serializers
+
 from employer.models.Transport import Transport, TransportAttendance, TransportSalary
 
 
@@ -31,8 +31,6 @@ class TransportAttendanceSerializer(serializers.ModelSerializer):
         model = TransportAttendance
         fields = ['id', 'transport', 'transport_name', 'checked_by',
                   'checked_by_name', 'is_checked', 'date', 'transport_salary']
-
-
 
 
 class TransportSalarySerializer(serializers.ModelSerializer):
