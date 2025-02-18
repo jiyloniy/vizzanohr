@@ -187,7 +187,7 @@ class TransportView(BaseEmployeeView):
         try:
             branch_id = request.branch_id
             data = request.data.copy()
-            data['branch_id'] = branch_id
+            data['branch'] = branch_id  # branch_id emas, branch maydoniga o'zgartiramiz
 
             serializer = TransportSerializer(data=data)
             if not serializer.is_valid():

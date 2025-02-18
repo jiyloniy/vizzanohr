@@ -10,6 +10,7 @@ class TransportSerializer(serializers.ModelSerializer):
         model = Transport
         fields = ['id', 'name', 'phone', 'address', 'branch', 'branch_name',
                   'salary', 'is_active', 'created_at']
+        read_only_fields = ['branch_name']
 
     def validate_salary(self, value):
         if value <= 0:
