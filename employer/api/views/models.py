@@ -24,9 +24,7 @@ class OrderModelView(BaseEmployeeView):
                     order_model = OrderModels.objects.get(pk=pk)
 
                     # OrderSizes dan jami quantity
-                    total_size_quantity = order_model.order_models_sizes.aggregate(
-                        total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
-                    )['total']
+                    total_size_quantity = order_model.order.quantity
 
                     # OrderModel uchun barcha tarifikatsiyalar
                     tarifications = Tarifications.objects.filter(
@@ -395,9 +393,7 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
             employee = Employees.objects.get(pk=employee_id)
 
             # Model umumiy ma'lumotlari
-            total_size_quantity = order_model.order_models_sizes.aggregate(
-                total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
-            )['total']
+            total_size_quantity = order_model.order.quantity if order_model.order.quantity else 0
 
             # 1. Ishchiga biriktirilgan ishlar
             my_tasks = []

@@ -113,8 +113,7 @@ class OrderListView(BaseEmployeeView):
 
                 # Is delayed
                 is_delayed = False
-                if order.end_date < datetime.now() and completed_qty < (order.quantity * quantity):
-                    is_delayed = True
+
                 models_names = order.order_models.select_related('model').values_list('model__name', flat=True)
 
                 order_data = {

@@ -162,9 +162,7 @@ class DailyWorkCreateValidator:
                 order_model = tarification.tarification_category.submodel.order_model
 
                 # OrderModel uchun jami quantity
-                total_size_quantity = order_model.order_models_sizes.aggregate(
-                    total=Coalesce(Cast(Sum('quantity'), output_field=IntegerField()), 0)
-                )['total']
+                total_size_quantity = order_model.order.quantity if order_model.order.quantity else 0
 
                 # Shu tarifikatsiya bo'yicha bajarilgan ishlar miqdori
                 completed_quantity = DailyWork.objects.filter(
@@ -292,9 +290,7 @@ class DailyWorkUpdateValidator:
             order_model = self.instance.tarification.tarification_category.submodel.order_model
 
             # OrderModel uchun jami quantity
-            total_size_quantity = order_model.order_models_sizes.aggregate(
-                total=Coalesce(Cast(Sum('quantity'), output_field=IntegerField()), 0)
-            )['total']
+            total_size_quantity = order_model.order.quantity if order_model.order.quantity else 0
 
             # Shu tarifikatsiya bo'yicha bajarilgan ishlar miqdori (o'zimnikidan tashqari)
             completed_quantity = DailyWork.objects.filter(
