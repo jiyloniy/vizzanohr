@@ -35,121 +35,174 @@ class TransportView(BaseEmployeeView):
 
                 transport_data = TransportSerializer(transport).data
 
-                # Vaqt bo'yicha filterlar
+                # Get all filter parameters
                 date_from = request.GET.get('date_from')
                 date_to = request.GET.get('date_to')
                 month = request.GET.get('month')
                 year = request.GET.get('year')
                 days_limit = int(request.GET.get('days_limit', 30))
+                salary_months = int(request.GET.get('salary_months', 12))
 
-                attendance_filters = {'transport': transport}
-                salary_filters = {'transport': transport}
+                # Base attendance query
+                attendance_query = TransportAttendance.objects.filter(transport=transport)
 
-                # Apply date filters
+                # Apply date filters if any exist
                 if date_from and date_to:
-                    attendance_filters['date__range'] = [date_from, date_to]
-                    salary_filters['date__range'] = [date_from, date_to]
+                    attendance_query = attendance_query.filter(date__range=[date_from, date_to])
                 elif month:
                     date_obj = datetime.strptime(month, '%Y-%m')
-                    attendance_filters['date__month'] = date_obj.month
-                    attendance_filters['date__year'] = date_obj.year
-                    salary_filters['date__month'] = date_obj.month
-                    salary_filters['date__year'] = date_obj.year
+                    attendance_query = attendance_query.filter(
+                        date__month=date_obj.month,
+                        date__year=date_obj.year
+                    )
                 elif year:
-                    attendance_filters['date__year'] = year
-                    salary_filters['date__year'] = year
+                    attendance_query = attendance_query.filter(date__year=year)
 
-                # Status filters
+                # Apply status and time filters
                 is_checked = request.GET.get('is_checked')
                 if is_checked is not None:
-                    attendance_filters['is_checked'] = is_checked == 'true'
+                    attendance_query = attendance_query.filter(is_checked=is_checked == 'true')
 
-                is_paid = request.GET.get('is_paid')
-                if is_paid is not None:
-                    salary_filters['is_paid'] = is_paid == 'true'
-
-                # Time range filters
                 time_from = request.GET.get('time_from')
                 time_to = request.GET.get('time_to')
                 if time_from:
-                    attendance_filters['date__time__gte'] = time_from
+                    attendance_query = attendance_query.filter(date__time__gte=time_from)
                 if time_to:
-                    attendance_filters['date__time__lte'] = time_to
+                    attendance_query = attendance_query.filter(date__time__lte=time_to)
 
-                # Get base queryset
-                attendances = TransportAttendance.objects.filter(**attendance_filters).order_by('-date')
+                # Order the query
+                attendance_query = attendance_query.order_by('-date')
 
-                # Apply limit only if no date filters are present
+                # Get total count before slicing
+                total_attendances = attendance_query.count()
+
+                # Apply limit only if no date filters
                 if not any([date_from, date_to, month, year]):
-                    attendances = attendances[:days_limit]
+                    attendances = list(attendance_query[:days_limit])
+                else:
+                    attendances = list(attendance_query)
 
                 # Calculate attendance stats
+                present_days = sum(1 for a in attendances if a.is_checked)
+                absent_days = len(attendances) - present_days
+
                 attendance_stats = {
-                    'total_days': attendances.count(),
-                    'present_days': sum(1 for a in attendances if a.is_checked),
-                    'absent_days': sum(1 for a in attendances if not a.is_checked),
-                    'attendance_by_day': [{
+                    'total_days': len(attendances),
+                    'present_days': present_days,
+                    'absent_days': absent_days,
+                    'attendance_by_day': []
+                }
+
+                # Prepare daily attendance data
+                for attendance in attendances:
+                    attendance_stats['attendance_by_day'].append({
                         'date': attendance.date.strftime('%Y-%m-%d'),
                         'time': attendance.date.strftime('%H:%M:%S'),
                         'is_checked': attendance.is_checked,
                         'checked_by': attendance.checked_by.name if attendance.checked_by else None,
-                    } for attendance in attendances]
-                }
+                    })
 
-                # Performance calculation
+                # Calculate performance stats
                 if attendance_stats['total_days'] > 0:
+                    on_time_threshold = datetime.strptime('09:00:00', '%H:%M:%S').time()
                     on_time_count = sum(1 for a in attendances
-                                        if a.is_checked and a.date.time() <= datetime.strptime('09:00:00',
-                                                                                               '%H:%M:%S').time())
+                                        if a.is_checked and a.date.time() <= on_time_threshold)
                     late_count = sum(1 for a in attendances
-                                     if
-                                     a.is_checked and a.date.time() > datetime.strptime('09:00:00', '%H:%M:%S').time())
+                                     if a.is_checked and a.date.time() > on_time_threshold)
 
                     attendance_stats['performance'] = {
                         'attendance_percentage': round(
-                            attendance_stats['present_days'] / attendance_stats['total_days'] * 100, 2
+                            present_days / len(attendances) * 100, 2
                         ),
                         'on_time_count': on_time_count,
                         'late_count': late_count
                     }
 
-                    if attendance_stats['present_days'] > 0:
+                    if present_days > 0:
                         attendance_stats['performance']['on_time_percentage'] = round(
-                            on_time_count / attendance_stats['present_days'] * 100, 2
+                            on_time_count / present_days * 100, 2
                         )
 
-                # Salary processing remains the same
-                salary_months = int(request.GET.get('salary_months', 12))
-                salaries = TransportSalary.objects.filter(**salary_filters).order_by('-date')
+                # Base salary query
+                salary_query = TransportSalary.objects.filter(transport=transport)
 
+                # Apply date filters to salary query
+                if date_from and date_to:
+                    salary_query = salary_query.filter(date__range=[date_from, date_to])
+                elif month:
+                    date_obj = datetime.strptime(month, '%Y-%m')
+                    salary_query = salary_query.filter(
+                        date__month=date_obj.month,
+                        date__year=date_obj.year
+                    )
+                elif year:
+                    salary_query = salary_query.filter(date__year=year)
+
+                # Apply paid status filter
+                is_paid = request.GET.get('is_paid')
+                if is_paid is not None:
+                    salary_query = salary_query.filter(is_paid=is_paid == 'true')
+
+                # Order salaries
+                salary_query = salary_query.order_by('-date')
+
+                # Get complete salary queryset
                 if not any([date_from, date_to, month, year]):
-                    salaries = salaries[:salary_months]
+                    salaries = list(salary_query[:salary_months])
+                else:
+                    salaries = list(salary_query)
+
+                # Calculate salary totals
+                total_salary = sum(s.salary for s in salaries)
+                paid_salary = sum(s.salary for s in salaries if s.is_paid)
+                unpaid_salary = sum(s.salary for s in salaries if not s.is_paid)
 
                 salary_stats = {
                     'base_salary': float(transport.salary),
                     'total': {
-                        'total': float(salaries.aggregate(Sum('salary'))['salary__sum'] or 0),
-                        'paid': float(salaries.filter(is_paid=True).aggregate(Sum('salary'))['salary__sum'] or 0),
-                        'unpaid': float(salaries.filter(is_paid=False).aggregate(Sum('salary'))['salary__sum'] or 0)
+                        'total': float(total_salary),
+                        'paid': float(paid_salary),
+                        'unpaid': float(unpaid_salary)
                     },
                     'salary_by_month': []
                 }
 
-                # Monthly statistics
-                months_data = salaries.dates('date', 'month')
-                for month in months_data:
-                    month_salaries = salaries.filter(date__month=month.month, date__year=month.year)
-                    month_attendances = attendances.filter(date__month=month.month, date__year=month.year)
+                # Group by month for salary statistics
+                month_groups = {}
+                for salary in salaries:
+                    month_key = salary.date.strftime('%Y-%m')
+                    if month_key not in month_groups:
+                        month_groups[month_key] = {
+                            'salaries': [],
+                            'attendances': []
+                        }
+                    month_groups[month_key]['salaries'].append(salary)
+
+                for attendance in attendances:
+                    month_key = attendance.date.strftime('%Y-%m')
+                    if month_key in month_groups:
+                        month_groups[month_key]['attendances'].append(attendance)
+
+                # Calculate monthly statistics
+                for month_key, data in month_groups.items():
+                    month_salaries = data['salaries']
+                    month_attendances = data['attendances']
+
+                    month_total = sum(s.salary for s in month_salaries)
+                    month_paid = sum(s.salary for s in month_salaries if s.is_paid)
+                    month_unpaid = sum(s.salary for s in month_salaries if not s.is_paid)
 
                     salary_stats['salary_by_month'].append({
-                        'month': month.strftime('%Y-%m'),
-                        'total': float(month_salaries.aggregate(Sum('salary'))['salary__sum'] or 0),
-                        'paid': float(month_salaries.filter(is_paid=True).aggregate(Sum('salary'))['salary__sum'] or 0),
-                        'unpaid': float(
-                            month_salaries.filter(is_paid=False).aggregate(Sum('salary'))['salary__sum'] or 0),
+                        'month': month_key,
+                        'total': float(month_total),
+                        'paid': float(month_paid),
+                        'unpaid': float(month_unpaid),
                         'working_days': sum(1 for a in month_attendances if a.is_checked),
-                        'total_days': month_attendances.count()
+                        'total_days': len(month_attendances)
                     })
+
+                # Sort salary_by_month by date (newest first)
+                salary_stats['salary_by_month'].sort(key=lambda x: x['month'], reverse=True)
 
                 return ApiResponse.success(data={
                     'transport': transport_data,
