@@ -271,7 +271,7 @@ class TransportAttendanceView(BaseEmployeeView):
             branch_id = request.branch_id
             checked_by = request.user.employee.id
             attendances_data = request.data
-
+            print(attendances_data)
             if not isinstance(attendances_data, list):
                 return ApiResponse.error("Ma'lumotlar list ko'rinishida bo'lishi kerak")
 
@@ -279,6 +279,7 @@ class TransportAttendanceView(BaseEmployeeView):
             errors = []
 
             for data in attendances_data:
+                print(data)
                 try:
                     # Transport tekshirish
                     transport = Transport.objects.filter(
@@ -453,7 +454,7 @@ class TransportAttendanceView(BaseEmployeeView):
             week = request.GET.get('week')
             month = request.GET.get('month')
             quarter = request.GET.get('quarter')
-            year = request.GET.get('year', datetime.now().year)
+            year = request.GET.get('year')
 
             if day:
                 date_obj = datetime.strptime(day, '%Y-%m-%d')
@@ -481,9 +482,8 @@ class TransportAttendanceView(BaseEmployeeView):
                 filters['is_checked'] = is_checked == 'true'
 
             # Saralash
-            order_by = request.GET.get('order_by', '-date')
 
-            queryset = TransportAttendance.objects.filter(**filters).order_by(order_by)
+            queryset = TransportAttendance.objects.filter(**filters).all()
 
             # Statistika
             stats = self._calculate_stats(queryset, filters.get('date__date'))
