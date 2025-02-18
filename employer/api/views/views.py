@@ -1,11 +1,4 @@
-class BaseEmployeeView(APIView):
-    permission_classes = [IsHr]
-    authentication_classes = [PHPJWTAuthentication]
 
-    def get_queryset(self, branch_id, *args, **kwargs):
-        return Employees.objects.filter(
-            branch_id=branch_id,
-        )
 from django.db.models import Q
 from django.db.transaction import atomic
 from django.shortcuts import get_object_or_404
@@ -23,7 +16,14 @@ from employer.models.models import Employees
 from employer.models.models import Group, Departament
 
 
+class BaseEmployeeView(APIView):
+    permission_classes = [IsHr]
+    authentication_classes = [PHPJWTAuthentication]
 
+    def get_queryset(self, branch_id, *args, **kwargs):
+        return Employees.objects.filter(
+            branch_id=branch_id,
+        )
 
 class DepartmentView(BaseEmployeeView):
     serializer_class = DepartmentSerializer
