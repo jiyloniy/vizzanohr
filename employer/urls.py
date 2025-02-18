@@ -6,6 +6,7 @@ from employer.api.views.branchstatistik import AttendanceStatisticsView
 from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
 from employer.api.views.order_statistik import OrderAnalyticsView
 from employer.api.views.qrcode import AttendancePatchQrcode
+from employer.api.views.transport import TransportView, TransportAttendanceView, TransportSalaryView
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, \
     EmployeeFilterView, DepartmentView, GroupView
 
@@ -32,5 +33,10 @@ urlpatterns = [
     path('attendance/<int:pk>/', AttendancePatch.as_view(), name='attendance'),
     path('modelanaltika/', OrderListView.as_view(), name='OrderListView'),
     path('modelanaltika/<int:order_id>/', OrderAnalyticsView.as_view(), name='OrderListView'),
+    path('transport/', TransportView.as_view(), name='transport'),
+    path('transport/<int:transport_id>', TransportView.as_view(), name='transport'),
+    path('attandance/transport/', TransportAttendanceView.as_view(), name='attandance'),
+    path('transport/salary/', TransportSalaryView.as_view(), name='salary'),
+
 
 ]
