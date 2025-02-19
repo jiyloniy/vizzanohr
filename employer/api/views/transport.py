@@ -405,6 +405,11 @@ class TransportAttendanceView(BaseEmployeeView):
                     try:
                         year, month, day = date_str.split('-')
                         year, month, day = int(year), int(month), int(day)
+
+                        # Kunning boshlanishi va oxirini hisoblash
+                        day_start = make_aware(datetime.combine(datetime(year, month, day), datetime.min.time()))
+                        day_end = make_aware(datetime.combine(datetime(year, month, day), datetime.max.time()))
+                        print(day_start, day_end)
                     except ValueError:
                         errors.append({
                             "error": "Sana formati noto'g'ri. Format: YYYY-MM-DD bo'lishi kerak",
@@ -413,11 +418,10 @@ class TransportAttendanceView(BaseEmployeeView):
                         continue
 
                     # Davomatni qidirish
+                    print(f"Searching attendance for transport {transport_id} between {day_start} and {day_end}")
                     attendance = TransportAttendance.objects.filter(
                         transport_id=transport_id,
-                        date__year=year,
-                        date__month=month,
-                        date__day=day
+                        date__range=(day_start, day_end)
                     ).first()
 
                     if not attendance:
@@ -451,7 +455,7 @@ class TransportAttendanceView(BaseEmployeeView):
                             # Kelmagan deb belgilansa - oylikni o'chirish
                             TransportSalary.objects.filter(
                                 transport_id=transport_id,
-                                date__date=attendance.date.date()
+                                date__range=(day_start, day_end)
                             ).delete()
 
                     updated_attendances.append(attendance)
@@ -472,8 +476,10 @@ class TransportAttendanceView(BaseEmployeeView):
                 response_data["errors"] = errors
 
             if not updated_attendances:
+                data = {"errors": errors}
                 return ApiResponse.error(
-                    message=f"Hech qanday davomat yangilanmadi {errors}",
+                    message=f"Hech qanday davomat yangilanmadi {data}",
+
                 )
 
             return ApiResponse.success(data=response_data)
