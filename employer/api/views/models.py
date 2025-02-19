@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Sum, Q, FloatField, F
 from django.db.models.functions import Coalesce, Cast
 from rest_framework.exceptions import ValidationError
@@ -16,25 +17,27 @@ from employer.models.salary import Salary
 class OrderModelView(BaseEmployeeView):
     def get(self, request, pk=None):
         try:
-            branch_id = request.branch_id
+            branch_id = request.branch_id or None
 
             if pk:
                 try:
                     # OrderModel ma'lumotlarini olish
-                    order_model = OrderModels.objects.get(pk=pk)
+                    order_model = OrderModels.objects.select_related(
+                        'order', 'model', 'material'
+                    ).get(pk=pk)
 
-                    # OrderSizes dan jami quantity
-                    total_size_quantity = order_model.order.quantity
+                    # OrderSizes dan jami quantity - order topilmasa 0
+                    total_size_quantity = order_model.order.quantity if order_model.order else 0
 
                     # OrderModel uchun barcha tarifikatsiyalar
                     tarifications = Tarifications.objects.filter(
                         tarification_category__submodel__order_model=order_model
                     ).select_related('user', 'tarification_category')
 
-                    # Tarifikatsiyalar summasi
+                    # Tarifikatsiyalar summasi - None bo'lsa 0
                     total_tarif_sum = tarifications.aggregate(
                         total=Coalesce(Cast(Sum('summa'), output_field=FloatField()), 0.0)
-                    )['total']
+                    ).get('total', 0.0) or 0.0
 
                     # Barcha bajarilgan ishlar
                     all_completed_works = DailyWork.objects.filter(
@@ -48,8 +51,8 @@ class OrderModelView(BaseEmployeeView):
 
                     # Barcha ishchilar (biriktirilgan va bajaruvchilar)
                     all_employees = set(
-                        [w.employee_id for w in all_completed_works] +
-                        [t.user_id for t in tarifications]
+                        [w.employee_id for w in all_completed_works if w.employee_id] +
+                        [t.user_id for t in tarifications if t.user_id]
                     )
 
                     employees_data = {}
@@ -58,28 +61,34 @@ class OrderModelView(BaseEmployeeView):
 
                     # Tarifikatsiyalar ro'yxati
                     for tarif in tarifications:
+                        if not tarif:
+                            continue
+
                         # Bu tarifikatsiya bo'yicha bajarilgan ishlar miqdori
                         tarif_completed = all_completed_works.filter(
                             tarification=tarif
                         ).aggregate(
                             total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
-                        )['total']
+                        ).get('total', 0.0) or 0.0
 
                         tasks_list.append({
                             'id': tarif.id,
-                            'name': tarif.name,
-                            'code': tarif.code,
-                            'category': tarif.tarification_category.name,
-                            'price': float(tarif.summa),
-                            'total_price': float(tarif.summa) * float(total_size_quantity),
-                            'assigned_to': EmployeerSer(tarif.user).data,
-                            'total_quantity': float(total_size_quantity),  # Jami qilinishi kerak bo'lgan
-                            'done_quantity': float(tarif_completed),  # Jami qilingan
-                            'remaining_quantity': float(total_size_quantity - tarif_completed)  # Qolgan
+                            'name': tarif.name or "",
+                            'code': tarif.code or "",
+                            'category': tarif.tarification_category.name if tarif.tarification_category else "",
+                            'price': float(tarif.summa or 0),
+                            'total_price': float(tarif.summa or 0) * float(total_size_quantity),
+                            'assigned_to': EmployeerSer(tarif.user).data if tarif.user else None,
+                            'total_quantity': float(total_size_quantity),
+                            'done_quantity': float(tarif_completed),
+                            'remaining_quantity': float(total_size_quantity - tarif_completed)
                         })
 
                     # Har bir ishchi uchun ma'lumotlar
                     for emp_id in all_employees:
+                        if not emp_id:
+                            continue
+
                         try:
                             employee = Employees.objects.get(id=emp_id)
                             employee_total_earned = 0
@@ -87,9 +96,11 @@ class OrderModelView(BaseEmployeeView):
                             helped_works_sum = 0
 
                             # O'ziga biriktirilgan ishlar
-                            # O'ziga biriktirilgan ishlar
                             assigned_works = []
                             for tarif in tarifications.filter(user=employee):
+                                if not tarif:
+                                    continue
+
                                 # O'zi bajargan ishlar
                                 completed = all_completed_works.filter(
                                     tarification=tarif,
@@ -100,29 +111,29 @@ class OrderModelView(BaseEmployeeView):
                                 # O'zi bajargan ishlar miqdori
                                 my_completed = completed.aggregate(
                                     total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
-                                )['total']
+                                ).get('total', 0.0) or 0.0
 
                                 # Bu tarifikatsiya bo'yicha jami bajarilgan ishlar
                                 total_completed = all_completed_works.filter(
                                     tarification=tarif
                                 ).aggregate(
                                     total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
-                                )['total']
+                                ).get('total', 0.0) or 0.0
 
                                 # O'z ishlaridan topilgan summa
                                 tarif_own_work_sum = completed.aggregate(
                                     total=Coalesce(
                                         Cast(Sum(F('quantity') * F('tarification__summa')), output_field=FloatField()),
                                         0.0)
-                                )['total']
+                                ).get('total', 0.0) or 0.0
                                 own_works_sum += tarif_own_work_sum
 
                                 assigned_works.append({
                                     'id': tarif.id,
-                                    'name': tarif.name,
-                                    'tarif': tarif.code,
-                                    'category': tarif.tarification_category.name,
-                                    'price': float(tarif.summa),
+                                    'name': tarif.name or "",
+                                    'tarif': tarif.code or "",
+                                    'category': tarif.tarification_category.name if tarif.tarification_category else "",
+                                    'price': float(tarif.summa or 0),
                                     'total_quantity': float(total_size_quantity),
                                     'earned_amount': float(tarif_own_work_sum),
                                     'remaining_quantity': float(total_size_quantity - total_completed),
@@ -132,20 +143,20 @@ class OrderModelView(BaseEmployeeView):
                                         {
                                             'id': w.id,
                                             'date': w.date,
-                                            'quantity': w.quantity,
-                                            'earned': float(w.quantity * tarif.summa)
-                                        } for w in completed
+                                            'quantity': w.quantity or 0,
+                                            'earned': float((w.quantity or 0) * (tarif.summa or 0))
+                                        } for w in completed if w
                                     ],
                                     'done_by_others': [
                                         {
                                             'id': w.id,
-                                            'employee': EmployeerSer(w.employee).data,
+                                            'employee': EmployeerSer(w.employee).data if w.employee else None,
                                             'date': w.date,
-                                            'quantity': w.quantity,
-                                            'earned': float(w.quantity * tarif.summa)
+                                            'quantity': w.quantity or 0,
+                                            'earned': float((w.quantity or 0) * (tarif.summa or 0))
                                         } for w in all_completed_works.filter(
                                             tarification=tarif
-                                        ).exclude(employee=employee)
+                                        ).exclude(employee=employee) if w
                                     ]
                                 })
 
@@ -155,20 +166,24 @@ class OrderModelView(BaseEmployeeView):
                                     employee=employee,
                                     is_own_task=False
                             ):
-                                work_earned = work.quantity * work.tarification.summa
+                                if not work or not work.tarification:
+                                    continue
+
+                                work_earned = (work.quantity or 0) * (work.tarification.summa or 0)
                                 helped_works_sum += work_earned
                                 helped_works.append({
                                     'id': work.id,
                                     'date': work.date,
-                                    'quantity': work.quantity,
+                                    'quantity': work.quantity or 0,
                                     'earned': float(work_earned),
                                     'task': {
                                         'id': work.tarification.id,
-                                        'name': work.tarification.name,
-                                        'code': work.tarification.code,
-                                        'category': work.tarification.tarification_category.name,
-                                        'assigned_to': EmployeerSer(work.tarification.user).data,
-                                        'price': float(work.tarification.summa)
+                                        'name': work.tarification.name or "",
+                                        'code': work.tarification.code or "",
+                                        'category': work.tarification.tarification_category.name if work.tarification.tarification_category else "",
+                                        'assigned_to': EmployeerSer(
+                                            work.tarification.user).data if work.tarification.user else None,
+                                        'price': float(work.tarification.summa or 0)
                                     }
                                 })
 
@@ -176,7 +191,7 @@ class OrderModelView(BaseEmployeeView):
                             total_earned += employee_total_earned
 
                             employees_data[emp_id] = {
-                                'employee': EmployeerSer(employee).data,
+                                'employee': EmployeerSer(employee).data if employee else None,
                                 'assigned_works': assigned_works,
                                 'helped_works': helped_works,
                                 'total_earned': float(employee_total_earned),
@@ -190,9 +205,9 @@ class OrderModelView(BaseEmployeeView):
                     # Response data
                     base_data = {
                         'id': order_model.id,
-                        'order_name': order_model.order.name,
-                        'model_name': order_model.model.name,
-                        'material': order_model.material.name,
+                        'order_name': order_model.order.name if order_model.order else "",
+                        'model_name': order_model.model.name if order_model.model else "",
+                        'material': order_model.material.name if order_model.material else "",
                         'total_quantity': float(total_size_quantity),
                         'total_tarif_sum': float(total_tarif_sum),
                         'total_money': float(total_size_quantity) * float(total_tarif_sum),
@@ -208,17 +223,17 @@ class OrderModelView(BaseEmployeeView):
 
             else:
                 # Barcha order modellar ro'yxati
-                orders = Orders.objects.filter(branch_id=branch_id)
+                orders = Orders.objects.filter(branch_id=branch_id) if branch_id else Orders.objects.none()
                 order_models = OrderModels.objects.filter(
                     order__in=orders
-                ).select_related('order', 'model', 'material')
+                ).all()
 
                 data = OrderModelSerializer(order_models, many=True).data
                 return ApiResponse.success(data=data)
 
         except Exception as e:
             return ApiResponse.error(str(e))
-
+    @transaction.atomic
     def post(self, request):
         try:
             # request.data ni list formatiga o'tkazish
@@ -282,6 +297,7 @@ class OrderModelView(BaseEmployeeView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
+    @transaction.atomic
     def patch(self, request, pk):
         try:
             a = ['tarification', 'date', 'employee', 'quantity']
@@ -349,95 +365,159 @@ class OrderModelView(BaseEmployeeView):
 class UnassignedEmployeesView(BaseEmployeeView):
     def get(self, request, order_model_id):
         try:
-            branch_id = request.branch_id
+            branch_id = request.branch_id or None
+            if not order_model_id:
+                return ApiResponse.error({'error': 'order_model_id kiritilmagan'}, status=400)
 
-            # OrderModel dan submodellarni olish
-            order_submodels = OrderSubModels.objects.filter(
-                order_model_id=order_model_id
-            )
+            try:
+                # OrderModel mavjudligini tekshirish
+                order_model = OrderModels.objects.filter(id=order_model_id).first()
+                if not order_model:
+                    return ApiResponse.error({'error': 'OrderModel topilmadi'}, status=404)
 
-            # Submodellardan tarifikatsiya kategoriyalarini olish
-            tarif_categories = TarificationCategories.objects.filter(
-                submodel__in=order_submodels
-            )
+                # OrderModel dan submodellarni olish
+                order_submodels = OrderSubModels.objects.filter(
+                    order_model_id=order_model_id
+                ).select_related('order_model', 'submodel')
 
-            # Kategoriyalardan tarifikatsiyalarni olish
-            assigned_employees = Tarifications.objects.filter(
-                tarification_category_id__in=tarif_categories
-            ).values_list('user_id', flat=True).distinct()
+                if not order_submodels.exists():
+                    # Agar submodellar bo'lmasa bo'sh natija qaytarish
+                    return ApiResponse.success(data=[])
 
-            # Shu ordermodel bo'yicha ishlagan ishchilarni olish
-            worked_employees = DailyWork.objects.filter(
-                tarification__tarification_category__in=tarif_categories
-            ).values_list('employee_id', flat=True).distinct()
+                # Submodellardan tarifikatsiya kategoriyalarini olish
+                tarif_categories = TarificationCategories.objects.filter(
+                    submodel__in=order_submodels
+                ).select_related('submodel')
 
-            # Branch dagi barcha ishchilardan:
-            # - tarifikatsiyada qatnashmaganlarini VA
-            # - shu ordermodel bo'yicha ishlamaganlarni olish
-            unassigned_employees = Employees.objects.filter(
-                branch_id=branch_id,
-            ).filter(~Q(status='kicked')).exclude(
-                Q(id__in=assigned_employees) | Q(id__in=worked_employees)
-            ).all()
-            data = EmployeerSer(unassigned_employees, many=True).data
-            return ApiResponse.success(data=data)
+                # Kategoriyalardan tarifikatsiyalarni olish
+                assigned_employees = Tarifications.objects.filter(
+                    tarification_category_id__in=tarif_categories.values_list('id', flat=True)
+                ).values_list('user_id', flat=True).distinct()
+
+                # None qiymatlarni filtrlash
+                assigned_employees = [emp_id for emp_id in assigned_employees if emp_id is not None]
+
+                # Shu ordermodel bo'yicha ishlagan ishchilarni olish
+                worked_employees = DailyWork.objects.filter(
+                    tarification__tarification_category__in=tarif_categories
+                ).values_list('employee_id', flat=True).distinct()
+
+                # None qiymatlarni filtrlash
+                worked_employees = [emp_id for emp_id in worked_employees if emp_id is not None]
+
+                # Branch dagi barcha ishchilardan:
+                # - tarifikatsiyada qatnashmaganlarini VA
+                # - shu ordermodel bo'yicha ishlamaganlarni olish
+                unassigned_query = Employees.objects.filter(
+                    branch_id=branch_id
+                ).select_related('branch', 'department', 'group')
+
+                if assigned_employees:
+                    unassigned_query = unassigned_query.exclude(id__in=assigned_employees)
+
+                if worked_employees:
+                    unassigned_query = unassigned_query.exclude(id__in=worked_employees)
+
+                # Kicked statusdagi ishchilarni chiqarib tashlash
+                unassigned_employees = unassigned_query.filter(
+                    ~Q(status='kicked')
+                ).distinct()
+
+                # Serializatsiya
+                data = EmployeerSer(
+                    unassigned_employees if unassigned_employees.exists() else [],
+                    many=True
+                ).data
+
+                return ApiResponse.success(data=data)
+
+            except OrderModels.DoesNotExist:
+                return ApiResponse.error({'error': 'OrderModel topilmadi'}, status=404)
 
         except Exception as e:
-            return ApiResponse.error(str(e))
+            return ApiResponse.error({
+                'error': f'Xatolik yuz berdi: {str(e)}'
+            }, status=500)
 
 
 class EmployeeOrderModelDetailView(BaseEmployeeView):
     def get(self, request, order_model_id, employee_id):
         try:
-            order_model = OrderModels.objects.get(pk=order_model_id)
-            employee = Employees.objects.get(pk=employee_id)
+            # Asosiy obyektlarni olish va tekshirish
+            try:
+                order_model = OrderModels.objects.select_related(
+                    'order', 'model'
+                ).get(pk=order_model_id)
+            except OrderModels.DoesNotExist:
+                return ApiResponse.error({'error': 'OrderModel topilmadi'}, status=404)
+
+            try:
+                employee = Employees.objects.select_related(
+                    'department', 'group'
+                ).get(pk=employee_id)
+            except Employees.DoesNotExist:
+                return ApiResponse.error({'error': 'Ishchi topilmadi'}, status=404)
 
             # Model umumiy ma'lumotlari
-            total_size_quantity = order_model.order.quantity if order_model.order.quantity else 0
+            total_size_quantity = order_model.order.quantity if order_model.order and order_model.order.quantity else 0
 
             # 1. Ishchiga biriktirilgan ishlar
             my_tasks = []
             my_tasks_tarifications = Tarifications.objects.filter(
                 tarification_category__submodel__order_model=order_model,
                 user=employee
-            ).select_related('tarification_category')
+            ).select_related('tarification_category', 'user')
 
             for tarif in my_tasks_tarifications:
+                if not tarif:
+                    continue
+
                 # Bu tarifikatsiya bo'yicha bajarilgan ishlar
                 task_works = DailyWork.objects.filter(
                     tarification=tarif
-                ).select_related('employee').order_by('date')
+                ).select_related('employee', 'tarification').order_by('date')
 
                 # Boshqalar bajargan ishlar
                 completed_by_others = []
-                for other_emp in task_works.exclude(employee=employee).values('employee', 'employee__name').distinct():
+                other_employees = task_works.exclude(
+                    employee=employee
+                ).values('employee', 'employee__name').distinct()
+
+                for other_emp in other_employees:
+                    if not other_emp.get('employee'):
+                        continue
+
                     emp_works = task_works.filter(employee_id=other_emp['employee'])
 
                     total_quantity = emp_works.aggregate(
                         total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
-                    )['total']
+                    ).get('total', 0.0) or 0.0
 
                     total_earned = emp_works.aggregate(
                         earned=Coalesce(Cast(Sum(F('quantity') * F('tarification__summa')), output_field=FloatField()),
                                         0.0)
-                    )['earned']
+                    ).get('earned', 0.0) or 0.0
+
+                    works_by_date = []
+                    for work in emp_works:
+                        if not work or not work.tarification:
+                            continue
+                        works_by_date.append({
+                            'id': work.id,
+                            'daily_work_id': work.id,
+                            'date': work.date,
+                            'quantity': work.quantity or 0,
+                            'earned': float((work.quantity or 0) * (work.tarification.summa or 0))
+                        })
 
                     completed_by_others.append({
                         'employee': {
-                            'id': other_emp['employee'],
-                            'name': other_emp['employee__name']
+                            'id': other_emp.get('employee'),
+                            'name': other_emp.get('employee__name', '')
                         },
                         'total_quantity': float(total_quantity),
                         'total_earned': float(total_earned),
-                        'works_by_date': [
-                            {
-                                'id': work.id,
-                                'daily_work_id': work.id,
-                                'date': work.date,
-                                'quantity': work.quantity,
-                                'earned': float(work.quantity * work.tarification.summa)
-                            } for work in emp_works
-                        ]
+                        'works_by_date': works_by_date
                     })
 
                 # O'zi bajargan ishlar
@@ -445,32 +525,36 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
 
                 my_total_quantity = my_completed.aggregate(
                     total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
-                )['total']
+                ).get('total', 0.0) or 0.0
 
                 my_total_earned = my_completed.aggregate(
                     earned=Coalesce(Cast(Sum(F('quantity') * F('tarification__summa')), output_field=FloatField()), 0.0)
-                )['earned']
+                ).get('earned', 0.0) or 0.0
 
                 # Umumiy bajarilgan ishlar
                 total_completed = task_works.aggregate(
                     total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
-                )['total']
+                ).get('total', 0.0) or 0.0
+
+                my_works = []
+                for work in my_completed:
+                    if not work or not work.tarification:
+                        continue
+                    my_works.append({
+                        'id': work.id,
+                        'daily_work_id': work.id,
+                        'date': work.date,
+                        'quantity': work.quantity or 0,
+                        'earned': float((work.quantity or 0) * (work.tarification.summa or 0))
+                    })
 
                 my_tasks.append({
                     'id': tarif.id,
-                    'name': tarif.name,
-                    'category': tarif.tarification_category.name,
-                    'price': float(tarif.summa),
+                    'name': tarif.name or '',
+                    'category': tarif.tarification_category.name if tarif.tarification_category else '',
+                    'price': float(tarif.summa or 0),
                     'total_quantity': float(total_size_quantity),
-                    'my_works': [
-                        {
-                            'id': work.id,
-                            'daily_work_id': work.id,
-                            'date': work.date,
-                            'quantity': work.quantity,
-                            'earned': float(work.quantity * work.tarification.summa)
-                        } for work in my_completed
-                    ],
+                    'my_works': my_works,
                     'my_total': {
                         'quantity': float(my_total_quantity),
                         'earned': float(my_total_earned)
@@ -492,33 +576,37 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
             ).order_by('date')
 
             for work in helped_works:
-                task_key = f"{work.tarification.id}"
+                if not work or not work.tarification:
+                    continue
+
+                task_key = str(work.tarification.id)
                 if task_key not in helped_tasks:
                     helped_tasks[task_key] = {
                         'task': {
                             'id': work.tarification.id,
-                            'name': work.tarification.name,
-                            'category': work.tarification.tarification_category.name,
-                            'price': float(work.tarification.summa)
+                            'name': work.tarification.name or '',
+                            'category': work.tarification.tarification_category.name if work.tarification.tarification_category else '',
+                            'price': float(work.tarification.summa or 0)
                         },
                         'owner': {
-                            'id': work.tarification.user.id,
-                            'name': work.tarification.user.name
+                            'id': work.tarification.user.id if work.tarification.user else None,
+                            'name': work.tarification.user.name if work.tarification.user else ''
                         },
                         'works_by_date': [],
                         'total_quantity': 0,
                         'total_earned': 0
                     }
 
+                earned = float((work.quantity or 0) * (work.tarification.summa or 0))
                 helped_tasks[task_key]['works_by_date'].append({
                     'id': work.id,
                     'daily_work_id': work.id,
                     'date': work.date,
-                    'quantity': work.quantity,
-                    'earned': float(work.quantity * work.tarification.summa)
+                    'quantity': work.quantity or 0,
+                    'earned': earned
                 })
-                helped_tasks[task_key]['total_quantity'] += work.quantity
-                helped_tasks[task_key]['total_earned'] += float(work.quantity * work.tarification.summa)
+                helped_tasks[task_key]['total_quantity'] += (work.quantity or 0)
+                helped_tasks[task_key]['total_earned'] += earned
 
             # 3. Kunlik ishlar
             all_dates = DailyWork.objects.filter(
@@ -549,50 +637,58 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                 helped_works = []
 
                 for work in date_works:
+                    if not work or not work.tarification:
+                        continue
+
                     work_data = {
                         'id': work.id,
                         'daily_work_id': work.id,
                         'task': {
                             'id': work.tarification.id,
-                            'name': work.tarification.name,
-                            'category': work.tarification.tarification_category.name,
-                            'price': float(work.tarification.summa)
+                            'name': work.tarification.name or '',
+                            'category': work.tarification.tarification_category.name if work.tarification.tarification_category else '',
+                            'price': float(work.tarification.summa or 0)
                         },
-                        'quantity': work.quantity,
-                        'earned': float(work.quantity * work.tarification.summa)
+                        'quantity': work.quantity or 0,
+                        'earned': float((work.quantity or 0) * (work.tarification.summa or 0))
                     }
 
                     if work.is_own_task:
                         own_works.append(work_data)
-                        total_summary['own_works_quantity'] += work.quantity
-                        total_summary['own_works_earned'] += float(work.quantity * work.tarification.summa)
+                        total_summary['own_works_quantity'] += (work.quantity or 0)
+                        total_summary['own_works_earned'] += float(
+                            (work.quantity or 0) * (work.tarification.summa or 0))
                     else:
                         work_data['owner'] = {
-                            'id': work.tarification.user.id,
-                            'name': work.tarification.user.name
+                            'id': work.tarification.user.id if work.tarification.user else None,
+                            'name': work.tarification.user.name if work.tarification.user else ''
                         }
                         helped_works.append(work_data)
-                        total_summary['helped_works_quantity'] += work.quantity
-                        total_summary['helped_works_earned'] += float(work.quantity * work.tarification.summa)
+                        total_summary['helped_works_quantity'] += (work.quantity or 0)
+                        total_summary['helped_works_earned'] += float(
+                            (work.quantity or 0) * (work.tarification.summa or 0))
+
+                total_quantity = sum(w.quantity or 0 for w in date_works)
+                total_earned = sum(float((w.quantity or 0) * (w.tarification.summa or 0)) for w in date_works)
 
                 daily_works.append({
                     'date': work_date,
                     'own_works': own_works,
                     'helped_works': helped_works,
-                    'total_quantity': sum(w.quantity for w in date_works),
-                    'total_earned': float(sum(w.quantity * w.tarification.summa for w in date_works))
+                    'total_quantity': total_quantity,
+                    'total_earned': float(total_earned)
                 })
 
             response_data = {
                 'model': {
                     'id': order_model.id,
-                    'order_name': order_model.order.name,
-                    'model_name': order_model.model.name,
+                    'order_name': order_model.order.name if order_model.order else '',
+                    'model_name': order_model.model.name if order_model.model else '',
                     'total_quantity': float(total_size_quantity)
                 },
                 'employee': {
                     'id': employee.id,
-                    'name': employee.name,
+                    'name': employee.name or '',
                     'department': employee.department.name if employee.department else None,
                     'group': employee.group.name if employee.group else None,
                     'img': getattr(employee.img, 'url', None) if employee.img else None
@@ -605,9 +701,5 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
 
             return ApiResponse.success(data=response_data)
 
-        except OrderModels.DoesNotExist:
-            return ApiResponse.error({'error': 'OrderModel topilmadi'}, status=404)
-        except Employees.DoesNotExist:
-            return ApiResponse.error({'error': 'Ishchi topilmadi'}, status=404)
         except Exception as e:
             return ApiResponse.error(str(e))

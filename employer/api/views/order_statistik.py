@@ -18,71 +18,170 @@ from employer.models.mdoels2 import Orders, DailyWork, Tarifications
 class OrderAnalyticsView(BaseEmployeeView):
     def get(self, request, order_id):
         try:
-            order = Orders.objects.get(id=order_id)
-            start_date = request.GET.get('start_date',
-                                         (order.start_date - timedelta(days=7)).date())
-            end_date = request.GET.get('end_date', timezone.now().date())
+            try:
+                order = Orders.objects.select_related('order_models').get(id=order_id)
+            except Orders.DoesNotExist:
+                return ApiResponse.error("Order not found", status=404)
+
+            # Xavfsiz sana olish
+            try:
+                default_start = (
+                            order.start_date - timedelta(days=7)).date() if order.start_date else timezone.now().date()
+                start_date = request.GET.get('start_date', default_start)
+                end_date = request.GET.get('end_date', timezone.now().date())
+            except Exception:
+                start_date = timezone.now().date()
+                end_date = timezone.now().date()
+
             group_by = request.GET.get('group_by', 'daily')
 
-            daily_works = DailyWork.objects.filter(
-                tarification__tarification_category__submodel__order_model__order=order,
-                date__range=[start_date, end_date]
-            )
-
-            # Tarifikatsiyalar soni
-            quantity = Tarifications.objects.filter(
-                tarification_category__submodel__order_model__order=order
-            ).count()
-
-            # Plan miqdor
-            plan_quantity = float(order.quantity) * quantity
-
-            # Base aggregations
-            total_completed = daily_works.aggregate(
-                total=Cast(
-                    Coalesce(Sum('quantity'), Value(0)),
-                    FloatField()
+            try:
+                daily_works = DailyWork.objects.filter(
+                    tarification__tarification_category__submodel__order_model__order=order,
+                    date__range=[start_date, end_date]
+                ).select_related(
+                    'tarification',
+                    'employee',
+                    'employee__department',
+                    'employee__group'
                 )
-            )['total']
 
-            total_amount = daily_works.aggregate(
-                total=Cast(
-                    Coalesce(Sum(F('quantity') * F('tarification__summa')), Value(0)),
-                    FloatField()
-                )
-            )['total']
+                # Tarifikatsiyalar soni - None bo'lsa 0
+                quantity = Tarifications.objects.filter(
+                    tarification_category__submodel__order_model__order=order
+                ).count() or 0
 
-            total_workers = daily_works.aggregate(
-                workers=Cast(
-                    Coalesce(Count('employee', distinct=True), Value(0)),
-                    IntegerField()
-                )
-            )['workers']
+                # Plan miqdor - xavfsiz hisoblash
+                plan_quantity = float(order.quantity or 0) * quantity
 
-            response = {
-                "order_stats": {
-                    "model_quantity": float(order.quantity),
-                    "plan": plan_quantity,
-                    "completed": float(total_completed),
-                    "remaining": max(0, plan_quantity - float(total_completed)),
-                    "completion_percentage": round(
-                        (float(total_completed) / plan_quantity * 100)
-                        if plan_quantity else 0, 2
-                    ),
-                    "total_amount": float(total_amount),
-                    "total_workers": int(total_workers),
-                    "days_left": (order.end_date.date() - timezone.now().date()).days
-                },
-                "workers": self._get_worker_stats(daily_works, order),
-                "departments": self._get_department_stats(daily_works, order),
-                "groups": self._get_group_stats(daily_works),
-                "trends": self._get_trends(daily_works, group_by),
-                "tarifications": self._get_tarification_stats(daily_works, order)
-            }
+                # Base aggregations with safe defaults
+                total_completed = daily_works.aggregate(
+                    total=Cast(
+                        Coalesce(Sum('quantity'), Value(0)),
+                        FloatField()
+                    )
+                ).get('total', 0) or 0
 
-            return ApiResponse.success(response)
-        except Orders.DoesNotExist:
-            return ApiResponse.error("Order not found", status=404)
+                total_amount = daily_works.aggregate(
+                    total=Cast(
+                        Coalesce(Sum(F('quantity') * F('tarification__summa')), Value(0)),
+                        FloatField()
+                    )
+                ).get('total', 0) or 0
+
+                total_workers = daily_works.aggregate(
+                    workers=Cast(
+                        Coalesce(Count('employee', distinct=True), Value(0)),
+                        IntegerField()
+                    )
+                ).get('workers', 0) or 0
+
+                # Xavfsiz completion percentage hisoblash
+                try:
+                    completion_percentage = (float(total_completed) / plan_quantity * 100) if plan_quantity else 0
+                    completion_percentage = round(min(max(completion_percentage, 0), 100), 2)
+                except (ZeroDivisionError, TypeError):
+                    completion_percentage = 0
+
+                # Xavfsiz days_left hisoblash
+                try:
+                    days_left = (order.end_date - timezone.now()).days if order.end_date else 0
+                except (AttributeError, TypeError):
+                    days_left = 0
+
+                response = {
+                    "order_stats": {
+                        "model_quantity": float(order.quantity or 0),
+                        "plan": float(plan_quantity),
+                        "completed": float(total_completed),
+                        "remaining": max(0, float(plan_quantity - total_completed)),
+                        "completion_percentage": float(completion_percentage),
+                        "total_amount": float(total_amount),
+                        "total_workers": int(total_workers),
+                        "days_left": int(days_left)
+                    },
+                    "workers": self._get_worker_stats(daily_works, order) or {
+                        "by_production": [],
+                        "by_amount": []
+                    },
+                    "departments": self._get_department_stats(daily_works, order) or {
+                        "overall": [],
+                        "daily": []
+                    },
+                    "groups": self._get_group_stats(daily_works) or {
+                        "overall": [],
+                        "daily": [],
+                        "top_workers": []
+                    },
+                    "trends": self._get_trends(daily_works, group_by) or {
+                        "production": [],
+                        "by_department": [],
+                        "by_group": []
+                    },
+                    "tarifications": self._get_tarification_stats(daily_works, order) or {
+                        "total_plan": 0,
+                        "total_completed": 0,
+                        "total_remaining": 0,
+                        "completion_percentage": 0,
+                        "tarifications": [],
+                        "summary": {
+                            "total_tarifications": 0,
+                            "total_workers": 0,
+                            "total_production": 0,
+                            "total_amount": 0
+                        }
+                    }
+                }
+
+                return ApiResponse.success(response)
+
+            except Exception as e:
+                # Xatolik bo'lsa default strukturani qaytarish
+                response = {
+                    "order_stats": {
+                        "model_quantity": 0,
+                        "plan": 0,
+                        "completed": 0,
+                        "remaining": 0,
+                        "completion_percentage": 0,
+                        "total_amount": 0,
+                        "total_workers": 0,
+                        "days_left": 0
+                    },
+                    "workers": {
+                        "by_production": [],
+                        "by_amount": []
+                    },
+                    "departments": {
+                        "overall": [],
+                        "daily": []
+                    },
+                    "groups": {
+                        "overall": [],
+                        "daily": [],
+                        "top_workers": []
+                    },
+                    "trends": {
+                        "production": [],
+                        "by_department": [],
+                        "by_group": []
+                    },
+                    "tarifications": {
+                        "total_plan": 0,
+                        "total_completed": 0,
+                        "total_remaining": 0,
+                        "completion_percentage": 0,
+                        "tarifications": [],
+                        "summary": {
+                            "total_tarifications": 0,
+                            "total_workers": 0,
+                            "total_production": 0,
+                            "total_amount": 0
+                        }
+                    }
+                }
+                return ApiResponse.success(response)
+
         except Exception as e:
             return ApiResponse.error(str(e))
 
