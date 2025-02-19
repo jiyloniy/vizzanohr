@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.db import transaction
 from django.db.models import Count, Q, Sum
@@ -500,32 +500,60 @@ class TransportAttendanceView(BaseEmployeeView):
                 try:
                     year, month, day = day.split('-')
                     year, month, day = int(year), int(month), int(day)
-                    filters['date__year'] = year
-                    filters['date__month'] = month
-                    filters['date__day'] = day
+
+                    # Kunning boshlanishi va oxirini hisoblash
+                    day_start = timezone.make_aware(datetime(year, month, day, 0, 0, 0))
+                    day_end = timezone.make_aware(datetime(year, month, day, 23, 59, 59))
+
+                    filters['date__range'] = (day_start, day_end)
+
                 except ValueError:
                     return ApiResponse.error("Sana formati noto'g'ri. Format: YYYY-MM-DD bo'lishi kerak")
             elif week and year:
                 try:
-                    filters['date__week'] = int(week)
-                    filters['date__year'] = int(year)
+                    year_int = int(year)
+                    week_int = int(week)
+                    filters['date__year'] = year_int
+                    filters['date__week'] = week_int
                 except ValueError:
                     return ApiResponse.error("Hafta yoki yil raqami noto'g'ri formatda")
             elif month and year:
                 try:
-                    filters['date__month'] = int(month)
-                    filters['date__year'] = int(year)
+                    year_int = int(year)
+                    month_int = int(month)
+                    # Oyning birinchi va oxirgi kunini hisoblash
+                    first_day = timezone.make_aware(datetime(year_int, month_int, 1))
+                    if month_int == 12:
+                        last_day = timezone.make_aware(datetime(year_int + 1, 1, 1)) - timedelta(seconds=1)
+                    else:
+                        last_day = timezone.make_aware(datetime(year_int, month_int + 1, 1)) - timedelta(seconds=1)
+
+                    filters['date__range'] = (first_day, last_day)
                 except ValueError:
                     return ApiResponse.error("Oy yoki yil raqami noto'g'ri formatda")
             elif quarter and year:
                 try:
-                    filters['date__quarter'] = int(quarter)
-                    filters['date__year'] = int(year)
+                    year_int = int(year)
+                    quarter_int = int(quarter)
+                    # Chorakning birinchi va oxirgi oyini hisoblash
+                    first_month = 3 * quarter_int - 2
+                    last_month = 3 * quarter_int
+
+                    quarter_start = timezone.make_aware(datetime(year_int, first_month, 1))
+                    if last_month == 12:
+                        quarter_end = timezone.make_aware(datetime(year_int + 1, 1, 1)) - timedelta(seconds=1)
+                    else:
+                        quarter_end = timezone.make_aware(datetime(year_int, last_month + 1, 1)) - timedelta(seconds=1)
+
+                    filters['date__range'] = (quarter_start, quarter_end)
                 except ValueError:
                     return ApiResponse.error("Chorak yoki yil raqami noto'g'ri formatda")
             elif year:
                 try:
-                    filters['date__year'] = int(year)
+                    year_int = int(year)
+                    year_start = timezone.make_aware(datetime(year_int, 1, 1))
+                    year_end = timezone.make_aware(datetime(year_int + 1, 1, 1)) - timedelta(seconds=1)
+                    filters['date__range'] = (year_start, year_end)
                 except ValueError:
                     return ApiResponse.error("Yil raqami noto'g'ri formatda")
 
