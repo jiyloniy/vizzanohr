@@ -81,268 +81,166 @@ class AttendanceStatisticsView(BaseEmployeeView):
         - department_id: Bo'lim ID si (optional)
     """
 
-    def get_best_performers(queryset, start_date, end_date, limit=5):
-        """Get top performing employees based on attendance and work hours"""
+    def get(self, request):
         try:
-            return queryset.filter(
-                date__range=[start_date, end_date]
-            ).values(
-                'employee_id',
-                'employee__name',
-                'employee__department__name',
-                'employee__img'
-            ).annotate(
-                attendance_days=Coalesce(Count('id', filter=Q(status='PRESENT')), 0),
-                total_work_hours=Coalesce(Sum('work_hours'), 0.0),
-                overtime_hours=Coalesce(Sum('overtime_hours'), 0.0),
-                late_count=Coalesce(Count('id', filter=Q(status='LATE')), 0),
-                absent_count=Coalesce(Count('id', filter=Q(status='ABSENT')), 0)
-            ).order_by(
-                '-attendance_days',
-                '-total_work_hours',
-                'late_count',
-                'absent_count'
-            )[:limit]
-        except Exception:
-            return []
+            stats_type = request.GET.get('type', 'today')
+            month = int(request.GET.get('month', timezone.now().month))
+            year = int(request.GET.get('year', timezone.now().year))
+            department_id = request.GET.get('department_id')
 
-    def get_overtime_performers(queryset, start_date, end_date, limit=5):
-        """Get employees with most overtime hours"""
-        try:
-            return queryset.filter(
-                date__range=[start_date, end_date],
-                overtime_hours__gt=0
-            ).values(
-                'employee_id',
-                'employee__name',
+            # Base queryset
+            queryset = Attendance.objects.filter(
+                employee__branch_id=request.branch_id
+            )
+
+            # Department filter
+            if department_id:
+                queryset = queryset.filter(
+                    employee__department_id=department_id
+                )
+
+            # Date range for trend
+            if stats_type == 'today':
+                start_date = timezone.now().date()
+                end_date = start_date
+                trend_start = start_date - timedelta(days=7)
+                trend_end = start_date
+            elif stats_type == 'month':
+                start_date = datetime(year, month, 1).date()
+                if month == 12:
+                    end_date = datetime(year + 1, 1, 1).date() - timedelta(days=1)
+                else:
+                    end_date = datetime(year, month + 1, 1).date() - timedelta(days=1)
+                trend_start = start_date
+                trend_end = end_date
+            else:  # year
+                start_date = datetime(year, 1, 1).date()
+                end_date = datetime(year, 12, 31).date()
+                trend_start = start_date
+                trend_end = end_date
+
+            # Current period statistics
+            current_queryset = queryset.filter(date__range=[start_date, end_date])
+
+            # Get performance statistics
+            best_performers = get_best_performers(current_queryset, start_date, end_date)
+            overtime_performers = get_overtime_performers(current_queryset, start_date, end_date)
+
+            # Base statistics
+            totals = current_queryset.aggregate(
+                total_employees=Count('employee_id', distinct=True),
+                present=Count('id', filter=Q(status='PRESENT')),
+                absent=Count('id', filter=Q(status='ABSENT')),
+                late=Count('id', filter=Q(status='LATE')),
+                total_work_hours=Sum('work_hours')
+            )
+
+            # Add performance data to totals
+            totals['best_attendance'] = [{
+                'employee_id': p['employee_id'],
+                'img':p['employee__img'] or None,
+                'name': p['employee__name'],
+                'department': p['employee__department__name'],
+                'attendance_days': p['attendance_days'],
+                'total_work_hours': float(p['total_work_hours'] or 0),
+                'overtime_hours': float(p['overtime_hours'] or 0),
+                'late_count': p['late_count'],
+                'absent_count': p['absent_count']
+            } for p in best_performers]
+
+            totals['most_overtime'] = [{
+                'employee_id': p['employee_id'],
+                'name': p['employee__name'],
+                'department': p['employee__department__name'],
+                'overtime_hours': float(p['total_overtime'] or 0),
+                'regular_hours': float(p['regular_hours'] or 0),
+                'days_with_overtime': p['days_with_overtime']
+            } for p in overtime_performers]
+
+            # Department statistics
+            departments = current_queryset.values(
                 'employee__department__name'
             ).annotate(
-                total_overtime=Coalesce(Sum('overtime_hours'), 0.0),
-                regular_hours=Coalesce(Sum('work_hours'), 0.0),
-                days_with_overtime=Coalesce(Count('id', filter=Q(overtime_hours__gt=0)), 0)
-            ).order_by('-total_overtime')[:limit]
-        except Exception:
-            return []
+                total_employees=Count('employee_id', distinct=True),
+                present=Count('id', filter=Q(status='PRESENT')),
+                absent=Count('id', filter=Q(status='ABSENT')),
+                total_work_hours=Sum('work_hours')
+            ).order_by('employee__department__name')
 
+            # Status statistics
+            by_status = {
+                'present': totals['present'],
+                'absent': totals['absent'],
+                'late': totals['late'],
+                'overtime': current_queryset.filter(status='OVERTIME').count()
+            }
 
-    def get(self, request):
-            try:
-                # Input validatsiya va default qiymatlar
-                stats_type = request.GET.get('type', 'today')
-                try:
-                    month = int(request.GET.get('month', timezone.now().month))
-                    year = int(request.GET.get('year', timezone.now().year))
-                except (ValueError, TypeError):
-                    month = timezone.now().month
-                    year = timezone.now().year
+            # Previous period comparison
+            if stats_type == 'month':
+                if month == 1:
+                    prev_month = 12
+                    prev_year = year - 1
+                else:
+                    prev_month = month - 1
+                    prev_year = year
+                prev_start = datetime(prev_year, prev_month, 1).date()
+                if prev_month == 12:
+                    prev_end = datetime(prev_year + 1, 1, 1).date() - timedelta(days=1)
+                else:
+                    prev_end = datetime(prev_year, prev_month + 1, 1).date() - timedelta(days=1)
+            else:
+                prev_start = start_date - timedelta(days=1)
+                prev_end = prev_start
 
-                department_id = request.GET.get('department_id')
-                branch_id = request.branch_id
+            prev_queryset = queryset.filter(date__range=[prev_start, prev_end])
+            prev_stats = prev_queryset.aggregate(
+                total=Count('id'),
+                present=Count('id', filter=Q(status='PRESENT')),
+                absent=Count('id', filter=Q(status='ABSENT')),
+                late=Count('id', filter=Q(status='LATE')),
+                work_hours=Sum('work_hours')
+            )
 
-                if not branch_id:
-                    return ApiResponse.error(
-                        {'error': 'Branch ID topilmadi'},
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
+            # Trend statistics
+            trend = queryset.filter(
+                date__range=[trend_start, trend_end]
+            ).annotate(
+                period=TruncDate('date')
+            ).values('period', 'date').annotate(
+                present=Count('id', filter=Q(status='PRESENT')),
+                absent=Count('id', filter=Q(status='ABSENT')),
+                late=Count('id', filter=Q(status='LATE')),
+                work_hours=Coalesce(Sum('work_hours'), 0, output_field=DecimalField())
+            ).order_by('date')
 
-                # Base queryset
-                try:
-                    queryset = Attendance.objects.filter(
-                        employee__branch_id=branch_id
-                    ).select_related(
-                        'employee',
-                        'employee__department'
-                    )
+            trend_data = [{
+                'date': item['date'],
+                'present': item['present'],
+                'absent': item['absent'],
+                'late': item['late'],
+                'work_hours': item['work_hours']
+            } for item in trend]
 
-                    if department_id:
-                        queryset = queryset.filter(
-                            employee__department_id=department_id
-                        )
-                except Exception as query_error:
-                    return ApiResponse.error(
-                        {'error': f'Queryset xatosi: {str(query_error)}'},
-                        status=status.HTTP_500_INTERNAL_SERVER_ERROR
-                    )
+            response = {
+                'totals': AttendanceStatsSerializer(totals).data,
+                'by_department': DepartmentStatsSerializer(departments, many=True).data,
+                'by_status': by_status,
+                'comparison': {
+                    'current_period': {
+                        'total': totals['total_employees'],
+                        'present': totals['present'],
+                        'absent': totals['absent'],
+                        'late': totals['late'],
+                        'work_hours': totals['total_work_hours']
+                    },
+                    'previous_period': prev_stats
+                },
+                'trend': trend_data
+            }
+            return ApiResponse.success(response)
 
-                # Date ranges
-                try:
-                    if stats_type == 'today':
-                        start_date = timezone.now().date()
-                        end_date = start_date
-                        trend_start = start_date - timedelta(days=7)
-                        trend_end = start_date
-                    elif stats_type == 'month':
-                        start_date = datetime(year, month, 1).date()
-                        if month == 12:
-                            end_date = datetime(year + 1, 1, 1).date() - timedelta(days=1)
-                        else:
-                            end_date = datetime(year, month + 1, 1).date() - timedelta(days=1)
-                        trend_start = start_date
-                        trend_end = end_date
-                    else:  # year
-                        start_date = datetime(year, 1, 1).date()
-                        end_date = datetime(year, 12, 31).date()
-                        trend_start = start_date
-                        trend_end = end_date
-                except Exception as date_error:
-                    return ApiResponse.error(
-                        {'error': f'Sana xatosi: {str(date_error)}'},
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
-                # Current period statistics
-                current_queryset = queryset.filter(date__range=[start_date, end_date])
-
-                # Get performance statistics
-                best_performers = get_best_performers(current_queryset, start_date, end_date)
-                overtime_performers = get_overtime_performers(current_queryset, start_date, end_date)
-
-                # Base statistics with safe aggregation
-                try:
-                    totals = current_queryset.aggregate(
-                        total_employees=Coalesce(Count('employee_id', distinct=True), 0),
-                        present=Coalesce(Count('id', filter=Q(status='PRESENT')), 0),
-                        absent=Coalesce(Count('id', filter=Q(status='ABSENT')), 0),
-                        late=Coalesce(Count('id', filter=Q(status='LATE')), 0),
-                        total_work_hours=Coalesce(Sum('work_hours'), 0.0)
-                    )
-                except Exception:
-                    totals = {
-                        'total_employees': 0,
-                        'present': 0,
-                        'absent': 0,
-                        'late': 0,
-                        'total_work_hours': 0.0
-                    }
-
-                # Add performance data to totals safely
-                totals['best_attendance'] = [{
-                    'employee_id': p.get('employee_id'),
-                    'img': p.get('employee__img'),
-                    'name': p.get('employee__name', ''),
-                    'department': p.get('employee__department__name', ''),
-                    'attendance_days': p.get('attendance_days', 0),
-                    'total_work_hours': float(p.get('total_work_hours', 0)),
-                    'overtime_hours': float(p.get('overtime_hours', 0)),
-                    'late_count': p.get('late_count', 0),
-                    'absent_count': p.get('absent_count', 0)
-                } for p in best_performers]
-
-                totals['most_overtime'] = [{
-                    'employee_id': p.get('employee_id'),
-                    'name': p.get('employee__name', ''),
-                    'department': p.get('employee__department__name', ''),
-                    'overtime_hours': float(p.get('total_overtime', 0)),
-                    'regular_hours': float(p.get('regular_hours', 0)),
-                    'days_with_overtime': p.get('days_with_overtime', 0)
-                } for p in overtime_performers]
-
-                # Department statistics with safe aggregation
-                try:
-                    departments = current_queryset.values(
-                        'employee__department__name'
-                    ).annotate(
-                        total_employees=Coalesce(Count('employee_id', distinct=True), 0),
-                        present=Coalesce(Count('id', filter=Q(status='PRESENT')), 0),
-                        absent=Coalesce(Count('id', filter=Q(status='ABSENT')), 0),
-                        total_work_hours=Coalesce(Sum('work_hours'), 0.0)
-                    ).order_by('employee__department__name')
-                except Exception:
-                    departments = []
-
-                # Status statistics with safe counts
-                by_status = {
-                    'present': totals.get('present', 0),
-                    'absent': totals.get('absent', 0),
-                    'late': totals.get('late', 0),
-                    'overtime': current_queryset.filter(status='OVERTIME').count() or 0
-                }
-
-                # Previous period comparison
-                try:
-                    if stats_type == 'month':
-                        if month == 1:
-                            prev_month = 12
-                            prev_year = year - 1
-                        else:
-                            prev_month = month - 1
-                            prev_year = year
-                        prev_start = datetime(prev_year, prev_month, 1).date()
-                        if prev_month == 12:
-                            prev_end = datetime(prev_year + 1, 1, 1).date() - timedelta(days=1)
-                        else:
-                            prev_end = datetime(prev_year, prev_month + 1, 1).date() - timedelta(days=1)
-                    else:
-                        prev_start = start_date - timedelta(days=1)
-                        prev_end = prev_start
-
-                    prev_queryset = queryset.filter(date__range=[prev_start, prev_end])
-                    prev_stats = prev_queryset.aggregate(
-                        total=Coalesce(Count('id'), 0),
-                        present=Coalesce(Count('id', filter=Q(status='PRESENT')), 0),
-                        absent=Coalesce(Count('id', filter=Q(status='ABSENT')), 0),
-                        late=Coalesce(Count('id', filter=Q(status='LATE')), 0),
-                        work_hours=Coalesce(Sum('work_hours'), 0.0)
-                    )
-                except Exception:
-                    prev_stats = {
-                        'total': 0,
-                        'present': 0,
-                        'absent': 0,
-                        'late': 0,
-                        'work_hours': 0.0
-                    }
-
-                # Trend statistics with safe aggregation
-                try:
-                    trend = queryset.filter(
-                        date__range=[trend_start, trend_end]
-                    ).annotate(
-                        period=TruncDate('date')
-                    ).values('period', 'date').annotate(
-                        present=Coalesce(Count('id', filter=Q(status='PRESENT')), 0),
-                        absent=Coalesce(Count('id', filter=Q(status='ABSENT')), 0),
-                        late=Coalesce(Count('id', filter=Q(status='LATE')), 0),
-                        work_hours=Coalesce(Sum('work_hours'), 0.0, output_field=DecimalField())
-                    ).order_by('date')
-
-                    trend_data = [{
-                        'date': item.get('date'),
-                        'present': item.get('present', 0),
-                        'absent': item.get('absent', 0),
-                        'late': item.get('late', 0),
-                        'work_hours': float(item.get('work_hours', 0))
-                    } for item in trend]
-                except Exception:
-                    trend_data = []
-
-                # Prepare final response
-                try:
-                    response = {
-                        'totals': AttendanceStatsSerializer(totals).data,
-                        'by_department': DepartmentStatsSerializer(departments, many=True).data,
-                        'by_status': by_status,
-                        'comparison': {
-                            'current_period': {
-                                'total': totals.get('total_employees', 0),
-                                'present': totals.get('present', 0),
-                                'absent': totals.get('absent', 0),
-                                'late': totals.get('late', 0),
-                                'work_hours': float(totals.get('total_work_hours', 0))
-                            },
-                            'previous_period': prev_stats
-                        },
-                        'trend': trend_data
-                    }
-                    return ApiResponse.success(response)
-                except Exception as ser_error:
-                    return ApiResponse.error(
-                        {'error': f'Serializatsiya xatosi: {str(ser_error)}'},
-                        status=status.HTTP_500_INTERNAL_SERVER_ERROR
-                    )
-
-            except Exception as e:
-                return ApiResponse.error(
-                    {'error': str(e)},
-                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
-                )
+        except Exception as e:
+            return ApiResponse.error(
+                {'error': str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
