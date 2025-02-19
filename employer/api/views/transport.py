@@ -2,6 +2,8 @@ from datetime import datetime
 
 from django.db import transaction
 from django.db.models import Count, Q, Sum
+from django.utils import timezone
+from django.utils.timezone import make_aware
 from rest_framework.views import APIView
 
 from authenticate.roles import TransportRole
@@ -271,7 +273,7 @@ class TransportAttendanceView(BaseEmployeeView):
             branch_id = request.branch_id
             checked_by = request.user.employee.id
             attendances_data = request.data
-            print(attendances_data)
+
             if not isinstance(attendances_data, list):
                 return ApiResponse.error("Ma'lumotlar list ko'rinishida bo'lishi kerak")
 
@@ -279,7 +281,6 @@ class TransportAttendanceView(BaseEmployeeView):
             errors = []
 
             for data in attendances_data:
-                print(data)
                 try:
                     # Transport tekshirish
                     transport = Transport.objects.filter(
@@ -292,23 +293,49 @@ class TransportAttendanceView(BaseEmployeeView):
                         errors.append(f"Transport topilmadi: {data.get('transport')}")
                         continue
 
+                    # Sanani to'g'ri formatda olish
+                    date_str = data.get('date')
+                    try:
+                        # Sanani split qilib olish
+                        year, month, day = date_str.split('-')
+                        year, month, day = int(year), int(month), int(day)
+
+                        # Bugungi kunning vaqt qismini olish (UTC+5 timezone uchun)
+                        current_time = timezone.now().time()
+
+                        # Sana va vaqtni birlashtirish
+                        date_obj = make_aware(
+                            datetime.combine(
+                                datetime(year, month, day).date(),
+                                current_time
+                            )
+                        )
+
+                        # Kunning boshlanishi va oxirini hisoblash
+                        day_start = make_aware(datetime.combine(date_obj.date(), datetime.min.time()))
+                        day_end = make_aware(datetime.combine(date_obj.date(), datetime.max.time()))
+
+                    except ValueError:
+                        errors.append(f"Sana formati noto'g'ri: {date_str}. Format: YYYY-MM-DD bo'lishi kerak")
+                        continue
+
+                    # Bir kunga bir marta davomat qo'yish tekshiruvi
+                    existing_attendance = TransportAttendance.objects.filter(
+                        transport_id=transport.id,
+                        date__range=(day_start, day_end)
+                    ).first()
+
+                    if existing_attendance:
+                        errors.append(f"Bu kunga davomat mavjud: Transport {transport.id}, Sana {date_str}")
+                        continue
+
                     # Davomat ma'lumotlarini tayyorlash
                     attendance_data = {
                         'transport': transport.id,
                         'checked_by': checked_by,
                         'is_checked': data.get('is_checked', False),
-                        'date': data.get('date')
+                        'date': date_obj
                     }
-
-                    # Bir kunga bir marta davomat qo'yish tekshiruvi
-                    existing_attendance = TransportAttendance.objects.filter(
-                        transport_id=transport.id,
-                        date__date=datetime.strptime(data.get('date'), '%Y-%m-%d').date()
-                    ).first()
-
-                    if existing_attendance:
-                        errors.append(f"Bu kunga davomat mavjud: Transport {transport.id}, Sana {data.get('date')}")
-                        continue
 
                     attendance_serializer = TransportAttendanceSerializer(data=attendance_data)
                     if attendance_serializer.is_valid():
@@ -320,7 +347,7 @@ class TransportAttendanceView(BaseEmployeeView):
                             salary_data = {
                                 'transport': transport.id,
                                 'salary': transport.salary,
-                                'date': attendance.date,
+                                'date': date_obj,
                                 'is_paid': False
                             }
                             salary_serializer = TransportSalarySerializer(data=salary_data)
@@ -341,9 +368,9 @@ class TransportAttendanceView(BaseEmployeeView):
                 response_data['errors'] = errors
 
             if not created_attendances:
-                return ApiResponse.error(f"Hech qanday davomat qo'shilmadi:{errors}")
+                return ApiResponse.error(f"Hech qanday davomat qo'shilmadi: {errors}")
 
-            return ApiResponse.success(data=response_data)
+            return ApiResponse.success(data=response_data, status=201)
 
         except Exception as e:
             return ApiResponse.error(str(e))
@@ -351,95 +378,108 @@ class TransportAttendanceView(BaseEmployeeView):
     @transaction.atomic
     def patch(self, request):
         try:
-            branch_id = request.branch_id
-            checked_by = request.user.employee.id
+            # Request data validatsiyasi
             attendances_data = request.data
-
             if not isinstance(attendances_data, list):
-                return ApiResponse.error("Ma'lumotlar list ko'rinishida bo'lishi kerak")
+                attendances_data = [attendances_data]
 
             updated_attendances = []
             errors = []
 
             for data in attendances_data:
                 try:
+                    # Asosiy maydonlarni olish
                     transport_id = data.get('transport')
-                    date = data.get('date')
+                    date_str = data.get('date')
+                    is_checked = data.get('is_checked', False)
 
-                    if not transport_id or not date:
-                        errors.append("Transport ID va sana talab qilinadi")
+                    # Asosiy maydonlar validatsiyasi
+                    if not transport_id or not date_str:
+                        errors.append({
+                            "error": "Majburiy maydonlar to'ldirilmagan",
+                            "fields": ["transport", "date"]
+                        })
                         continue
 
-                    # Davomatni transport va sana bo'yicha izlash
+                    # Sanani split qilib olish
+                    try:
+                        year, month, day = date_str.split('-')
+                        year, month, day = int(year), int(month), int(day)
+                    except ValueError:
+                        errors.append({
+                            "error": "Sana formati noto'g'ri. Format: YYYY-MM-DD bo'lishi kerak",
+                            "date": date_str
+                        })
+                        continue
+
+                    # Davomatni qidirish
                     attendance = TransportAttendance.objects.filter(
                         transport_id=transport_id,
-                        transport__branch_id=branch_id,
-                        date__date=datetime.strptime(date, '%Y-%m-%d').date()
+                        date__year=year,
+                        date__month=month,
+                        date__day=day
                     ).first()
 
                     if not attendance:
-                        errors.append(f"Davomat topilmadi: Transport {transport_id}, Sana {date}")
+                        # Agar topilmasa, xatolik qo'shamiz
+                        errors.append({
+                            "error": "Davomat topilmadi",
+                            "transport": transport_id,
+                            "date": date_str
+                        })
                         continue
 
+                    # Eski holatni saqlab olamiz
                     old_is_checked = attendance.is_checked
 
-                    # Update data
-                    update_data = {
-                        'is_checked': data.get('is_checked', old_is_checked),
-                        'checked_by': checked_by
-                    }
+                    # Ma'lumotlarni yangilash
+                    attendance.is_checked = is_checked
+                    attendance.checked_by = request.user.employee
+                    attendance.save()
 
-                    serializer = TransportAttendanceSerializer(
-                        attendance,
-                        data=update_data,
-                        partial=True
-                    )
-
-                    if not serializer.is_valid():
-                        errors.append(f"Validatsiya xatosi: {serializer.errors}")
-                        continue
-
-                    attendance = serializer.save()
-                    updated_attendances.append(attendance)
-
-                    # Status o'zgarishiga qarab oylikni yangilash
-                    if old_is_checked != attendance.is_checked:
-                        if attendance.is_checked:
-                            # Kelgan deb belgilangan - oylik qo'shish
-                            salary_data = {
-                                'transport': attendance.transport.id,
-                                'salary': attendance.transport.salary,
-                                'date': attendance.date,
-                                'is_paid': False
-                            }
-                            salary_serializer = TransportSalarySerializer(data=salary_data)
-                            if salary_serializer.is_valid():
-                                salary_serializer.save()
+                    # Oylik bilan ishlash
+                    if old_is_checked != is_checked:
+                        if is_checked:
+                            # Kelgan deb belgilansa - oylik qo'shish
+                            TransportSalary.objects.create(
+                                transport_id=transport_id,
+                                salary=attendance.transport.salary,
+                                date=attendance.date,
+                                is_paid=False
+                            )
                         else:
-                            # Kelmagan deb belgilangan - oylikni o'chirish
+                            # Kelmagan deb belgilansa - oylikni o'chirish
                             TransportSalary.objects.filter(
-                                transport=attendance.transport,
+                                transport_id=transport_id,
                                 date__date=attendance.date.date()
                             ).delete()
 
-                except Exception as e:
-                    errors.append(f"Xatolik yuz berdi: {str(e)}")
+                    updated_attendances.append(attendance)
 
+                except Exception as e:
+                    errors.append({
+                        "error": str(e),
+                        "data": data
+                    })
+
+            # Response data tayyorlash
             response_data = {
-                'updated': TransportAttendanceSerializer(updated_attendances, many=True).data,
-                'total_updated': len(updated_attendances)
+                "updated_count": len(updated_attendances),
+                "updated": TransportAttendanceSerializer(updated_attendances, many=True).data
             }
 
             if errors:
-                response_data['errors'] = errors
+                response_data["errors"] = errors
 
             if not updated_attendances:
-                return ApiResponse.error("Hech qanday davomat yangilanmadi", errors=errors)
+                return ApiResponse.error(
+                    message=f"Hech qanday davomat yangilanmadi {errors}",
+                )
 
             return ApiResponse.success(data=response_data)
 
         except Exception as e:
-            return ApiResponse.error(str(e))
+            return ApiResponse.error(message=str(e))
 
     def get(self, request):
         try:
@@ -457,36 +497,56 @@ class TransportAttendanceView(BaseEmployeeView):
             year = request.GET.get('year')
 
             if day:
-                date_obj = datetime.strptime(day, '%Y-%m-%d')
-                filters['date__date'] = date_obj.date()
-            elif week:
-                filters['date__week'] = week
-                filters['date__year'] = year
-            elif month:
-                filters['date__month'] = month
-                filters['date__year'] = year
-            elif quarter:
-                filters['date__quarter'] = quarter
-                filters['date__year'] = year
+                try:
+                    year, month, day = day.split('-')
+                    year, month, day = int(year), int(month), int(day)
+                    filters['date__year'] = year
+                    filters['date__month'] = month
+                    filters['date__day'] = day
+                except ValueError:
+                    return ApiResponse.error("Sana formati noto'g'ri. Format: YYYY-MM-DD bo'lishi kerak")
+            elif week and year:
+                try:
+                    filters['date__week'] = int(week)
+                    filters['date__year'] = int(year)
+                except ValueError:
+                    return ApiResponse.error("Hafta yoki yil raqami noto'g'ri formatda")
+            elif month and year:
+                try:
+                    filters['date__month'] = int(month)
+                    filters['date__year'] = int(year)
+                except ValueError:
+                    return ApiResponse.error("Oy yoki yil raqami noto'g'ri formatda")
+            elif quarter and year:
+                try:
+                    filters['date__quarter'] = int(quarter)
+                    filters['date__year'] = int(year)
+                except ValueError:
+                    return ApiResponse.error("Chorak yoki yil raqami noto'g'ri formatda")
             elif year:
-                filters['date__year'] = year
+                try:
+                    filters['date__year'] = int(year)
+                except ValueError:
+                    return ApiResponse.error("Yil raqami noto'g'ri formatda")
 
             # Transport filteri
             transport_id = request.GET.get('transport_id')
             if transport_id:
-                filters['transport_id'] = transport_id
+                try:
+                    filters['transport_id'] = int(transport_id)
+                except ValueError:
+                    return ApiResponse.error("Transport ID raqam bo'lishi kerak")
 
             # Status filteri
             is_checked = request.GET.get('is_checked')
             if is_checked is not None:
-                filters['is_checked'] = is_checked == 'true'
+                filters['is_checked'] = is_checked.lower() == 'true'
 
-            # Saralash
-
-            queryset = TransportAttendance.objects.filter(**filters).all()
+            # Asosiy so'rov
+            queryset = TransportAttendance.objects.filter(**filters)
 
             # Statistika
-            stats = self._calculate_stats(queryset, filters.get('date__date'))
+            stats = self._calculate_stats(queryset, day is not None)
 
             response_data = {
                 'items': TransportAttendanceSerializer(queryset, many=True).data,
@@ -499,7 +559,7 @@ class TransportAttendanceView(BaseEmployeeView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
-    def _calculate_stats(self, queryset, specific_date=None):
+    def _calculate_stats(self, queryset, is_specific_date=False):
         stats = {
             'attendance': {
                 'total_count': queryset.count(),
@@ -508,13 +568,14 @@ class TransportAttendanceView(BaseEmployeeView):
             }
         }
 
-        if specific_date:
+        if is_specific_date:
+            # Vaqtni string sifatida solishtirish
             stats['attendance'].update({
                 'on_time_count': queryset.filter(
-                    date__time__lte=datetime.strptime('09:00:00', '%H:%M:%S').time()
+                    date__time__lte='09:00:00'
                 ).count(),
                 'late_count': queryset.filter(
-                    date__time__gt=datetime.strptime('09:00:00', '%H:%M:%S').time()
+                    date__time__gt='09:00:00'
                 ).count(),
             })
 
@@ -528,15 +589,19 @@ class TransportAttendanceView(BaseEmployeeView):
         )
 
         # Oylik statistikasi
+        salary_stats = TransportSalary.objects.filter(
+            transport__in=queryset.values('transport_id'),
+            date__date__in=queryset.values('date__date')
+        ).aggregate(
+            total=Sum('salary') or 0,
+            paid=Sum('salary', filter=Q(is_paid=True)) or 0,
+            unpaid=Sum('salary', filter=Q(is_paid=False)) or 0
+        )
+
         stats['salary'] = {
-            'total': TransportSalary.objects.filter(
-                transport__in=queryset.values('transport_id'),
-                date__date__in=queryset.values('date__date')
-            ).aggregate(
-                total=Sum('salary'),
-                paid=Sum('salary', filter=Q(is_paid=True)),
-                unpaid=Sum('salary', filter=Q(is_paid=False))
-            )
+            'total': salary_stats['total'] or 0,
+            'paid': salary_stats['paid'] or 0,
+            'unpaid': salary_stats['unpaid'] or 0
         }
 
         return stats
@@ -556,34 +621,60 @@ class TransportSalaryView(BaseEmployeeView):
             date = request.GET.get('date')
 
             if period == 'day' and date:
-                filters['date__date'] = datetime.strptime(date, '%Y-%m-%d').date()
+                try:
+                    year, month, day = date.split('-')
+                    year, month, day = int(year), int(month), int(day)
+
+                    # Kunning boshlanishi va oxirini hisoblash
+                    day_start = make_aware(datetime.combine(datetime(year, month, day), datetime.min.time()))
+                    day_end = make_aware(datetime.combine(datetime(year, month, day), datetime.max.time()))
+
+                    filters['date__range'] = (day_start, day_end)
+                except ValueError:
+                    return ApiResponse.error("Sana formati noto'g'ri. Format: YYYY-MM-DD bo'lishi kerak")
+
             elif period == 'month' and date:
-                date_obj = datetime.strptime(date, '%Y-%m')
-                filters['date__month'] = date_obj.month
-                filters['date__year'] = date_obj.year
+                try:
+                    if '-' in date:
+                        year, month = date.split('-')
+                        year, month = int(year), int(month)
+                        filters['date__year'] = year
+                        filters['date__month'] = month
+                    else:
+                        return ApiResponse.error("Oy formati noto'g'ri. Format: YYYY-MM bo'lishi kerak")
+                except ValueError:
+                    return ApiResponse.error("Oy formati noto'g'ri. Format: YYYY-MM bo'lishi kerak")
+
             elif period == 'year' and date:
-                filters['date__year'] = date
+                try:
+                    year = int(date)
+                    filters['date__year'] = year
+                except ValueError:
+                    return ApiResponse.error("Yil formati noto'g'ri. Format: YYYY bo'lishi kerak")
 
             # To'lov status filterlari
             is_paid = request.GET.get('is_paid')
             if is_paid is not None:
-                filters['is_paid'] = is_paid == 'true'
+                filters['is_paid'] = is_paid.lower() == 'true'
 
             # Transport filteri
             transport_id = request.GET.get('transport_id')
             if transport_id:
-                filters['transport_id'] = transport_id
+                try:
+                    filters['transport_id'] = int(transport_id)
+                except ValueError:
+                    return ApiResponse.error("Transport ID raqam bo'lishi kerak")
 
+            # Asosiy so'rov
             queryset = TransportSalary.objects.filter(**filters)
 
+            # Natijani tayyorlash
             response_data = {
                 'items': TransportSalarySerializer(queryset, many=True).data,
                 'total_count': queryset.count(),
                 'total_sum': queryset.aggregate(total=Sum('salary'))['total'] or 0,
-                'paid_sum': queryset.filter(is_paid=True).aggregate(
-                    total=Sum('salary'))['total'] or 0,
-                'unpaid_sum': queryset.filter(is_paid=False).aggregate(
-                    total=Sum('salary'))['total'] or 0
+                'paid_sum': queryset.filter(is_paid=True).aggregate(total=Sum('salary'))['total'] or 0,
+                'unpaid_sum': queryset.filter(is_paid=False).aggregate(total=Sum('salary'))['total'] or 0
             }
 
             return ApiResponse.success(data=response_data)
