@@ -124,8 +124,8 @@ class AttendanceStatisticsView(BaseEmployeeView):
         except Exception:
             return []
 
-    class AttendanceStatisticsView(BaseEmployeeView):
-        def get(self, request):
+
+    def get(self, request):
             try:
                 # Input validatsiya va default qiymatlar
                 stats_type = request.GET.get('type', 'today')
