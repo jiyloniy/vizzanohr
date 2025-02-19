@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
 
 from django.db import transaction
 from django.db.models import Count, Q, Sum
@@ -26,18 +26,20 @@ class BaseEmployeeView(APIView):
 
 
 class TransportView(BaseEmployeeView):
+
     def get(self, request, transport_id=None):
         try:
             branch_id = request.branch_id
 
             if transport_id:
+                # Transportni tekshirish
                 transport = Transport.objects.filter(id=transport_id).first()
                 if not transport:
                     return ApiResponse.error("Transport topilmadi")
 
                 transport_data = TransportSerializer(transport).data
 
-                # Get all filter parameters
+                # Filterlash parametrlarini olish
                 date_from = request.GET.get('date_from')
                 date_to = request.GET.get('date_to')
                 month = request.GET.get('month')
@@ -45,116 +47,96 @@ class TransportView(BaseEmployeeView):
                 days_limit = int(request.GET.get('days_limit', 30))
                 salary_months = int(request.GET.get('salary_months', 12))
 
-                # Base attendance query
+                # Davomat so'rovi
                 attendance_query = TransportAttendance.objects.filter(transport=transport)
 
-                # Apply date filters if any exist
+                # Sana filterlari
                 if date_from and date_to:
-                    attendance_query = attendance_query.filter(date__range=[date_from, date_to])
+                    try:
+                        date_from = datetime.strptime(date_from, '%Y-%m-%d').date()
+                        date_to = datetime.strptime(date_to, '%Y-%m-%d').date()
+                        attendance_query = attendance_query.filter(date__range=[date_from, date_to])
+                    except ValueError:
+                        return ApiResponse.error("Sana formati noto'g'ri. Format: YYYY-MM-DD bo'lishi kerak")
                 elif month:
-                    date_obj = datetime.strptime(month, '%Y-%m')
-                    attendance_query = attendance_query.filter(
-                        date__month=date_obj.month,
-                        date__year=date_obj.year
-                    )
+                    try:
+                        year, month = map(int, month.split('-'))
+                        attendance_query = attendance_query.filter(
+                            date__month=month,
+                            date__year=year
+                        )
+                    except ValueError:
+                        return ApiResponse.error("Oy formati noto'g'ri. Format: YYYY-MM bo'lishi kerak")
                 elif year:
-                    attendance_query = attendance_query.filter(date__year=year)
+                    try:
+                        attendance_query = attendance_query.filter(date__year=int(year))
+                    except ValueError:
+                        return ApiResponse.error("Yil formati noto'g'ri")
 
-                # Apply status and time filters
+                # Status filterlari
                 is_checked = request.GET.get('is_checked')
                 if is_checked is not None:
-                    attendance_query = attendance_query.filter(is_checked=is_checked == 'true')
+                    attendance_query = attendance_query.filter(is_checked=is_checked.lower() == 'true')
 
-                time_from = request.GET.get('time_from')
-                time_to = request.GET.get('time_to')
-                if time_from:
-                    attendance_query = attendance_query.filter(date__time__gte=time_from)
-                if time_to:
-                    attendance_query = attendance_query.filter(date__time__lte=time_to)
-
-                # Order the query
+                # Davomatlarni saralash
                 attendance_query = attendance_query.order_by('-date')
 
-                # Get total count before slicing
-                total_attendances = attendance_query.count()
-
-                # Apply limit only if no date filters
+                # Limit qo'llash
                 if not any([date_from, date_to, month, year]):
                     attendances = list(attendance_query[:days_limit])
                 else:
                     attendances = list(attendance_query)
 
-                # Calculate attendance stats
+                # Davomat statistikasi
+                total_days = len(attendances)
                 present_days = sum(1 for a in attendances if a.is_checked)
-                absent_days = len(attendances) - present_days
+                absent_days = total_days - present_days
 
                 attendance_stats = {
-                    'total_days': len(attendances),
+                    'total_days': total_days,
                     'present_days': present_days,
                     'absent_days': absent_days,
                     'attendance_by_day': []
                 }
 
-                # Prepare daily attendance data
+                # Kunlik davomat ma'lumotlari
                 for attendance in attendances:
                     attendance_stats['attendance_by_day'].append({
                         'date': attendance.date.strftime('%Y-%m-%d'),
-                        'time': attendance.date.strftime('%H:%M:%S'),
                         'is_checked': attendance.is_checked,
                         'checked_by': attendance.checked_by.name if attendance.checked_by else None,
                     })
 
-                # Calculate performance stats
-                if attendance_stats['total_days'] > 0:
-                    on_time_threshold = datetime.strptime('09:00:00', '%H:%M:%S').time()
-                    on_time_count = sum(1 for a in attendances
-                                        if a.is_checked and a.date.time() <= on_time_threshold)
-                    late_count = sum(1 for a in attendances
-                                     if a.is_checked and a.date.time() > on_time_threshold)
-
-                    attendance_stats['performance'] = {
-                        'attendance_percentage': round(
-                            present_days / len(attendances) * 100, 2
-                        ),
-                        'on_time_count': on_time_count,
-                        'late_count': late_count
-                    }
-
-                    if present_days > 0:
-                        attendance_stats['performance']['on_time_percentage'] = round(
-                            on_time_count / present_days * 100, 2
-                        )
-
-                # Base salary query
+                # Oylik statistikasi
                 salary_query = TransportSalary.objects.filter(transport=transport)
 
-                # Apply date filters to salary query
+                # Oylikka sana filterlari
                 if date_from and date_to:
-                    salary_query = salary_query.filter(date__range=[date_from, date_to])
-                elif month:
-                    date_obj = datetime.strptime(month, '%Y-%m')
                     salary_query = salary_query.filter(
-                        date__month=date_obj.month,
-                        date__year=date_obj.year
+                        date__date__range=[date_from, date_to]
+                    )
+                elif month:
+                    year, month = map(int, month.split('-'))
+                    salary_query = salary_query.filter(
+                        date__month=month,
+                        date__year=year
                     )
                 elif year:
-                    salary_query = salary_query.filter(date__year=year)
+                    salary_query = salary_query.filter(date__year=int(year))
 
-                # Apply paid status filter
+                # To'lov status filterlari
                 is_paid = request.GET.get('is_paid')
                 if is_paid is not None:
-                    salary_query = salary_query.filter(is_paid=is_paid == 'true')
+                    salary_query = salary_query.filter(is_paid=is_paid.lower() == 'true')
 
-                # Order salaries
                 salary_query = salary_query.order_by('-date')
 
-                # Get complete salary queryset
                 if not any([date_from, date_to, month, year]):
                     salaries = list(salary_query[:salary_months])
                 else:
                     salaries = list(salary_query)
 
-                # Calculate salary totals
+                # Oylik statistikasini hisoblash
                 total_salary = sum(s.salary for s in salaries)
                 paid_salary = sum(s.salary for s in salaries if s.is_paid)
                 unpaid_salary = sum(s.salary for s in salaries if not s.is_paid)
@@ -169,7 +151,7 @@ class TransportView(BaseEmployeeView):
                     'salary_by_month': []
                 }
 
-                # Group by month for salary statistics
+                # Oyma-oy statistika
                 month_groups = {}
                 for salary in salaries:
                     month_key = salary.date.strftime('%Y-%m')
@@ -185,7 +167,6 @@ class TransportView(BaseEmployeeView):
                     if month_key in month_groups:
                         month_groups[month_key]['attendances'].append(attendance)
 
-                # Calculate monthly statistics
                 for month_key, data in month_groups.items():
                     month_salaries = data['salaries']
                     month_attendances = data['attendances']
@@ -203,7 +184,7 @@ class TransportView(BaseEmployeeView):
                         'total_days': len(month_attendances)
                     })
 
-                # Sort salary_by_month by date (newest first)
+                # Oylik statistikasini saralash (yangi oydan eski oyga)
                 salary_stats['salary_by_month'].sort(key=lambda x: x['month'], reverse=True)
 
                 return ApiResponse.success(data={
@@ -213,6 +194,7 @@ class TransportView(BaseEmployeeView):
                 })
 
             else:
+                # Transport ro'yxatini qaytarish
                 transports = Transport.objects.filter(branch_id=branch_id)
                 data = TransportSerializer(transports, many=True).data
                 return ApiResponse.success(data=data)
@@ -300,14 +282,8 @@ class TransportAttendanceView(BaseEmployeeView):
                         year, month, day = date_str.split('-')
                         year, month, day = int(year), int(month), int(day)
 
-                        # Kunning boshlanishi va oxirini hisoblash
-                        day_start = timezone.make_aware(datetime(year, month, day, 0, 0, 0))
-                        day_end = timezone.make_aware(datetime(year, month, day, 23, 59, 59))
-
-                        # Joriy vaqt bilan davomat qo'shish uchun
-                        current_time = timezone.now().time()
-                        date_obj = timezone.make_aware(
-                            datetime.combine(datetime(year, month, day).date(), current_time))
+                        # Sana obyektini yaratish
+                        date_obj = date(year, month, day)
 
                     except ValueError:
                         errors.append(f"Sana formati noto'g'ri: {date_str}. Format: YYYY-MM-DD bo'lishi kerak")
@@ -316,7 +292,7 @@ class TransportAttendanceView(BaseEmployeeView):
                     # Bir kunga bir marta davomat qo'yish tekshiruvi
                     existing_attendance = TransportAttendance.objects.filter(
                         transport_id=transport.id,
-                        date__range=(day_start, day_end)
+                        date=date_obj
                     ).exists()
 
                     if existing_attendance:
@@ -338,15 +314,23 @@ class TransportAttendanceView(BaseEmployeeView):
 
                         # Agar kelgan bo'lsa (is_checked=True), oylikni hisoblash
                         if attendance.is_checked:
+                            # TransportSalary uchun datetime kerak
+                            salary_datetime = timezone.make_aware(datetime.combine(date_obj, timezone.now().time()))
                             salary_data = {
                                 'transport': transport.id,
                                 'salary': transport.salary,
-                                'date': date_obj,
+                                'date': salary_datetime,
                                 'is_paid': False
                             }
                             salary_serializer = TransportSalarySerializer(data=salary_data)
                             if salary_serializer.is_valid():
                                 salary_serializer.save()
+                        else:
+                            # Kelmagan bo'lsa, mavjud oylikni o'chirish
+                            TransportSalary.objects.filter(
+                                transport_id=transport.id,
+                                date__date=date_obj
+                            ).delete()
                     else:
                         errors.append(f"Validatsiya xatosi: {attendance_serializer.errors}")
 
@@ -400,10 +384,9 @@ class TransportAttendanceView(BaseEmployeeView):
                         year, month, day = date_str.split('-')
                         year, month, day = int(year), int(month), int(day)
 
-                        # Kunning boshlanishi va oxirini hisoblash
-                        day_start = make_aware(datetime.combine(datetime(year, month, day), datetime.min.time()))
-                        day_end = make_aware(datetime.combine(datetime(year, month, day), datetime.max.time()))
-                        print(day_start, day_end)
+                        # Date obyektini yaratish
+                        attendance_date = date(year, month, day)
+
                     except ValueError:
                         errors.append({
                             "error": "Sana formati noto'g'ri. Format: YYYY-MM-DD bo'lishi kerak",
@@ -412,14 +395,13 @@ class TransportAttendanceView(BaseEmployeeView):
                         continue
 
                     # Davomatni qidirish
-                    print(f"Searching attendance for transport {transport_id} between {day_start} and {day_end}")
+                    print(f"Searching attendance for transport {transport_id} on date {attendance_date}")
                     attendance = TransportAttendance.objects.filter(
                         transport_id=transport_id,
-                        date__range=(day_start, day_end)
+                        date=attendance_date
                     ).first()
 
                     if not attendance:
-                        # Agar topilmasa, xatolik qo'shamiz
                         errors.append({
                             "error": "Davomat topilmadi",
                             "transport": transport_id,
@@ -439,17 +421,21 @@ class TransportAttendanceView(BaseEmployeeView):
                     if old_is_checked != is_checked:
                         if is_checked:
                             # Kelgan deb belgilansa - oylik qo'shish
+                            # TransportSalary uchun datetime kerak
+                            salary_datetime = timezone.make_aware(
+                                datetime.combine(attendance_date, timezone.now().time())
+                            )
                             TransportSalary.objects.create(
                                 transport_id=transport_id,
                                 salary=attendance.transport.salary,
-                                date=attendance.date,
+                                date=salary_datetime,
                                 is_paid=False
                             )
                         else:
                             # Kelmagan deb belgilansa - oylikni o'chirish
                             TransportSalary.objects.filter(
                                 transport_id=transport_id,
-                                date__range=(day_start, day_end)
+                                date__date=attendance_date
                             ).delete()
 
                     updated_attendances.append(attendance)
@@ -470,10 +456,8 @@ class TransportAttendanceView(BaseEmployeeView):
                 response_data["errors"] = errors
 
             if not updated_attendances:
-                data = {"errors": errors}
                 return ApiResponse.error(
-                    message=f"Hech qanday davomat yangilanmadi {data}",
-
+                    message=f"Hech qanday davomat yangilanmadi {errors}",
                 )
 
             return ApiResponse.success(data=response_data)
@@ -500,15 +484,11 @@ class TransportAttendanceView(BaseEmployeeView):
                 try:
                     year, month, day = day.split('-')
                     year, month, day = int(year), int(month), int(day)
-
-                    # Kunning boshlanishi va oxirini hisoblash
-                    day_start = timezone.make_aware(datetime(year, month, day, 0, 0, 0))
-                    day_end = timezone.make_aware(datetime(year, month, day, 23, 59, 59))
-
-                    filters['date__range'] = (day_start, day_end)
-
+                    target_date = date(year, month, day)
+                    filters['date'] = target_date
                 except ValueError:
                     return ApiResponse.error("Sana formati noto'g'ri. Format: YYYY-MM-DD bo'lishi kerak")
+
             elif week and year:
                 try:
                     year_int = int(year)
@@ -517,20 +497,21 @@ class TransportAttendanceView(BaseEmployeeView):
                     filters['date__week'] = week_int
                 except ValueError:
                     return ApiResponse.error("Hafta yoki yil raqami noto'g'ri formatda")
+
             elif month and year:
                 try:
                     year_int = int(year)
                     month_int = int(month)
                     # Oyning birinchi va oxirgi kunini hisoblash
-                    first_day = timezone.make_aware(datetime(year_int, month_int, 1))
+                    first_day = date(year_int, month_int, 1)
                     if month_int == 12:
-                        last_day = timezone.make_aware(datetime(year_int + 1, 1, 1)) - timedelta(seconds=1)
+                        last_day = date(year_int + 1, 1, 1) - timedelta(days=1)
                     else:
-                        last_day = timezone.make_aware(datetime(year_int, month_int + 1, 1)) - timedelta(seconds=1)
-
+                        last_day = date(year_int, month_int + 1, 1) - timedelta(days=1)
                     filters['date__range'] = (first_day, last_day)
                 except ValueError:
                     return ApiResponse.error("Oy yoki yil raqami noto'g'ri formatda")
+
             elif quarter and year:
                 try:
                     year_int = int(year)
@@ -539,20 +520,21 @@ class TransportAttendanceView(BaseEmployeeView):
                     first_month = 3 * quarter_int - 2
                     last_month = 3 * quarter_int
 
-                    quarter_start = timezone.make_aware(datetime(year_int, first_month, 1))
+                    quarter_start = date(year_int, first_month, 1)
                     if last_month == 12:
-                        quarter_end = timezone.make_aware(datetime(year_int + 1, 1, 1)) - timedelta(seconds=1)
+                        quarter_end = date(year_int + 1, 1, 1) - timedelta(days=1)
                     else:
-                        quarter_end = timezone.make_aware(datetime(year_int, last_month + 1, 1)) - timedelta(seconds=1)
+                        quarter_end = date(year_int, last_month + 1, 1) - timedelta(days=1)
 
                     filters['date__range'] = (quarter_start, quarter_end)
                 except ValueError:
                     return ApiResponse.error("Chorak yoki yil raqami noto'g'ri formatda")
+
             elif year:
                 try:
                     year_int = int(year)
-                    year_start = timezone.make_aware(datetime(year_int, 1, 1))
-                    year_end = timezone.make_aware(datetime(year_int + 1, 1, 1)) - timedelta(seconds=1)
+                    year_start = date(year_int, 1, 1)
+                    year_end = date(year_int + 1, 1, 1) - timedelta(days=1)
                     filters['date__range'] = (year_start, year_end)
                 except ValueError:
                     return ApiResponse.error("Yil raqami noto'g'ri formatda")
@@ -588,38 +570,25 @@ class TransportAttendanceView(BaseEmployeeView):
             return ApiResponse.error(str(e))
 
     def _calculate_stats(self, queryset, is_specific_date=False):
-        stats = {
-            'attendance': {
-                'total_count': queryset.count(),
-                'checked_count': queryset.filter(is_checked=True).count(),
-                'unchecked_count': queryset.filter(is_checked=False).count(),
-            }
-        }
-
-        if is_specific_date:
-            # Vaqtni string sifatida solishtirish
-            stats['attendance'].update({
-                'on_time_count': queryset.filter(
-                    date__time__lte='09:00:00'
-                ).count(),
-                'late_count': queryset.filter(
-                    date__time__gt='09:00:00'
-                ).count(),
-            })
-
-        # Transport bo'yicha statistika
-        stats['by_transport'] = queryset.values(
+        stats = {'attendance': {
+            'total_count': queryset.count(),
+            'checked_count': queryset.filter(is_checked=True).count(),
+            'unchecked_count': queryset.filter(is_checked=False).count(),
+        }, 'by_transport': queryset.values(
             'transport__name'
         ).annotate(
             total=Count('id'),
             checked=Count('id', filter=Q(is_checked=True)),
             unchecked=Count('id', filter=Q(is_checked=False))
-        )
+        )}
+
+        # Transport bo'yicha statistika
 
         # Oylik statistikasi
+        # TransportSalary datetime ishlatgani uchun, date__date ishlatamiz
         salary_stats = TransportSalary.objects.filter(
             transport__in=queryset.values('transport_id'),
-            date__date__in=queryset.values('date__date')
+            date__date__in=queryset.values('date')
         ).aggregate(
             total=Sum('salary') or 0,
             paid=Sum('salary', filter=Q(is_paid=True)) or 0,
@@ -652,12 +621,11 @@ class TransportSalaryView(BaseEmployeeView):
                 try:
                     year, month, day = date.split('-')
                     year, month, day = int(year), int(month), int(day)
+                    target_date = date(year, month, day)
 
-                    # Kunning boshlanishi va oxirini hisoblash
-                    day_start = make_aware(datetime.combine(datetime(year, month, day), datetime.min.time()))
-                    day_end = make_aware(datetime.combine(datetime(year, month, day), datetime.max.time()))
+                    # DateTimeField uchun date__date ishlatamiz
+                    filters['date__date'] = target_date
 
-                    filters['date__range'] = (day_start, day_end)
                 except ValueError:
                     return ApiResponse.error("Sana formati noto'g'ri. Format: YYYY-MM-DD bo'lishi kerak")
 
@@ -666,8 +634,18 @@ class TransportSalaryView(BaseEmployeeView):
                     if '-' in date:
                         year, month = date.split('-')
                         year, month = int(year), int(month)
-                        filters['date__year'] = year
-                        filters['date__month'] = month
+
+                        # Oyning birinchi va oxirgi kunini hisoblash
+                        first_day = date(year, month, 1)
+                        # Keyingi oyning birinchi kuni
+                        if month == 12:
+                            last_day = date(year + 1, 1, 1)
+                        else:
+                            last_day = date(year, month + 1, 1)
+
+                        # DateTimeField uchun date__date__range ishlatamiz
+                        filters['date__date__range'] = [first_day, last_day - timedelta(days=1)]
+
                     else:
                         return ApiResponse.error("Oy formati noto'g'ri. Format: YYYY-MM bo'lishi kerak")
                 except ValueError:
@@ -676,7 +654,13 @@ class TransportSalaryView(BaseEmployeeView):
             elif period == 'year' and date:
                 try:
                     year = int(date)
-                    filters['date__year'] = year
+                    # Yilning birinchi va oxirgi kunini hisoblash
+                    year_start = date(year, 1, 1)
+                    year_end = date(year + 1, 1, 1)
+
+                    # DateTimeField uchun date__date__range ishlatamiz
+                    filters['date__date__range'] = [year_start, year_end - timedelta(days=1)]
+
                 except ValueError:
                     return ApiResponse.error("Yil formati noto'g'ri. Format: YYYY bo'lishi kerak")
 

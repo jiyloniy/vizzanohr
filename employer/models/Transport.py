@@ -26,7 +26,7 @@ class TransportAttendance(models.Model):
     transport = models.ForeignKey(Transport, on_delete=models.PROTECT)
     checked_by = models.ForeignKey(Employees, on_delete=models.PROTECT)
     is_checked = models.BooleanField(default=False)
-    date = models.DateTimeField()
+    date = models.DateField()
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
