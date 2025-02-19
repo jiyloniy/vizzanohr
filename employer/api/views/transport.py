@@ -300,20 +300,14 @@ class TransportAttendanceView(BaseEmployeeView):
                         year, month, day = date_str.split('-')
                         year, month, day = int(year), int(month), int(day)
 
-                        # Bugungi kunning vaqt qismini olish (UTC+5 timezone uchun)
-                        current_time = timezone.now().time()
-
-                        # Sana va vaqtni birlashtirish
-                        date_obj = make_aware(
-                            datetime.combine(
-                                datetime(year, month, day).date(),
-                                current_time
-                            )
-                        )
-
                         # Kunning boshlanishi va oxirini hisoblash
-                        day_start = make_aware(datetime.combine(date_obj.date(), datetime.min.time()))
-                        day_end = make_aware(datetime.combine(date_obj.date(), datetime.max.time()))
+                        day_start = timezone.make_aware(datetime(year, month, day, 0, 0, 0))
+                        day_end = timezone.make_aware(datetime(year, month, day, 23, 59, 59))
+
+                        # Joriy vaqt bilan davomat qo'shish uchun
+                        current_time = timezone.now().time()
+                        date_obj = timezone.make_aware(
+                            datetime.combine(datetime(year, month, day).date(), current_time))
 
                     except ValueError:
                         errors.append(f"Sana formati noto'g'ri: {date_str}. Format: YYYY-MM-DD bo'lishi kerak")
@@ -323,7 +317,7 @@ class TransportAttendanceView(BaseEmployeeView):
                     existing_attendance = TransportAttendance.objects.filter(
                         transport_id=transport.id,
                         date__range=(day_start, day_end)
-                    ).first()
+                    ).exists()
 
                     if existing_attendance:
                         errors.append(f"Bu kunga davomat mavjud: Transport {transport.id}, Sana {date_str}")
