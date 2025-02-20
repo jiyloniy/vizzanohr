@@ -434,14 +434,14 @@ class AttendancePatchValidator:
                     'detail': "Chiqish vaqtini kiritish uchun kirish vaqti bo'lishi shart"
                 })
 
-            Sana tekshirish
+            # Sana tekshirish
             if check_out.date() != attendance_date:
                 self.errors.append({
                     'field': 'check_out',
                     'detail': "Chiqish vaqti davomatning sanasiga mos kelishi kerak"
                 })
 
-            Kelajak vaqt tekshirish
+            # Kelajak vaqt tekshirish
             if check_out > current_time:
                 self.errors.append({
                     'field': 'check_out',
