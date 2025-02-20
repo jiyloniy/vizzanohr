@@ -397,7 +397,7 @@ class AttendancePatchValidator:
         if not check_in and not check_out:
             return
 
-        current_time = datetime.now()
+        current_time = datetime.now().date()
         attendance_date = self.attendance.date
         print(check_in, check_out, current_time, attendance_date)
         # Kirish vaqti validatsiyasi
@@ -411,7 +411,7 @@ class AttendancePatchValidator:
                 })
 
             # Kelajak vaqt tekshirish
-            if check_in > current_time:
+            if check_in.date() > current_time:
                 self.errors.append({
                     'field': 'check_in',
                     'detail': "Kirish vaqti kelajak vaqt bo'lishi mumkin emas"
@@ -433,16 +433,16 @@ class AttendancePatchValidator:
                     'field': 'check_out',
                     'detail': "Chiqish vaqtini kiritish uchun kirish vaqti bo'lishi shart"
                 })
-
+            print('kirdi2')
             # Sana tekshirish
             if check_out.date() != attendance_date:
                 self.errors.append({
                     'field': 'check_out',
                     'detail': "Chiqish vaqti davomatning sanasiga mos kelishi kerak"
                 })
-
+            print('kirdi2')
             # Kelajak vaqt tekshirish
-            if check_out > current_time:
+            if check_out.date() > current_time:
                 self.errors.append({
                     'field': 'check_out',
                     'detail': "Chiqish vaqti kelajak vaqt bo'lishi mumkin emas"
