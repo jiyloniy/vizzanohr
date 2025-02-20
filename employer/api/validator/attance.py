@@ -178,7 +178,7 @@ class AttendanceCreateValidator:
                     department = employee.department
 
                     # Bo'lim ish vaqtiga mosligini tekshirish
-                    if check_in_time < department.start_time:
+                    if  department.start_time > check_in_time :
                         raise ValidationError({
                             'detail': "Ish vaqtidan oldin kelish mumkin emas",
                             'employee': employee.id,
@@ -188,7 +188,7 @@ class AttendanceCreateValidator:
                     # Kechikishni tekshirish
                     late_threshold = (
                             datetime.combine(check_in_dt.date(), department.start_time) +
-                            timedelta(minutes=15)
+                            timedelta(minutes=30)
                     ).time()
 
                     if check_in_time > late_threshold:
@@ -417,13 +417,12 @@ class AttendancePatchValidator:
                     'detail': "Kirish vaqti kelajak vaqt bo'lishi mumkin emas"
                 })
 
-            # Bo'lim ish vaqtiga moslik
-            # dept_start_time = datetime.combine(attendance_date, self.department.start_time)
-            # if check_in < dept_start_time - timedelta(minutes=15):
-            #     self.errors.append({
-            #         'field': 'check_in',
-            #         'detail': "Bo'lim ish boshlanish vaqtidan 30 daqiqadan oldin kirish mumkin emas"
-            #     })
+            dept_start_time = datetime.combine(attendance_date, self.department.start_time)
+            if check_in < dept_start_time:
+                self.errors.append({
+                    'field': 'check_in',
+                    'detail': "Bo'lim ish boshlanish vaqtidan kirish mumkin emas"
+                })
 
         # Chiqish vaqti validatsiyasi
         print('salomat')
@@ -435,19 +434,19 @@ class AttendancePatchValidator:
                     'detail': "Chiqish vaqtini kiritish uchun kirish vaqti bo'lishi shart"
                 })
 
-            # Sana tekshirish
-            # if check_out.date() != attendance_date:
-            #     self.errors.append({
-            #         'field': 'check_out',
-            #         'detail': "Chiqish vaqti davomatning sanasiga mos kelishi kerak"
-            #     })
+            Sana tekshirish
+            if check_out.date() != attendance_date:
+                self.errors.append({
+                    'field': 'check_out',
+                    'detail': "Chiqish vaqti davomatning sanasiga mos kelishi kerak"
+                })
 
-            # Kelajak vaqt tekshirish
-            # if check_out > current_time:
-            #     self.errors.append({
-            #         'field': 'check_out',
-            #         'detail': "Chiqish vaqti kelajak vaqt bo'lishi mumkin emas"
-            #     })
+            Kelajak vaqt tekshirish
+            if check_out > current_time:
+                self.errors.append({
+                    'field': 'check_out',
+                    'detail': "Chiqish vaqti kelajak vaqt bo'lishi mumkin emas"
+                })
 
             # Kirish va chiqish vaqti ketma-ketligi
             print("kirdi3")

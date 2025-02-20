@@ -146,11 +146,7 @@ class AttendancePatchQrcode(AttendanceView):
                 'attendance': AttendanceListSerializer(attendance).data
             })
 
-        # except Attendance.DoesNotExist:
-        #     return ApiResponse.error(
-        #         {'detail': "Davomat topilmadi"},
-        #         status=HTTP_404_NOT_FOUND
-        #     )
+
         except Employees.DoesNotExist:
             return ApiResponse.error(
                 {'detail': "Davomat topilmadi"},
