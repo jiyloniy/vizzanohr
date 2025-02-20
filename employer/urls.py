@@ -5,6 +5,7 @@ from employer.api.views.attandance import DepartmentVew2, AttendanceBulkCreateVi
 from employer.api.views.branchstatistik import AttendanceStatisticsView
 from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
 from employer.api.views.order_statistik import OrderAnalyticsView
+from employer.api.views.pdf import PdfForEmployees
 from employer.api.views.qrcode import AttendancePatchQrcode
 from employer.api.views.transport import TransportView, TransportAttendanceView, TransportSalaryView
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, \
@@ -18,6 +19,7 @@ urlpatterns = [
     ),
 
     path('employer/', EmployeeListCreateView.as_view(), name='employer'),
+    path('pdf/', PdfForEmployees.as_view(), name='pdf'),
     path('order-models/<int:order_model_id>/employees/<int:employee_id>/', EmployeeOrderModelDetailView.as_view()),
     path('models/', OrderModelView.as_view(), name='models'),
     path('models/<int:pk>/', OrderModelView.as_view(), name='models-deteils'),
