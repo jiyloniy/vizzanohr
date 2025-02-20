@@ -22,9 +22,7 @@ class OrderModelView(BaseEmployeeView):
             if pk:
                 try:
                     # OrderModel ma'lumotlarini olish
-                    order_model = OrderModels.objects.select_related(
-                        'order', 'model', 'material'
-                    ).get(pk=pk)
+                    order_model = OrderModels.objects.get(pk=pk)
 
                     # OrderSizes dan jami quantity - order topilmasa 0
                     total_size_quantity = order_model.order.quantity if order_model.order else 0
@@ -32,7 +30,7 @@ class OrderModelView(BaseEmployeeView):
                     # OrderModel uchun barcha tarifikatsiyalar
                     tarifications = Tarifications.objects.filter(
                         tarification_category__submodel__order_model=order_model
-                    ).select_related('user', 'tarification_category')
+                    ).all()
 
                     # Tarifikatsiyalar summasi - None bo'lsa 0
                     total_tarif_sum = tarifications.aggregate(
@@ -42,12 +40,7 @@ class OrderModelView(BaseEmployeeView):
                     # Barcha bajarilgan ishlar
                     all_completed_works = DailyWork.objects.filter(
                         tarification__tarification_category__submodel__order_model=order_model
-                    ).select_related(
-                        'employee',
-                        'tarification',
-                        'tarification__tarification_category',
-                        'tarification__user'
-                    )
+                    ).all()
 
                     # Barcha ishchilar (biriktirilgan va bajaruvchilar)
                     all_employees = set(
@@ -91,7 +84,6 @@ class OrderModelView(BaseEmployeeView):
 
                         try:
                             employee = Employees.objects.get(id=emp_id)
-                            employee_total_earned = 0
                             own_works_sum = 0
                             helped_works_sum = 0
 

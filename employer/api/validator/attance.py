@@ -178,7 +178,7 @@ class AttendanceCreateValidator:
                     department = employee.department
 
                     # Bo'lim ish vaqtiga mosligini tekshirish
-                    if  department.start_time > check_in_time :
+                    if department.start_time > check_in_time:
                         raise ValidationError({
                             'detail': "Ish vaqtidan oldin kelish mumkin emas",
                             'employee': employee.id,
@@ -247,7 +247,7 @@ class AttendanceCreateValidator:
                 })
 
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Dict, Any, Optional
 from django.core.exceptions import ValidationError
 

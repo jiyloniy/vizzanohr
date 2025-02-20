@@ -8,7 +8,6 @@ class Transport(models.Model):
     phone = models.CharField(max_length=100)
     address = models.CharField(max_length=100)
     code =models.CharField(max_length=100)
-    # model  = models.CharField(max_length=100)
     branch = models.ForeignKey(Branch, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -51,6 +50,3 @@ class TransportSalary(models.Model):
     class Meta:
         db_table = 'transport_salary'
         managed = True
-#
-#
-# endi salaryga alohida bitta view chiqarib uniham filterlar bulsin  uni ham tuliq filterlar kerak buladi keyin bitta transport buyicha ham bitta tranport idsini junatilganda uni to'liq malumoti qachon kelgan kelmagan qancha pul
