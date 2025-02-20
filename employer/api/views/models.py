@@ -199,7 +199,7 @@ class OrderModelView(BaseEmployeeView):
                         'id': order_model.id,
                         'order_name': order_model.order.name if order_model.order else "",
                         'model_name': order_model.model.name if order_model.model else "",
-                        'material': order_model.material.name if order_model.material else "",
+                        'material': order_model.material.name if getattr(order_model,'material',None) else "",
                         'total_quantity': float(total_size_quantity),
                         'total_tarif_sum': float(total_tarif_sum),
                         'total_money': float(total_size_quantity) * float(total_tarif_sum),
