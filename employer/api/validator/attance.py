@@ -1,3 +1,4 @@
+from django.utils import timezone
 from django.utils.timezone import make_naive
 
 from employer.models.models import Attendance, Employees
@@ -247,7 +248,7 @@ class AttendanceCreateValidator:
                 })
 
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Dict, Any, Optional
 from django.core.exceptions import ValidationError
 
@@ -396,8 +397,7 @@ class AttendancePatchValidator:
         print('123')
         if not check_in and not check_out:
             return
-
-        current_time = datetime.now()
+        current_time = timezone.now()
         attendance_date = self.attendance.date
         print(check_in, check_out, current_time, attendance_date)
         # Kirish vaqti validatsiyasi
