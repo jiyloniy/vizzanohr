@@ -27,6 +27,8 @@ class AttendancePatchQrcode(AttendanceView):
                 raise Exception('Employee ID is required')
 
             employee = Employees.objects.get(id=employee_id)
+            if employee.status == 'kicked':
+                raise Exception('Chopilgan xodim')
             if employee.department is None:
                 raise Exception('Xodim hech qaysi bo\'limga biriktirilmagan')
 
