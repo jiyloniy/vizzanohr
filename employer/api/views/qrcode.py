@@ -35,9 +35,9 @@ class AttendancePatchQrcode(AttendanceView):
 
             # Parse the check_in datetime string
             check_in = datetime.fromisoformat(check_in_str)
-            # print("check_in", check_in)
+            print("check_in", check_in)
             # Make check_in timezone-aware if using Django timezone
-            # check_in = make_aware(check_in)
+            check_in = make_aware(check_in)
 
             # Convert date string to date object
             attendance_date = datetime.strptime(date, '%Y-%m-%d').date()
@@ -50,9 +50,9 @@ class AttendancePatchQrcode(AttendanceView):
             combine_dep_end = datetime.combine(attendance_date, dep_end_time)
             print(combine_dep_end, "\n" , combine_dep_start)
             # Make department times timezone-aware
-            # combine_dep_start = make_aware(combine_dep_start)
-            # combine_dep_end = make_aware(combine_dep_end)
-            # print(combine_dep_end, "\n" , combine_dep_start)
+            combine_dep_start = make_aware(combine_dep_start)
+            combine_dep_end = make_aware(combine_dep_end)
+            print(combine_dep_end, "\n" , combine_dep_start)
             if combine_dep_start > check_in:
                 check_in = combine_dep_start
             print("checkin",check_in, "\n")
@@ -63,7 +63,7 @@ class AttendancePatchQrcode(AttendanceView):
                 employee=employee,
                 date=attendance_date
             ).first()
-
+            print(attendance)
             if not attendance:
                 attendance = Attendance.objects.create(
                     employee_id=employee.id,
@@ -83,15 +83,36 @@ class AttendancePatchQrcode(AttendanceView):
             old_work_hours = attendance.work_hours
             old_overtime_hours = attendance.overtime_hours
 
-            status = request.data.get('status', attendance.status)
+
             check_in = request.data.get('check_in')
             check_out = request.data.get('check_out')
-
+            status = request.data.get('status',attendance.status)
             if check_in:
+                print('kirdi12')
                 check_in = datetime.fromisoformat(check_in_str)
+                print('kirdi12')
+                print(combine_dep_start, check_in)
+                check_in = make_aware(check_in)
+
+                # Set default status as PRESENT
+                status = 'PRESENT'
+
+                # Check if check-in time is later than department start time
                 if combine_dep_start > check_in:
+                    print('kirdi12')
                     check_in = combine_dep_start
+                else:
+                    # Check if employee is late (more than 30 minutes)
+                    late_threshold = combine_dep_start + timedelta(minutes=30)
+                    if check_in > late_threshold:
+                        status = 'LATE'
+                if not attendance.check_out:
+                    attendance.check_out = combine_dep_end
+                # Apply the check-in time and status to attendance
                 attendance.check_in = check_in
+                attendance.status = status
+                attendance.save()
+
             if check_out:
                 attendance.check_out = datetime.strptime(check_out, '%Y-%m-%dT%H:%M:%S.%f')
             print(attendance.check_in)

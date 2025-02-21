@@ -82,13 +82,13 @@ class AttendancePatchValidatorQrcode:
                 })
 
             # Kelajak vaqt tekshirish
+            print(check_in,current_time)
             if check_in.date() > current_time.date():
                 self.errors.append({
                     'field': 'check_in',
                     'detail': "Kirish vaqti kelajak vaqt bo'lishi mumkin emas"
                 })
-
-            # Bo'lim ish vaqtiga moslik
+            print(check_in, current_time)
 
 
         # Chiqish vaqti validatsiyasi
