@@ -7,7 +7,6 @@ from employer.api.views.models import OrderModelView, UnassignedEmployeesView, E
 from employer.api.views.order_statistik import OrderAnalyticsView
 from employer.api.views.pdf import PdfForEmployees
 from employer.api.views.qrcode import AttendancePatchQrcode
-from employer.api.views.transport import TransportView, TransportAttendanceView, TransportSalaryView
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, \
     EmployeeFilterView, DepartmentView, GroupView
 
@@ -19,6 +18,7 @@ urlpatterns = [
     ),
 
     path('employer/', EmployeeListCreateView.as_view(), name='employer'),
+
     path('pdf/', PdfForEmployees.as_view(), name='pdf'),
     path('order-models/<int:order_model_id>/employees/<int:employee_id>/', EmployeeOrderModelDetailView.as_view()),
     path('models/', OrderModelView.as_view(), name='models'),
@@ -35,10 +35,5 @@ urlpatterns = [
     path('attendance/<int:pk>/', AttendancePatch.as_view(), name='attendance'),
     path('modelanaltika/', OrderListView.as_view(), name='OrderListView'),
     path('modelanaltika/<int:order_id>/', OrderAnalyticsView.as_view(), name='OrderListView'),
-    path('transport/', TransportView.as_view(), name='transport'),
-    path('transport/<int:transport_id>/', TransportView.as_view(), name='transport'),
-    path('attandance/transport/', TransportAttendanceView.as_view(), name='attandance'),
-    path('transport/salary/', TransportSalaryView.as_view(), name='salary'),
-
 
 ]
