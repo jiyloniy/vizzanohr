@@ -1,12 +1,11 @@
 from datetime import timedelta
 
-from django.contrib.postgres.aggregates import ArrayAgg
 from django.db.models import (
     Count, Sum, Q, F, Case, When, Value, FloatField, IntegerField, ExpressionWrapper
 )
 from django.db.models.functions import (
     TruncDate, TruncWeek, TruncMonth,
-    Coalesce, Cast, JSONObject
+    Coalesce, Cast
 )
 from django.utils import timezone
 
@@ -26,7 +25,7 @@ class OrderAnalyticsView(BaseEmployeeView):
             # Xavfsiz sana olish
             try:
                 default_start = (
-                            order.start_date - timedelta(days=7)).date() if order.start_date else timezone.now().date()
+                        order.start_date - timedelta(days=7)).date() if order.start_date else timezone.now().date()
                 start_date = request.GET.get('start_date', default_start)
                 end_date = request.GET.get('end_date', timezone.now().date())
             except Exception:
