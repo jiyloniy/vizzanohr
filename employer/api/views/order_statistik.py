@@ -19,7 +19,7 @@ class OrderAnalyticsView(BaseEmployeeView):
     def get(self, request, order_id):
         try:
             try:
-                order = Orders.objects.select_related('order_models').get(id=order_id)
+                order = Orders.objects.get(id=order_id)
             except Orders.DoesNotExist:
                 return ApiResponse.error("Order not found", status=404)
 
