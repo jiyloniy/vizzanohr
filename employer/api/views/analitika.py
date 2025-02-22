@@ -2,7 +2,7 @@ from datetime import datetime
 
 from django.db.models import (
     Sum, F, ExpressionWrapper,
-    FloatField, IntegerField
+    FloatField, IntegerField, Value
 )
 from django.db.models.functions import Coalesce
 from rest_framework import serializers
