@@ -318,7 +318,8 @@ class TransportCRUDView(APIView):
     def get(self, request, pk=None):
         """
         Transport ma'lumotlarini olish.
-        pk=None bo'lsa barcha transportlarni, aks holda bitta transportni qaytaradi.
+        pk=None bo'lsa barcha transportlarni, aks holda bitta transportni
+        barcha tegishli ma'lumotlari bilan qaytaradi.
         """
         try:
             branch_id = request.branch_id
@@ -326,8 +327,133 @@ class TransportCRUDView(APIView):
             if pk:
                 # Bitta transportni olish
                 transport = get_object_or_404(Transport, pk=pk, branch_id=branch_id)
-                serializer = TransportSerializer(transport)
-                return ApiResponse.success(serializer.data)
+
+                # Asosiy ma'lumotlarni olish
+                transport_data = TransportSerializer(transport).data
+
+                # Statistik ma'lumotlar
+                total_earnings = transport.get_total_earnings()
+                total_paid = transport.get_total_paid()
+
+                transport_data['total_earnings'] = total_earnings
+                transport_data['total_paid'] = total_paid
+                transport_data['balance'] = total_earnings - total_paid
+
+                # Har bir oy bo'yicha ma'lumotlarni olish
+                monthly_data = []
+                transport_monthlies = TransportMonthly.objects.filter(transport=transport).order_by('-month__year',
+                                                                                                    '-month__month')
+
+                for tm in transport_monthlies:
+                    # Davomatlar ma'lumotlarini olish
+                    attendances = TransportAttendance.objects.filter(transport_monthly=tm)
+                    attendance_data = []
+
+                    for attendance in attendances:
+                        attendance_data.append({
+                            'id': attendance.id,
+                            'date': attendance.date,
+                            'is_present': attendance.is_present,
+                            'fuel_amount': attendance.fuel_amount,
+                            'notes': attendance.notes,
+                            'checked_by': attendance.checked_by.name if attendance.checked_by else None,
+                        })
+
+                    # To'lovlar ma'lumotlarini olish
+                    payments = TransportPayment.objects.filter(transport_monthly=tm)
+                    payment_data = []
+
+                    for payment in payments:
+                        payment_data.append({
+                            'id': payment.id,
+                            'amount': payment.amount,
+                            'payment_type': payment.payment_type,
+                            'payment_date': payment.payment_date,
+                            'notes': payment.notes,
+                            'paid_by': payment.paid_by.name if payment.paid_by else None,
+                        })
+
+                    # To'lovlar statistikasi
+                    advance_sum = payments.filter(payment_type='ADVANCE').aggregate(sum=Sum('amount'))['sum'] or 0
+                    salary_sum = payments.filter(payment_type='SALARY').aggregate(sum=Sum('amount'))['sum'] or 0
+                    other_sum = payments.filter(payment_type='OTHER').aggregate(sum=Sum('amount'))['sum'] or 0
+
+                    # Davomat statistikasi
+                    present_days = attendances.filter(is_present=True).count()
+                    absent_days = attendances.filter(is_present=False).count()
+                    total_fuel = attendances.aggregate(sum=Sum('fuel_amount'))['sum'] or 0
+
+                    # Oy ma'lumotlarini to'ldirish
+                    monthly_info = {
+                        'id': tm.id,
+                        'month': {
+                            'id': tm.month.id,
+                            'year': tm.month.year,
+                            'month': tm.month.month,
+                            'month_name': dict(Month.MONTH_CHOICES).get(tm.month.month),
+                            'is_closed': tm.month.is_closed,
+                        },
+                        'agreed_amount': tm.agreed_amount,
+                        'is_active': tm.is_active,
+                        'total_paid': tm.total_paid,
+                        'total_fuel': tm.total_fuel,
+                        'notes': tm.notes,
+
+                        # Statistika
+                        'attendance_stats': {
+                            'present_days': present_days,
+                            'absent_days': absent_days,
+                            'total_days': present_days + absent_days,
+                            'total_earned': present_days * tm.agreed_amount,
+                            'total_fuel': total_fuel,
+                        },
+
+                        'payment_stats': {
+                            'total_advance': advance_sum,
+                            'total_salary': salary_sum,
+                            'total_other': other_sum,
+                            'total_paid': advance_sum + salary_sum + other_sum,
+                            'remaining_to_pay': (present_days * tm.agreed_amount) - (
+                                    advance_sum + salary_sum + other_sum),
+                        },
+
+                        # Bog'liq ma'lumotlar
+                        'attendances': attendance_data,
+                        'payments': payment_data,
+                    }
+
+                    monthly_data.append(monthly_info)
+
+                # Umumiy ma'lumotlarni qo'shish
+                transport_data['monthlies'] = monthly_data
+
+                # Statistika va qo'shimcha ma'lumotlar
+                transport_data['active_months_count'] = transport_monthlies.filter(is_active=True).count()
+                transport_data['total_attendance_days'] = TransportAttendance.objects.filter(
+                    transport_monthly__transport=transport,
+                    is_present=True
+                ).count()
+
+                transport_data['total_fuel_amount'] = TransportAttendance.objects.filter(
+                    transport_monthly__transport=transport
+                ).aggregate(sum=Sum('fuel_amount'))['sum'] or 0
+
+                # Oxirgi oylik ma'lumotlar
+                latest_monthly = transport_monthlies.first()
+                if latest_monthly:
+                    transport_data['latest_monthly'] = {
+                        'id': latest_monthly.id,
+                        'month': {
+                            'id': latest_monthly.month.id,
+                            'year': latest_monthly.month.year,
+                            'month': latest_monthly.month.month,
+                            'month_name': dict(Month.MONTH_CHOICES).get(latest_monthly.month.month),
+                        },
+                        'agreed_amount': latest_monthly.agreed_amount,
+                        'total_paid': latest_monthly.total_paid,
+                    }
+
+                return ApiResponse.success(transport_data)
             else:
                 # Barcha transportlarni olish
                 transports = Transport.objects.filter(branch_id=branch_id)
