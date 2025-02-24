@@ -1,4 +1,4 @@
-
+from django.db import connection, DatabaseError
 from django.db.models import Q
 from django.db.transaction import atomic
 from django.shortcuts import get_object_or_404
@@ -25,6 +25,7 @@ class BaseEmployeeView(APIView):
         return Employees.objects.filter(
             branch_id=branch_id,
         )
+
 
 class DepartmentView(BaseEmployeeView):
     serializer_class = DepartmentSerializer
@@ -76,13 +77,101 @@ class GroupView(BaseEmployeeView):
 class EmployeeListCreateView(BaseEmployeeView):
     def get(self, request):
         branch_id = request.user.employee.branch.id
+        is_ceo = request.user.role.name.lower() == 'ceo'
+
+        # Raw SQL so'rovini try-except ichiga o'rash
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("""
+                    SELECT 
+                        COALESCE(json_agg(
+                            json_build_object(
+                                'id', e.id,
+                                'name', e.name,
+                                'phone', e.phone,
+                                'group', NULL,
+                                'department', d.name,
+                                'branch', b.name,
+                                'group_id', e.group_id,
+                                'department_id', e.department_id::text,
+                                'user', CASE 
+                                    WHEN u.id IS NULL THEN NULL 
+                                    ELSE json_build_object(
+                                        'username', u.username,
+                                        'role', LOWER(COALESCE(r.name, '')),
+                                        'role_id', COALESCE(r.id::text, ''),
+                                        'description', r.description
+                                    )
+                                END,
+                                'type', e.type,
+                                'payment_type', e.payment_type,
+                                'hiring_date', TO_CHAR(e.hiring_date, 'YYYY-MM-DD'),
+                                'status', e.status,
+                                'img', NULL,
+                                'address', e.address,
+                                'passport_number', e.passport_number,
+                                'passport_code', e.passport_code,
+                                'comment', e.comment
+                            )
+                        ), '[]')
+                    FROM 
+                        employees e
+                    LEFT JOIN departments d ON e.department_id = d.id
+                    LEFT JOIN branches b ON e.branch_id = b.id
+                    LEFT JOIN user_user u ON e.user_id = u.id
+                    LEFT JOIN user_role r ON u.role_id = r.id
+                    WHERE 
+                        e.branch_id = %s
+                """, [branch_id])
+
+                result = cursor.fetchone()[0]
+
+                # Null holatini tekshirish
+                if result is None:
+                    result = []
+
+                return ApiResponse.success(result)
+
+        except (DatabaseError, Exception) as e:
+            # Xatolik yuz berganda log yozish (optional)
+            import logging
+            logging.error(f"Raw SQL error: {str(e)}")
+
+            # Xatolik yuz berganda oddiy Django ORM ga fallback qilish
+            return self._original_get(request, branch_id, is_ceo)
+
+    # Oddiy Django ORM bilan ma'lumotlarni olish (original method)
+    def _original_get(self, request, branch_id, is_ceo):
         queryset = self.get_queryset(branch_id)
-        if request.user.role.name.lower() != 'ceo':
-            serializer = EmployeeListSerializer5(queryset, many=True)
-        else:
+
+        # Select related va prefetch related qo'shamiz
+        queryset = queryset.select_related(
+            'user',
+            'user__role',
+            'department',
+            'branch'
+        ).prefetch_related(
+            'simple_employees',
+            'aup_employees',
+            'reserve_employees'
+        )
+
+        # Kerak bo'lmagan maydonlarni yuklamaslik
+        queryset = queryset.defer(
+            'created_at',
+            'updated_at'
+        )
+
+        # Serializer tanlash
+        if is_ceo:
             serializer = EmployeeListSerializer2(queryset, many=True)
+        else:
+            serializer = EmployeeListSerializer5(queryset, many=True)
+
         return ApiResponse.success(serializer.data)
 
+    # Fallback metod (agar raw SQL ishlamasa)
+    
     def post(self, request):
         branch_id = request.user.employee.branch.id
         if branch_id:

@@ -89,6 +89,10 @@ class Employees(models.Model):
         db_table = 'employees'
         managed = True
         ordering = ['-updated_at']
+        indexes = [
+            models.Index(fields=['branch_id', 'status']),
+            models.Index(fields=['type', 'status']),
+        ]
 
 
 class ReserveEmpolyer(models.Model):
