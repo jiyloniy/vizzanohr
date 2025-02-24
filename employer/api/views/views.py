@@ -12,6 +12,7 @@ from employer.api.constants import EmployerType, ReserveStatus, EmployerStatus, 
 from employer.api.response import ApiResponse
 from employer.api.serializer import DepartmentSerializer, GroupSerializer, EmployeePartialUpdateSerializer, \
     EmployeeListSerializer, EmployeeListSerializer2, EmlpyerSerializer
+from employer.api.serializer.employee import EmployeeListSerializer5
 from employer.models.models import Employees
 from employer.models.models import Group, Departament
 
@@ -77,7 +78,7 @@ class EmployeeListCreateView(BaseEmployeeView):
         branch_id = request.user.employee.branch.id
         queryset = self.get_queryset(branch_id)
         if request.user.role.name.lower() != 'ceo':
-            serializer = EmployeeListSerializer(queryset, many=True)
+            serializer = EmployeeListSerializer5(queryset, many=True)
         else:
             serializer = EmployeeListSerializer2(queryset, many=True)
         return ApiResponse.success(serializer.data)

@@ -78,6 +78,30 @@ class EmployeeListSerializer(serializers.ModelSerializer):
         return AUPEmployeeSerializer(aup).data
 
 
+class EmployeeListSerializer5(serializers.ModelSerializer):
+    group = serializers.CharField(source='group.name', allow_null=True)
+    user = UserRoleSerializer(default=None)
+    group_id = serializers.CharField(source='group.id', allow_null=True)
+    department_id = serializers.CharField(source='department.id', allow_null=True)
+    img = serializers.SerializerMethodField()
+    branch = serializers.CharField(source='branch.name', allow_null=True)
+    department = serializers.CharField(source='department.name', allow_null=True)
+    hiring_date = serializers.DateTimeField(read_only=True, format="%Y-%m-%d")
+
+    class Meta:
+        model = Employees
+        fields = [
+            'id', 'name', 'phone', 'group', 'department', 'branch', 'group_id', 'department_id',
+            'user', 'type', 'payment_type', 'hiring_date', 'status',
+            'img', 'address', 'passport_number', 'passport_code', 'comment'
+        ]
+        depth = 1
+
+    def get_img(self, obj: Employees):
+        return str(obj.img.url) if obj.img else None
+
+
+
 class EmployeeListSerializer2(serializers.ModelSerializer):
     reserv_employees = serializers.SerializerMethodField()
     simple_employees = serializers.SerializerMethodField()

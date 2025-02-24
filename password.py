@@ -1,12 +1,26 @@
-import re
-def checkPassword(password):
-    if len(password) < 8:
-        print("Password must be at least 8 characters long")
-    if not re.search(r'[A-Z]', password):
-        return False, 'kamida bitta katta hark kerak '
-    if not re.search(r'[a-z]', password):
-        return False, 'kamida bitta kichkina hark kerak '
+import pandas as pd
 
-    if not re.search(r'\d', password):
-        return False, 'kamida bitta bitta raqam kerak '
-print(checkPassword("Asdasdasd1"))
+# Xodimlarning ismlari va raqamlarni tayyorlash
+names = big_batch_employees = [
+    "Ahmadbayev Ilhom mexanik", "Abdullayev Ravshan", "Aziza opa ubortsa oya", "Boyxanov Muzaffar",
+    "Burxanov Ravshan", "Dadaqo'ziyev Xusniddin", "Dadaxo'jayev Dilmurod", "G'ulomjon",
+    "G'ulomov Qudrat", "Habibullayev Abdullo", "Iminjonova Zebiniso", "Jo'rayeva Gulnoza",
+    "Mamadaliyev Osimxon", "Mamasharipova Rahbarxon", "Mansurov Sharifjon", "Nizomxon",
+    "Nurmatova Malika", "Otamirzayeva Xusanboy", "Patxullayev Akbar Ali", "Qodirov Ikromjon",
+    "Raxmatullayev Dovudxon", "Rustamov Muhammad Amin", "Sardor aka", "Sattarov Azam",
+    "Saxodullayev Adxam", "Sobitxanov Adxam", "Soliyev Orifxon", "Urinbayev Nozimxon",
+    "Usmonov Abdulbosit", "Xametov Rustamjon", "Xayitov Jamolxon", "Maxmudov Mirshoxid",
+    "Sharofidinova Zarnigor", "Abdullayev Xasanboy", "Madiyeva Muyassar"
+]
+
+# Chiroyli raqam kombinatsiyalarini tayyorlash
+phone_numbers = [f"+998{501100000 + i}" for i in range(len(names))]
+
+# DataFrame yaratish
+df = pd.DataFrame({"Ism Familiya": names, "Telefon Raqami": phone_numbers})
+
+# Faylni saqlash
+file_path = "xodimlar_telefonlari.xlsx"
+df.to_excel(file_path, index=False)
+
+
