@@ -90,6 +90,7 @@ class ByYearDeteil(BaseTransportView):
                                  'transport_monthly': transport.id,
                                  'transport_id': transport.transport_id,
                                  'transport_model': transport.transport.name,
+                                 'transfer_code':transport.transport.state_number,
                                  'driver_name': transport.transport.driver_name,
                                  'agreed_amount': transport.agreed_amount,
                                  'total_paid': transport.total_paid,
