@@ -171,7 +171,7 @@ class EmployeeListCreateView(BaseEmployeeView):
         return ApiResponse.success(serializer.data)
 
     # Fallback metod (agar raw SQL ishlamasa)
-    
+
     def post(self, request):
         branch_id = request.user.employee.branch.id
         if branch_id:

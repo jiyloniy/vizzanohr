@@ -1,7 +1,7 @@
 from datetime import datetime
 
-from django.db import transaction
-from django.db.models import Sum
+from django.db import transaction, models
+from django.db.models import Sum, Count, F
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.response import Response
@@ -184,7 +184,48 @@ class TransporConnectMonth(BaseTransportView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
+    @transaction.atomic
+    def patch(self, request, pk=None):
+        """Transport oylik ma'lumotini qisman yangilash"""
+        try:
+            # Transport monthly obyektini olish
+            transport_monthly = get_object_or_404(TransportMonthly, pk=pk)
 
+            # Oy yopilgan bo'lsa, o'zgartirish mumkin emas
+            if transport_monthly.month.is_closed:
+                return ApiResponse.error(
+                    {"error": "Yopilgan oyga tegishli ma'lumotni o'zgartirish mumkin emas"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Ma'lumotlarni qisman yangilash
+            serializer = TransportMonthlySerializer(
+                transport_monthly,
+                data=request.data,
+                partial=True
+            )
+
+            if serializer.is_valid():
+                serializer.save()
+
+                # Qayta so'rov yuborish va to'liq ma'lumotlarni olish
+                updated_instance = TransportMonthly.objects.annotate(
+                    total_paid=Sum('transportpayment__amount', default=0),
+                    total_fuel=Sum('transportattendance__fuel_amount',
+                                   filter=models.Q(transportattendance__is_present=True), default=0),
+                    attendance_count=Count('transportattendance',
+                                           filter=models.Q(transportattendance__is_present=True)),
+                    remaining_amount=F('agreed_amount') - Sum('transportpayment__amount', default=0)
+                ).get(pk=pk)
+
+                updated_serializer = TransportMonthlySerializer(updated_instance)
+                return ApiResponse.success(updated_serializer.data)
+
+            return ApiResponse.error(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            return ApiResponse.error(str(e))
 class TransportAttendanceView(BaseTransportView):
     """Transport davomat ma'lumotlari uchun POST va PATCH metodlari"""
 

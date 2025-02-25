@@ -8,6 +8,7 @@ urlpatterns = [
     path('month/', MonthCreateView.as_view(), name='month-create'),
     path('yeardeteil/', ByYearDeteil.as_view(), name='year_deteil'),
     path('connect/', TransporConnectMonth.as_view(), name='connect'),
+    path('connect/<int:pk>/', TransporConnectMonth.as_view(), name='connect'),
     path('attendancetransport/', TransportAttendanceView.as_view(), name='attendancetransport'),
     path('attendancetransport/<int:pk>/', TransportAttendanceDetailView.as_view(), name='attendancetransportpatch'),
     path('transport/', TransportCRUDView.as_view(), name='transport-list-create'),
