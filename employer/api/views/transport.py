@@ -147,7 +147,7 @@ class ByYearDeteil(BaseTransportView):
                                      }
 
                                  },
-                             } for transport in month.transport_monthly.all()
+                             } for transport in month.transport_monthly.all().order_by('-created_at')
                          ]
                          } for month in month_list
                     ]
