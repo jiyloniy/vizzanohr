@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 
 from django.db import transaction, models
 from django.db.models import Sum, Count, F
@@ -615,6 +616,31 @@ class TransportPaymentCreateView(BaseTransportView):
             if not data.get('payment_date'):
                 data['payment_date'] = timezone.now().date()
 
+            # Umumiy to'lovlar va harajatlar tekshirish
+            amount = Decimal(data.get('amount', 0))
+
+            # Mavjud to'lovlar summasi
+            existing_payments_total = TransportPayment.objects.filter(
+                transport_monthly=transport_monthly
+            ).aggregate(total=Sum('amount'))['total'] or 0
+
+            # Haydovchi kelgan kunlar soni
+            attendance_days = transport_monthly.get_attendance_days()
+
+            # Kelishilgan kunlik narx * kelgan kunlar soni = haydovchiga to'lanishi kerak summa
+            expected_total = attendance_days * transport_monthly.agreed_amount
+
+            # Yangi to'lov bilan umumiy summa
+            new_total_payments = existing_payments_total + amount
+
+            # Agar yangi to'lov bilan umumiy summa haydovchiga to'lanishi kerak summadan oshib ketsa
+            if new_total_payments > expected_total:
+                return ApiResponse.error(
+                    f"Umumiy to'lovlar summasi ({new_total_payments}) oylik harajat summasidan ({expected_total}) oshib ketadi. "
+                    f"Maksimal qo'shish mumkin bo'lgan summa: {expected_total - existing_payments_total}",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
             serializer = TransportPaymentSerializer(data=data)
             if serializer.is_valid():
                 payment = serializer.save()
@@ -634,66 +660,93 @@ class TransportPaymentCreateView(BaseTransportView):
 
     @transaction.atomic
     def patch(self, request, pk):
-            """
-            Transport to'lovini qisman yangilash.
-            Faqat quyidagi maydonlarni o'zgartirish mumkin:
-            - amount (summa)
-            - payment_type (to'lov turi)
-            - payment_date (to'lov sanasi)
-            - notes (izohlar)
-            """
-            try:
-                payment = get_object_or_404(TransportPayment, pk=pk)
+        """
+        Transport to'lovini qisman yangilash.
+        Faqat quyidagi maydonlarni o'zgartirish mumkin:
+        - amount (summa)
+        - payment_type (to'lov turi)
+        - payment_date (to'lov sanasi)
+        - notes (izohlar)
+        """
+        try:
+            payment = get_object_or_404(TransportPayment, pk=pk)
 
-                # Filial tekshirish
-                if not self.check_branch_access(request, payment.transport_monthly.month.branch_id):
-                    return ApiResponse.error(
-                        "Faqat o'z filialingiz ma'lumotlarini o'zgartirishingiz mumkin",
-                        status=status.HTTP_403_FORBIDDEN
-                    )
+            # Filial tekshirish
+            if not self.check_branch_access(request, payment.transport_monthly.month.branch_id):
+                return ApiResponse.error(
+                    "Faqat o'z filialingiz ma'lumotlarini o'zgartirishingiz mumkin",
+                    status=status.HTTP_403_FORBIDDEN
+                )
 
-                # Oy yopilgan bo'lsa, yangilash mumkin emas
-                if payment.transport_monthly.month.is_closed:
+            # Oy yopilgan bo'lsa, yangilash mumkin emas
+            if payment.transport_monthly.month.is_closed:
+                return ApiResponse.error(
+                    "Yopilgan oyga tegishli to'lovlarni o'zgartirish mumkin emas",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            data = request.data.copy()
+
+            # Faqat ruxsat etilgan maydonlarni olib qolish
+            allowed_fields = ['amount', 'payment_type', 'payment_date', 'notes']
+            data_to_update = {k: v for k, v in data.items() if k in allowed_fields}
+
+            # Agar bo'sh bo'lsa, xatolik qaytarish
+            if not data_to_update:
+                return ApiResponse.error(
+                    "O'zgartirish uchun to'g'ri maydonlarni kiriting (amount, payment_type, payment_date, notes)",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Agar amount o'zgartirilayotgan bo'lsa
+            if 'amount' in data_to_update:
+                new_amount = Decimal(data_to_update['amount'])
+                old_amount = payment.amount
+
+                # Mavjud to'lovlar summasi (o'zgartirilayotgan to'lov summasi bundan mustasno)
+                existing_payments_total = TransportPayment.objects.filter(
+                    transport_monthly=payment.transport_monthly
+                ).exclude(pk=payment.pk).aggregate(total=Sum('amount'))['total'] or 0
+
+                # Haydovchi kelgan kunlar soni
+                attendance_days = payment.transport_monthly.get_attendance_days()
+
+                # Kelishilgan kunlik narx * kelgan kunlar soni = haydovchiga to'lanishi kerak summa
+                expected_total = attendance_days * payment.transport_monthly.agreed_amount
+
+                # Yangi to'lov bilan umumiy summa
+                new_total_payments = existing_payments_total + new_amount
+
+                # Agar yangi to'lov bilan umumiy summa haydovchiga to'lanishi kerak summadan oshib ketsa
+                if new_total_payments > expected_total:
                     return ApiResponse.error(
-                        "Yopilgan oyga tegishli to'lovlarni o'zgartirish mumkin emas",
+                        f"Umumiy to'lovlar summasi ({new_total_payments}) oylik harajat summasidan ({expected_total}) oshib ketadi. "
+                        f"Maksimal qo'yish mumkin bo'lgan summa: {expected_total - existing_payments_total}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-                data = request.data.copy()
+            serializer = TransportPaymentSerializer(payment, data=data_to_update, partial=True)
 
-                # Faqat ruxsat etilgan maydonlarni olib qolish
-                allowed_fields = ['amount', 'payment_type', 'payment_date', 'notes']
-                data_to_update = {k: v for k, v in data.items() if k in allowed_fields}
+            if serializer.is_valid():
+                updated_payment = serializer.save()
 
-                # Agar bo'sh bo'lsa, xatolik qaytarish
-                if not data_to_update:
-                    return ApiResponse.error(
-                        "O'zgartirish uchun to'g'ri maydonlarni kiriting (amount, payment_type, payment_date, notes)",
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
+                # To'lovchi (paid_by) ga joriy foydalanuvchini biriktirish
+                if hasattr(request.user, 'employee'):
+                    updated_payment.paid_by = request.user.employee
+                    updated_payment.save()
 
-                serializer = TransportPaymentSerializer(payment, data=data_to_update, partial=True)
+                # Umumiy to'langanlar summasi yangilash
+                payment.transport_monthly.update_totals()
 
-                if serializer.is_valid():
-                    updated_payment = serializer.save()
+                return ApiResponse.success(
+                    TransportPaymentSerializer(updated_payment).data,
+                    message="To'lov muvaffaqiyatli yangilandi"
+                )
 
-                    # To'lovchi (paid_by) ga joriy foydalanuvchini biriktirish
-                    if hasattr(request.user, 'employee'):
-                        updated_payment.paid_by = request.user.employee
-                        updated_payment.save()
+            return ApiResponse.error(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-                    # Umumiy to'langanlar summasi yangilash
-                    payment.transport_monthly.update_totals()
-
-                    return ApiResponse.success(
-                        TransportPaymentSerializer(updated_payment).data,
-                        message="To'lov muvaffaqiyatli yangilandi"
-                    )
-
-                return ApiResponse.error(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-            except Exception as e:
-                return ApiResponse.error(str(e))
+        except Exception as e:
+            return ApiResponse.error(str(e))
 
     @transaction.atomic
     def delete(self, request, pk):
@@ -739,6 +792,7 @@ class TransportPaymentCreateView(BaseTransportView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
 
 class MonthCloseView(BaseTransportView):
     """Oyni yopish/ochish"""
