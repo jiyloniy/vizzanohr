@@ -143,8 +143,7 @@ class TransportMonthlySerializer(serializers.ModelSerializer):
                 )
 
         # Oy yopilgan bo'lsa, o'zgartirish mumkin emas
-        if month.is_closed:
-            raise serializers.ValidationError(f"Oy ({month}) yopilgan, o'zgartirish mumkin emas")
+
 
         # Kelishilgan summa musbat bo'lishi kerak
         agreed_amount = data.get('agreed_amount')

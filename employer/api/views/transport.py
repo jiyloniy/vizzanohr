@@ -9,7 +9,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from authenticate.roles import TransportRole
+from authenticate.roles import TransportRole, TransportRole2
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
 from employer.api.serializer.transport import MonthSerializer, TransportMonthlySerializer, \
@@ -224,12 +224,13 @@ class TransporConnectMonth(BaseTransportView):
 
                 # Qayta so'rov yuborish va to'liq ma'lumotlarni olish
                 updated_instance = TransportMonthly.objects.annotate(
-                    total_paid=Sum('transportpayment__amount', default=0),
-                    total_fuel=Sum('transportattendance__fuel_amount',
-                                   filter=models.Q(transportattendance__is_present=True), default=0),
+                    calculated_paid=Sum('transportpayment__amount', default=0),
+                    calculated_fuel=Sum('transportattendance__fuel_amount',
+                                        filter=models.Q(transportattendance__is_present=True), default=0),
                     attendance_count=Count('transportattendance',
                                            filter=models.Q(transportattendance__is_present=True)),
-                    remaining_amount=F('agreed_amount') - Sum('transportpayment__amount', default=0)
+                    calculated_remaining=F('agreed_amount') * F('attendance_count') - Sum('transportpayment__amount',
+                                                                                          default=0)
                 ).get(pk=pk)
 
                 updated_serializer = TransportMonthlySerializer(updated_instance)
@@ -569,7 +570,7 @@ class TransportCRUDView(APIView):
 
 class BaseTransportView(APIView):
     """Barcha transport view'lari uchun umumiy class"""
-    permission_classes = [TransportRole]
+    permission_classes = [TransportRole2]
     authentication_classes = [PHPJWTAuthentication]
 
     def check_branch_access(self, request, obj_branch_id):
@@ -583,6 +584,21 @@ class BaseTransportView(APIView):
             return False
         return True
 
+class BaseTransportView2(APIView):
+    """Barcha transport view'lari uchun umumiy class"""
+    permission_classes = [TransportRole]
+    authentication_classes = [PHPJWTAuthentication]
+
+    def check_branch_access(self, request, obj_branch_id):
+        """
+        Filial huquqlarini tekshirish
+
+        request: so'rov
+        obj_branch_id: tekshirilayotgan obyekt filial id'si
+        """
+        if obj_branch_id != request.branch_id:
+            return False
+        return True
 
 class TransportPaymentCreateView(BaseTransportView):
     """Transport uchun to'lov yaratish"""
@@ -841,7 +857,7 @@ class MonthCloseView(BaseTransportView):
             return ApiResponse.error(str(e))
 
 
-class TransportAnnualStatisticsView(BaseTransportView):
+class TransportAnnualStatisticsView(BaseTransportView2):
     """Yillar kesimida transport statistikasi"""
 
     def get(self, request, year=None):
@@ -926,7 +942,7 @@ class TransportAnnualStatisticsView(BaseTransportView):
             return ApiResponse.error(str(e))
 
 
-class TransportMonthlyStatisticsView(BaseTransportView):
+class TransportMonthlyStatisticsView(BaseTransportView2):
     """Bitta oy uchun transport statistikasi"""
 
     def get(self, request, month_id):
@@ -1020,7 +1036,7 @@ class TransportMonthlyStatisticsView(BaseTransportView):
             return ApiResponse.error(str(e))
 
 
-class TransportTrendsView(BaseTransportView):
+class TransportTrendsView(BaseTransportView2):
     """Transport xarajatlari trendlari"""
 
     def get(self, request):
