@@ -361,7 +361,7 @@ class TransportAttendanceDetailView(BaseTransportView):
                 # Umumiy summani yangilash
                 if not attendance.is_present:
                     attendance.fuel_amount = 0
-
+                    attendance.save()
                 attendance.transport_monthly.update_totals()
                 print("salomat")
                 return ApiResponse.success(serializer.data)

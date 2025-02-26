@@ -75,7 +75,7 @@ class AttendanceStatisticsView(BaseEmployeeView):
     GET /api/v1/statistics/attendance/
 
     Query params:
-        - type: Davr turi (today/month/year) default=today
+        - tyepe: Davr turi (today/month/year) default=today
         - month: Oy raqami (1-12)
         - year: Yil (2024)
         - department_id: Bo'lim ID si (optional)
