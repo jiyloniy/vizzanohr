@@ -90,7 +90,14 @@ class Transport(models.Model):
 
     def get_total_earnings(self):
         """Transport barcha vaqtlardagi umumiy daromadi"""
-        return self.transportmonthly_set.aggregate(total=Sum('agreed_amount'))['total'] or 0
+        balance = 0
+        for mont in self.transportmonthly_set.all():
+            summa = TransportAttendance.objects.filter(transport_monthly=mont,is_present=True).count()
+            balance += summa
+            # benzin pulini hisoblash
+            oil = TransportAttendance.objects.filter(transport_monthly=mont,is_present=True).aggregate(total_fuel = Sum('fuel_amount'))['total_fuel']
+            balance += oil
+        return balance
 
     def get_total_paid(self):
         """Transport barcha vaqtlardagi umumiy to'langan summa"""
