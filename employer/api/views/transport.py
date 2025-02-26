@@ -72,106 +72,121 @@ class ByYearDeteil(BaseTransportView):
         try:
             branch_id = request.branch_id
             year = request.query_params.get('year')
-            if year:
-                # oylar ro'yxati
-                month_list = Month.objects.filter(branch_id=branch_id, year=year).order_by('month').all()
-                data = {
-                    "months": [
-                        {'id': month.id,
-                         'month_name': month.get_month_display(),
-                         "month_number": month.month,
-                         'is_closed': month.is_closed,
-                         'total_agreed_amount': month.get_total_agreed_amount(),
-                         'total_paid_amount': month.get_total_paid_amount(),
-                         'total_fuel_amount': month.get_total_fuel_amount(),
-                         'total_paid_advaced_amount': month.get_total_advaced_amount(),
-                         'total_paid_salry': month.get_totat_salary(),
-                         'total_paid_other': month.get_totat_other(),
-                         'related_transport': [
-                             {
-                                 'transport_monthly': transport.id,
-                                 'transport_id': transport.transport_id,
-                                 'transport_model': transport.transport.name,
-                                 'transport_code': transport.transport.state_number,
-                                 'driver_name': transport.transport.driver_name,
-                                 'agreed_amount': transport.agreed_amount,
-                                 'total_paid': transport.total_paid,
-                                 'is_active': transport.is_active,
-                                 'total_fuel': transport.total_fuel,
-                                 'total_attandance': transport.get_attendance_days(),
-                                 'remain': transport.get_remaining_amount(),
-                                 'payments':[
-                                     {
-                                         'id':paymeny.id,
-                                         'amount':paymeny.amount,
-                                         'type':paymeny.payment_type,
-                                         'payment_date':paymeny.payment_date,
-                                         'notes':paymeny.notes,
-                                         'paid_by':paymeny.paid_by.name,
-
-                                     } for paymeny in transport.transportpayment_set.all()
-                                 ],
-                                 'attandance': {
-                                     'days': [
-                                         {
-                                             "attendance_id": day.id,
-                                             'date': day.date,
-                                             'is_present': day.is_present,
-                                             'fuel_amount': day.fuel_amount,
-                                             'checked_by': day.checked_by.name,
-                                         } for day in
-                                         TransportAttendance.objects.filter(transport_monthly=transport).all()
-                                     ],
-                                     'some_calculations': {
-                                         'attendance_count': TransportAttendance.objects.filter(
-                                             transport_monthly=transport).all().count(),
-                                         'total_earned': int(TransportAttendance.objects.filter(
-                                             transport_monthly=transport).all().count()) * transport.agreed_amount,
-                                         'total_advance': TransportPayment.objects.filter(
-                                             transport_monthly=transport, payment_type='ADVANCE'
-                                         ).aggregate(total_amount=Sum('amount'))['total_amount'] or 0,
-
-                                         'total_payed': TransportPayment.objects.filter(
-                                             transport_monthly=transport, payment_type='SALARY'
-                                         ).aggregate(total_amount=Sum('amount'))['total_amount'] or 0,
-
-                                         'other': TransportPayment.objects.filter(
-                                             transport_monthly=transport, payment_type='OTHER'
-                                         ).aggregate(total_amount=Sum('amount'))['total_amount'] or 0,
-                                         'total_remaing': (int(TransportAttendance.objects.filter(
-                                             transport_monthly=transport).all().count()) * transport.agreed_amount) - (
-                                                                  (TransportPayment.objects.filter(
-                                                                      transport_monthly=transport,
-                                                                      payment_type='ADVANCE'
-                                                                  ).aggregate(total_amount=Sum('amount'))[
-                                                                       'total_amount'] or 0) +
-
-                                                                  (TransportPayment.objects.filter(
-                                                                      transport_monthly=transport, payment_type='SALARY'
-                                                                  ).aggregate(total_amount=Sum('amount'))[
-                                                                       'total_amount'] or 0) +
-
-                                                                  (TransportPayment.objects.filter(
-                                                                      transport_monthly=transport, payment_type='OTHER'
-                                                                  ).aggregate(total_amount=Sum('amount'))[
-                                                                       'total_amount'] or 0)
-                                                          ),
-
-                                     }
-
-                                 },
-                             } for transport in month.transport_monthly.all().order_by('-created_at')
-                         ]
-                         } for month in month_list
-                    ]
-                }
-                print(data)
-                return ApiResponse.success(data)
-            else:
+            if not year:
                 return ApiResponse.error('year required')
-        except Exception as e:
-            return ApiResponse.error(str(e))
 
+            # Barcha oylarni olish
+            month_list = Month.objects.filter(branch_id=branch_id, year=year).order_by('month')
+
+            # Transport-monthly ma'lumotlarini oldindan tayyorlash
+            transport_monthlies_prefetch = TransportMonthly.objects.annotate(
+                attendance_days=Count('transportattendance', filter=Q(transportattendance__is_present=True))
+            ).prefetch_related(
+                Prefetch(
+                    'transportattendance_set',
+                    queryset=TransportAttendance.objects.select_related('checked_by'),
+                    to_attr='attendance_list'
+                ),
+                Prefetch(
+                    'transportpayment_set',
+                    queryset=TransportPayment.objects.select_related('paid_by'),
+                    to_attr='payment_list'
+                )
+            )
+
+            # Oylarni alohida prefetch qilish
+            months = month_list.prefetch_related(
+                Prefetch('transport_monthly', queryset=transport_monthlies_prefetch, to_attr='prefetched_transports')
+            )
+
+            # Har bir oy uchun ma'lumotlarni tayyorlash
+            data = {"months": []}
+
+            for month in months:
+                # Oylik umumiy ma'lumotlar
+                month_data = {
+                    'id': month.id,
+                    'month_name': month.get_month_display(),
+                    "month_number": month.month,
+                    'is_closed': month.is_closed,
+                    'total_agreed_amount': month.get_total_agreed_amount(),
+                    'total_paid_amount': month.get_total_paid_amount(),
+                    'total_fuel_amount': month.get_total_fuel_amount(),
+                    'total_paid_advaced_amount': month.get_total_advaced_amount(),
+                    'total_paid_salry': month.get_totat_salary(),
+                    'total_paid_other': month.get_totat_other(),
+                    'related_transport': []
+                }
+
+                # Har bir transport uchun ma'lumotlar tayyorlash
+                for transport in month.prefetched_transports:
+                    # To'lovlar uchun ma'lumotlar
+                    advance_sum = sum(p.amount for p in transport.payment_list if p.payment_type == 'ADVANCE') or 0
+                    salary_sum = sum(p.amount for p in transport.payment_list if p.payment_type == 'SALARY') or 0
+                    other_sum = sum(p.amount for p in transport.payment_list if p.payment_type == 'OTHER') or 0
+
+                    # Davomat kunlari
+                    attendance_count = len([a for a in transport.attendance_list if a.is_present])
+
+                    # Umumiy yig'ilishi kerak summa
+                    total_earned = attendance_count * transport.agreed_amount
+
+                    # To'lovlar ma'lumotlari
+                    payments_data = [{
+                        'id': payment.id,
+                        'amount': payment.amount,
+                        'type': payment.payment_type,
+                        'payment_date': payment.payment_date,
+                        'notes': payment.notes,
+                        'paid_by': payment.paid_by.name if payment.paid_by else None,
+                    } for payment in transport.payment_list]
+
+                    # Davomat ma'lumotlari
+                    attendance_data = [{
+                        "attendance_id": day.id,
+                        'date': day.date,
+                        'is_present': day.is_present,
+                        'fuel_amount': day.fuel_amount,
+                        'checked_by': day.checked_by.name if day.checked_by else None,
+                    } for day in transport.attendance_list]
+
+                    # Transport ma'lumotini qo'shish
+                    transport_data = {
+                        'transport_monthly': transport.id,
+                        'transport_id': transport.transport_id,
+                        'transport_model': transport.transport.name,
+                        'transport_code': transport.transport.state_number,
+                        'driver_name': transport.transport.driver_name,
+                        'agreed_amount': transport.agreed_amount,
+                        'total_paid': transport.total_paid,
+                        'is_active': transport.is_active,
+                        'total_fuel': transport.total_fuel,
+                        'total_attandance': attendance_count,
+                        'remain': transport.get_remaining_amount(),
+                        'payments': payments_data,
+                        'attandance': {
+                            'days': attendance_data,
+                            'some_calculations': {
+                                'attendance_count': attendance_count,
+                                'total_earned': total_earned,
+                                'total_advance': advance_sum,
+                                'total_payed': salary_sum,
+                                'other': other_sum,
+                                'total_remaing': total_earned - (advance_sum + salary_sum + other_sum),
+                            }
+                        },
+                    }
+
+                    month_data['related_transport'].append(transport_data)
+
+                # Oyni natijaga qo'shish
+                data['months'].append(month_data)
+
+            return ApiResponse.success(data)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            return ApiResponse.error(str(e))
 
 class TransporConnectMonth(BaseTransportView):
     """Transport oylik ma'lumotlari ro'yxatini ko'rish va yaratish"""
