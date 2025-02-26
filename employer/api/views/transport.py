@@ -435,14 +435,17 @@ class TransportCRUDView(APIView):
                         })
 
                     # To'lovlar statistikasi
-                    advance_sum = payments.filter(payment_type='ADVANCE').aggregate(sum=Sum('amount'))['sum'] or 0
-                    salary_sum = payments.filter(payment_type='SALARY').aggregate(sum=Sum('amount'))['sum'] or 0
-                    other_sum = payments.filter(payment_type='OTHER').aggregate(sum=Sum('amount'))['sum'] or 0
+                    advance_sum = payments.filter(payment_type='ADVANCE').aggregate(sum=Sum('amount'))[
+                                      'sum'] or Decimal('0')
+                    salary_sum = payments.filter(payment_type='SALARY').aggregate(sum=Sum('amount'))['sum'] or Decimal(
+                        '0')
+                    other_sum = payments.filter(payment_type='OTHER').aggregate(sum=Sum('amount'))['sum'] or Decimal(
+                        '0')
 
                     # Davomat statistikasi
                     present_days = attendances.filter(is_present=True).count()
                     absent_days = attendances.filter(is_present=False).count()
-                    total_fuel = attendances.aggregate(sum=Sum('fuel_amount'))['sum'] or 0
+                    total_fuel = attendances.aggregate(sum=Sum('fuel_amount'))['sum'] or Decimal('0')
 
                     # Oy ma'lumotlarini to'ldirish
                     monthly_info = {
@@ -465,7 +468,7 @@ class TransportCRUDView(APIView):
                             'present_days': present_days,
                             'absent_days': absent_days,
                             'total_days': present_days + absent_days,
-                            'total_earned': present_days * tm.agreed_amount,
+                            'total_earned':  Decimal(str(present_days)) * (tm.agreed_amount or Decimal('0')),
                             'total_fuel': total_fuel,
                         },
 
