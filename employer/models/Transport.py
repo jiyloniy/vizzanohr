@@ -243,9 +243,8 @@ class TransportPayment(models.Model):
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
-        # To'lov qo'shilganda umumiy sumani yangilash
-        # Bu PostgreSQL triggerlar orqali avtomatik ravishda yangilanadi
-        # self.transport_monthly.update_totals()
+
+        self.transport_monthly.update_totals()
 
     class Meta:
         db_table = 'transport_payment'

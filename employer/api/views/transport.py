@@ -100,6 +100,17 @@ class ByYearDeteil(BaseTransportView):
                                  'total_fuel': transport.total_fuel,
                                  'total_attandance': transport.get_attendance_days(),
                                  'remain': transport.get_remaining_amount(),
+                                 'payments':[
+                                     {
+                                         'id':paymeny.id,
+                                         'amount':paymeny.amount,
+                                         'type':paymeny.payment_type,
+                                         'payment_date':paymeny.payment_date,
+                                         'notes':paymeny.notes,
+                                         'paid_by':paymeny.paid_by.name,
+
+                                     } for paymeny in transport.transportpayment_set.all()
+                                 ],
                                  'attandance': {
                                      'days': [
                                          {
