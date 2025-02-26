@@ -96,7 +96,7 @@ class Transport(models.Model):
             balance += summa * mont.agreed_amount
             # benzin pulini hisoblash
             oil = TransportAttendance.objects.filter(transport_monthly=mont, is_present=True).aggregate(
-                total_fuel=Sum('fuel_amount'))['total_fuel']
+                total_fuel=Sum('fuel_amount'))['total_fuel'] or 0  # Bu qator o'zgartirildi
             balance += oil
         return balance
 
