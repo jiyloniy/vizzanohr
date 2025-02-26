@@ -255,3 +255,5 @@ class TransportPaymentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("To'lov summasi musbat bo'lishi kerak")
 
         return data
+
+

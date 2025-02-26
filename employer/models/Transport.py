@@ -92,10 +92,11 @@ class Transport(models.Model):
         """Transport barcha vaqtlardagi umumiy daromadi"""
         balance = 0
         for mont in self.transportmonthly_set.all():
-            summa = TransportAttendance.objects.filter(transport_monthly=mont,is_present=True).count()
+            summa = TransportAttendance.objects.filter(transport_monthly=mont, is_present=True).count()
             balance += summa * mont.agreed_amount
             # benzin pulini hisoblash
-            oil = TransportAttendance.objects.filter(transport_monthly=mont,is_present=True).aggregate(total_fuel = Sum('fuel_amount'))['total_fuel']
+            oil = TransportAttendance.objects.filter(transport_monthly=mont, is_present=True).aggregate(
+                total_fuel=Sum('fuel_amount'))['total_fuel']
             balance += oil
         return balance
 

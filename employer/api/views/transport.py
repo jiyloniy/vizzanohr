@@ -3,6 +3,7 @@ from datetime import datetime
 from django.db import transaction, models
 from django.db.models import Sum, Count, F
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -11,7 +12,7 @@ from authenticate.roles import TransportRole
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
 from employer.api.serializer.transport import MonthSerializer, TransportMonthlySerializer, \
-    TransportAttendanceSerializer, TransportSerializer
+    TransportAttendanceSerializer, TransportSerializer, TransportPaymentSerializer
 from employer.models.Transport import Month, TransportAttendance, TransportPayment, TransportMonthly, Transport
 
 
@@ -90,7 +91,7 @@ class ByYearDeteil(BaseTransportView):
                                  'transport_monthly': transport.id,
                                  'transport_id': transport.transport_id,
                                  'transport_model': transport.transport.name,
-                                 'transport_code':transport.transport.state_number,
+                                 'transport_code': transport.transport.state_number,
                                  'driver_name': transport.transport.driver_name,
                                  'agreed_amount': transport.agreed_amount,
                                  'total_paid': transport.total_paid,
@@ -227,6 +228,8 @@ class TransporConnectMonth(BaseTransportView):
             import traceback
             traceback.print_exc()
             return ApiResponse.error(str(e))
+
+
 class TransportAttendanceView(BaseTransportView):
     """Transport davomat ma'lumotlari uchun POST va PATCH metodlari"""
 
@@ -548,5 +551,499 @@ class TransportCRUDView(APIView):
                 serializer.save()
                 return ApiResponse.success(serializer.data)
             return ApiResponse.error(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+
+class BaseTransportView(APIView):
+    """Barcha transport view'lari uchun umumiy class"""
+    permission_classes = [TransportRole]
+    authentication_classes = [PHPJWTAuthentication]
+
+    def check_branch_access(self, request, obj_branch_id):
+        """
+        Filial huquqlarini tekshirish
+
+        request: so'rov
+        obj_branch_id: tekshirilayotgan obyekt filial id'si
+        """
+        if obj_branch_id != request.branch_id:
+            return False
+        return True
+
+
+class TransportPaymentCreateView(BaseTransportView):
+    """Transport uchun to'lov yaratish"""
+
+    @transaction.atomic
+    def post(self, request):
+        """
+        Transport uchun yangi to'lov yaratish.
+        To'lov turlarini (ADVANCE, SALARY, OTHER) belgilash mumkin.
+        """
+        try:
+            data = request.data
+
+            # TransportMonthly mavjudligini tekshirish
+            transport_monthly_id = data.get('transport_monthly')
+            if not transport_monthly_id:
+                return ApiResponse.error(
+                    "transport_monthly maydoni talab qilinadi",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            transport_monthly = get_object_or_404(TransportMonthly, pk=transport_monthly_id)
+
+            # Filial tekshirish
+            if not self.check_branch_access(request, transport_monthly.month.branch_id):
+                return ApiResponse.error(
+                    "Faqat o'z filialingiz ma'lumotlarini o'zgartirishingiz mumkin",
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            # Oy yopilgan bo'lsa, to'lov qo'shib bo'lmaydi
+            if transport_monthly.month.is_closed:
+                return ApiResponse.error(
+                    "Yopilgan oyga to'lov qo'shib bo'lmaydi",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # To'lovchi (paid_by) ga joriy foydalanuvchini biriktirish
+            data['paid_by'] = request.user.employee.id if hasattr(request.user, 'employee') else None
+
+            # Sanani tekshirish va berish
+            if not data.get('payment_date'):
+                data['payment_date'] = timezone.now().date()
+
+            serializer = TransportPaymentSerializer(data=data)
+            if serializer.is_valid():
+                payment = serializer.save()
+
+                # Umumiy to'langanlar summasi yangilash
+                transport_monthly.update_totals()
+
+                return ApiResponse.success(
+                    TransportPaymentSerializer(payment).data,
+                    message="To'lov muvaffaqiyatli qo'shildi"
+                )
+
+            return ApiResponse.error(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+    @transaction.atomic
+    def patch(self, request, pk):
+            """
+            Transport to'lovini qisman yangilash.
+            Faqat quyidagi maydonlarni o'zgartirish mumkin:
+            - amount (summa)
+            - payment_type (to'lov turi)
+            - payment_date (to'lov sanasi)
+            - notes (izohlar)
+            """
+            try:
+                payment = get_object_or_404(TransportPayment, pk=pk)
+
+                # Filial tekshirish
+                if not self.check_branch_access(request, payment.transport_monthly.month.branch_id):
+                    return ApiResponse.error(
+                        "Faqat o'z filialingiz ma'lumotlarini o'zgartirishingiz mumkin",
+                        status=status.HTTP_403_FORBIDDEN
+                    )
+
+                # Oy yopilgan bo'lsa, yangilash mumkin emas
+                if payment.transport_monthly.month.is_closed:
+                    return ApiResponse.error(
+                        "Yopilgan oyga tegishli to'lovlarni o'zgartirish mumkin emas",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+                data = request.data.copy()
+
+                # Faqat ruxsat etilgan maydonlarni olib qolish
+                allowed_fields = ['amount', 'payment_type', 'payment_date', 'notes']
+                data_to_update = {k: v for k, v in data.items() if k in allowed_fields}
+
+                # Agar bo'sh bo'lsa, xatolik qaytarish
+                if not data_to_update:
+                    return ApiResponse.error(
+                        "O'zgartirish uchun to'g'ri maydonlarni kiriting (amount, payment_type, payment_date, notes)",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+                serializer = TransportPaymentSerializer(payment, data=data_to_update, partial=True)
+
+                if serializer.is_valid():
+                    updated_payment = serializer.save()
+
+                    # To'lovchi (paid_by) ga joriy foydalanuvchini biriktirish
+                    if hasattr(request.user, 'employee'):
+                        updated_payment.paid_by = request.user.employee
+                        updated_payment.save()
+
+                    # Umumiy to'langanlar summasi yangilash
+                    payment.transport_monthly.update_totals()
+
+                    return ApiResponse.success(
+                        TransportPaymentSerializer(updated_payment).data,
+                        message="To'lov muvaffaqiyatli yangilandi"
+                    )
+
+                return ApiResponse.error(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+            except Exception as e:
+                return ApiResponse.error(str(e))
+
+    @transaction.atomic
+    def delete(self, request, pk):
+        """
+        Transport to'lovini o'chirish.
+        To'lov faqat unga tegishli oy yopilmagan bo'lsagina o'chirilishi mumkin.
+        """
+        try:
+            payment = get_object_or_404(TransportPayment, pk=pk)
+
+            # Filial tekshirish
+            if not self.check_branch_access(request, payment.transport_monthly.month.branch_id):
+                return ApiResponse.error(
+                    "Faqat o'z filialingiz ma'lumotlarini o'zgartirishingiz mumkin",
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            # Oy yopilgan bo'lsa, o'chirish mumkin emas
+            if payment.transport_monthly.month.is_closed:
+                return ApiResponse.error(
+                    "Yopilgan oyga tegishli to'lovlarni o'chirish mumkin emas",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Oxirgi o'zgartirilgan payment ma'lumotlarini saqlab qo'yish
+            transport_monthly = payment.transport_monthly
+            payment_data = TransportPaymentSerializer(payment).data
+
+            # To'lovni o'chirish
+            payment.delete()
+
+            # Umumiy to'langanlar summasini yangilash
+            transport_monthly.update_totals()
+
+            return ApiResponse.success(
+                {
+                    "deleted_payment": payment_data,
+                    "transport_monthly_id": transport_monthly.id,
+                    "remaining_payments_count": transport_monthly.transportpayment_set.count()
+                },
+                message="To'lov muvaffaqiyatli o'chirildi"
+            )
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+class MonthCloseView(BaseTransportView):
+    """Oyni yopish/ochish"""
+
+    @transaction.atomic
+    def patch(self, request, pk):
+        """
+        Oyni yopish yoki ochish.
+        Oy yopilgandan so'ng, unga tegishli ma'lumotlarni
+        o'zgartirish mumkin bo'lmaydi.
+        """
+        try:
+            month = get_object_or_404(Month, pk=pk)
+
+            # Filial tekshirish
+            if not self.check_branch_access(request, month.branch_id):
+                return ApiResponse.error(
+                    "Faqat o'z filialingiz oylarini yopishingiz mumkin",
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            # is_closed qiymatini o'zgartirish
+            current_status = month.is_closed
+            month.is_closed = not current_status
+            month.save()
+
+            action = "yopildi" if month.is_closed else "ochildi"
+
+            return ApiResponse.success(
+                MonthSerializer(month).data,
+                message=f"Oy muvaffaqiyatli {action}"
+            )
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+
+class TransportAnnualStatisticsView(BaseTransportView):
+    """Yillar kesimida transport statistikasi"""
+
+    def get(self, request, year=None):
+        """
+        Yil bo'yicha transport statistikasini qaytaradi.
+        Agar yil ko'rsatilmasa, joriy yil qabul qilinadi.
+        """
+        try:
+            if not year:
+                year = timezone.now().year
+
+            # Filial bo'yicha filtrlash
+            branch_id = request.branch_id
+
+            # Yil bo'yicha oylarni olish
+            months = Month.objects.filter(
+                year=year,
+                branch_id=branch_id
+            ).order_by('month')
+
+            if not months.exists():
+                return ApiResponse.success(
+                    {"detail": f"{year} yil uchun ma'lumotlar topilmadi"},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            # Natija uchun bo'sh dict yaratish
+            result = {
+                "year": year,
+                "total_stats": {
+                    "total_transport_count": 0,
+                    "total_agreed_amount": 0,
+                    "total_paid_amount": 0,
+                    "total_fuel_amount": 0,
+                    "total_advance_amount": 0,
+                    "total_salary_amount": 0,
+                    "total_other_amount": 0,
+                },
+                "monthly_stats": []
+            }
+
+            # Har bir oy uchun statistika
+            for month in months:
+                month_stats = {
+                    "month": month.month,
+                    "month_name": month.get_month_display() if hasattr(month, 'get_month_display') else dict(
+                        Month.MONTH_CHOICES).get(month.month),
+                    "is_closed": month.is_closed,
+                    "transport_count": month.get_transport_count(),
+                    "agreed_amount": float(month.get_total_agreed_amount()),
+                    "paid_amount": float(month.get_total_paid_amount()),
+                    "fuel_amount": float(month.get_total_fuel_amount()),
+                    "advance_amount": float(month.get_total_advaced_amount()),
+                    "salary_amount": float(month.get_totat_salary()),
+                    "other_amount": float(month.get_totat_other()),
+                }
+
+                # Umumiy statistikaga qo'shish
+                result["total_stats"]["total_transport_count"] += month_stats["transport_count"]
+                result["total_stats"]["total_agreed_amount"] += month_stats["agreed_amount"]
+                result["total_stats"]["total_paid_amount"] += month_stats["paid_amount"]
+                result["total_stats"]["total_fuel_amount"] += month_stats["fuel_amount"]
+                result["total_stats"]["total_advance_amount"] += month_stats["advance_amount"]
+                result["total_stats"]["total_salary_amount"] += month_stats["salary_amount"]
+                result["total_stats"]["total_other_amount"] += month_stats["other_amount"]
+
+                result["monthly_stats"].append(month_stats)
+
+            # Transport turlari bo'yicha statistika
+            transport_types = Transport.objects.filter(
+                branch_id=branch_id,
+                transportmonthly__month__year=year
+            ).values('name').annotate(
+                count=Count('id', distinct=True)
+            )
+
+            result["transport_types"] = list(transport_types)
+
+            return ApiResponse.success(result)
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+
+class TransportMonthlyStatisticsView(BaseTransportView):
+    """Bitta oy uchun transport statistikasi"""
+
+    def get(self, request, month_id):
+        """
+        Bir oy uchun batafsil transport statistikasini qaytaradi.
+        """
+        try:
+            month = get_object_or_404(Month, pk=month_id)
+
+            # Filial tekshirish
+            if not self.check_branch_access(request, month.branch_id):
+                return ApiResponse.error(
+                    "Faqat o'z filialingiz ma'lumotlarini ko'rishingiz mumkin",
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            transport_monthly_list = TransportMonthly.objects.filter(
+                month=month
+            ).select_related('transport')
+
+            # Umumiy statistika
+            total_stats = {
+                "total_transport_count": transport_monthly_list.count(),
+                "total_agreed_amount": 0,
+                "total_paid_amount": 0,
+                "total_fuel_amount": 0,
+                "total_advance_amount": 0,
+                "total_salary_amount": 0,
+                "total_other_amount": 0,
+                "total_attendance_days": 0,
+            }
+
+            # Har bir transport uchun statistika
+            transport_stats = []
+
+            for tm in transport_monthly_list:
+                # To'lov turlari bo'yicha summalar
+                payments = TransportPayment.objects.filter(transport_monthly=tm)
+                advance_amount = payments.filter(payment_type='ADVANCE').aggregate(total=Sum('amount'))['total'] or 0
+                salary_amount = payments.filter(payment_type='SALARY').aggregate(total=Sum('amount'))['total'] or 0
+                other_amount = payments.filter(payment_type='OTHER').aggregate(total=Sum('amount'))['total'] or 0
+
+                # Davomat kunlari
+                attendance_days = tm.get_attendance_days()
+
+                transport_stat = {
+                    "transport_id": tm.transport.id,
+                    "transport_name": tm.transport.name,
+                    "driver_name": tm.transport.driver_name,
+                    "state_number": tm.transport.state_number,
+                    "region": tm.transport.region,
+                    "capacity": tm.transport.capacity,
+                    "agreed_amount": float(tm.agreed_amount),
+                    "paid_amount": float(tm.total_paid),
+                    "fuel_amount": float(tm.total_fuel),
+                    "advance_amount": float(advance_amount),
+                    "salary_amount": float(salary_amount),
+                    "other_amount": float(other_amount),
+                    "attendance_days": attendance_days,
+                    "remaining_amount": float(tm.get_remaining_amount()),
+                }
+
+                transport_stats.append(transport_stat)
+
+                # Umumiy statistikaga qo'shish
+                total_stats["total_agreed_amount"] += transport_stat["agreed_amount"]
+                total_stats["total_paid_amount"] += transport_stat["paid_amount"]
+                total_stats["total_fuel_amount"] += transport_stat["fuel_amount"]
+                total_stats["total_advance_amount"] += transport_stat["advance_amount"]
+                total_stats["total_salary_amount"] += transport_stat["salary_amount"]
+                total_stats["total_other_amount"] += transport_stat["other_amount"]
+                total_stats["total_attendance_days"] += attendance_days
+
+            # Natija
+            result = {
+                "month": {
+                    "id": month.id,
+                    "year": month.year,
+                    "month": month.month,
+                    "month_name": month.get_month_display() if hasattr(month, 'get_month_display') else dict(
+                        Month.MONTH_CHOICES).get(month.month),
+                    "is_closed": month.is_closed
+                },
+                "total_stats": total_stats,
+                "transport_stats": transport_stats
+            }
+
+            return ApiResponse.success(result)
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+
+class TransportTrendsView(BaseTransportView):
+    """Transport xarajatlari trendlari"""
+
+    def get(self, request):
+        """
+        So'nggi 12 oy uchun transport xarajatlari trendlarini qaytaradi.
+        """
+        try:
+            branch_id = request.branch_id
+
+            # Oxirgi 12 oyni olish
+            current_date = timezone.now().date()
+            start_date = current_date.replace(day=1,
+                                              month=current_date.month - 11 if current_date.month > 11 else current_date.month + 1,
+                                              year=current_date.year - 1 if current_date.month <= 11 else current_date.year)
+
+            months = Month.objects.filter(
+                branch_id=branch_id,
+                year__gte=start_date.year,
+                month__gte=start_date.month if start_date.year == current_date.year else 1
+            ).order_by('year', 'month')[:12]
+
+            if not months.exists():
+                return ApiResponse.success(
+                    {"detail": "Trend ma'lumotlari topilmadi"},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            # Natija uchun bo'sh list
+            trends = []
+
+            # Transport turlari bo'yicha statistika
+            transport_types = {}
+
+            for month in months:
+                month_data = {
+                    "year": month.year,
+                    "month": month.month,
+                    "month_name": month.get_month_display() if hasattr(month, 'get_month_display') else dict(
+                        Month.MONTH_CHOICES).get(month.month),
+                    "transport_count": month.get_transport_count(),
+                    "agreed_amount": float(month.get_total_agreed_amount()),
+                    "paid_amount": float(month.get_total_paid_amount()),
+                    "fuel_amount": float(month.get_total_fuel_amount()),
+                    "advance_amount": float(month.get_total_advaced_amount()),
+                    "salary_amount": float(month.get_totat_salary()),
+                    "other_amount": float(month.get_totat_other()),
+                }
+
+                # Transport turlari bo'yicha statistika
+                month_transport_types = TransportMonthly.objects.filter(
+                    month=month
+                ).values(
+                    'transport__name'
+                ).annotate(
+                    count=Count('id')
+                )
+
+                for item in month_transport_types:
+                    transport_type = item['transport__name']
+                    if transport_type not in transport_types:
+                        transport_types[transport_type] = [0] * len(trends)
+
+                    # Joriy oy uchun qiymatni qo'shish
+                    transport_types[transport_type].append(item['count'])
+
+                # Avvalgi oylar uchun 0 qo'shish (agar bu transport turi topilmagan bo'lsa)
+                for transport_type in transport_types:
+                    if len(transport_types[transport_type]) < len(trends) + 1:
+                        transport_types[transport_type].append(0)
+
+                trends.append(month_data)
+
+            # Transport turlari ma'lumotlarini qayta formatlash
+            transport_types_data = [
+                {
+                    "name": transport_type,
+                    "data": counts
+                }
+                for transport_type, counts in transport_types.items()
+            ]
+
+            # Natija
+            result = {
+                "months": trends,
+                "transport_types": transport_types_data
+            }
+
+            return ApiResponse.success(result)
+
         except Exception as e:
             return ApiResponse.error(str(e))
