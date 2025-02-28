@@ -49,6 +49,20 @@ class MonthCreateView(BaseTransportView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
+    def get(self, request):
+        """Yangi oy yaratish"""
+        try:
+            months  = Month.objects.filter(branch_id=request.branch_id)
+            serializer = MonthSerializer(data=months, context={'request': request},many=True)
+
+
+
+            return Response(serializer.data)
+
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
 
 class YearsListView(BaseTransportView):
 
