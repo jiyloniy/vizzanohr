@@ -955,7 +955,7 @@ class TransportAnnualStatisticsView(BaseTransportView2):
                 fuel_plus_earnings = fuel_amount + driver_earnings
 
                 # Qoldiq qarzdorlik (ishlab topilgan - to'langan)
-                remaining_debt = driver_earnings - paid_amount
+                remaining_debt = fuel_plus_earnings - paid_amount
 
                 month_stats = {
                     "month": month.month,
