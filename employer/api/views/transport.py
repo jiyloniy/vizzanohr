@@ -92,7 +92,7 @@ class ByYearDeteil(BaseTransportView):
                     queryset=TransportPayment.objects.select_related('paid_by'),
                     to_attr='payment_list'
                 )
-            )
+            ).order_by('created_at')
 
             # Oylarni alohida prefetch qilish
             months = month_list.prefetch_related(
