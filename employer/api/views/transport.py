@@ -113,7 +113,7 @@ class ByYearDeteil(BaseTransportView):
                     'total_paid_amount': month.get_total_paid_amount(),
                     'total_fuel_amount': month.get_total_fuel_amount(),
                     'total_paid_advaced_amount': month.get_total_advaced_amount(),
-                    'total_paid_salry': month.get_totat_salary(),
+                    'total_paid_salary': month.get_totat_salary(),
                     'total_paid_other': month.get_totat_other(),
                     'related_transport': []
                 }
@@ -162,7 +162,7 @@ class ByYearDeteil(BaseTransportView):
                         'is_active': transport.is_active,
                         'total_fuel': transport.total_fuel,
                         'total_attandance': attendance_count,
-                        'poxxuy':total_fuel_conunt,
+                        'fuel_days':total_fuel_conunt,
                         'remain': transport.get_remaining_amount(),
                         'payments': payments_data,
                         'attandance': {
