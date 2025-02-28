@@ -1,3 +1,4 @@
+from calendar import monthrange
 from datetime import datetime
 from decimal import Decimal
 
@@ -1034,7 +1035,17 @@ class TransportMonthlyStatisticsView(BaseTransportView2):
                 "total_salary_amount": 0,
                 "total_other_amount": 0,
                 "total_attendance_days": 0,
+                "total_driver_earnings": 0,  # Haydovchilarning jami daromadi
+                "total_fuel_plus_earnings": 0,  # Benzin + daromad
+                "total_remaining_debt": 0,  # Qoldiq qarzdorlik
+                "total_avg_daily_payment": 0,  # O'rtacha kunlik to'lov
+                "total_avg_per_transport": 0,  # Transport boshiga o'rtacha to'lov
+                "total_attendance_percentage": 0,  # Davomat foizi
+                "total_payment_completion": 0,  # To'lovlar bajarilish foizi
             }
+
+            # Oyning kun soni (haqiqiy kalendar kunlar)
+            days_in_month = monthrange(month.year, month.month)[1]
 
             # Har bir transport uchun statistika
             transport_stats = []
@@ -1048,6 +1059,24 @@ class TransportMonthlyStatisticsView(BaseTransportView2):
 
                 # Davomat kunlari
                 attendance_days = tm.get_attendance_days()
+
+                # Haydovchi daromadi hisoblash (kelishilgan summa * kelgan kunlar)
+                driver_earnings = float(tm.agreed_amount) * attendance_days
+
+                # Benzin + daromad
+                fuel_plus_earnings = float(tm.total_fuel) + driver_earnings
+
+                # Qoldiq qarzdorlik
+                remaining_debt = fuel_plus_earnings - float(tm.total_paid)
+
+                # Kunlik o'rtacha to'lov
+                avg_daily_payment = float(tm.total_paid) / attendance_days if attendance_days > 0 else 0
+
+                # Davomat foizi
+                attendance_percentage = (attendance_days / days_in_month) * 100 if days_in_month > 0 else 0
+
+                # To'lovlar bajarilish foizi
+                payment_completion = (float(tm.total_paid) / driver_earnings) * 100 if driver_earnings > 0 else 0
 
                 transport_stat = {
                     "transport_id": tm.transport.id,
@@ -1064,6 +1093,14 @@ class TransportMonthlyStatisticsView(BaseTransportView2):
                     "other_amount": float(other_amount),
                     "attendance_days": attendance_days,
                     "remaining_amount": float(tm.get_remaining_amount()),
+                    "driver_earnings": driver_earnings,  # Haydovchi daromadi
+                    "fuel_plus_earnings": fuel_plus_earnings,  # Benzin + daromad
+                    "remaining_debt": remaining_debt,  # Qoldiq qarzdorlik
+                    "avg_daily_payment": avg_daily_payment,  # Kunlik o'rtacha to'lov
+                    "attendance_percentage": attendance_percentage,  # Davomat foizi
+                    "payment_completion": payment_completion,  # To'lovlar bajarilish foizi
+                    "fuel_per_day": float(tm.total_fuel) / attendance_days if attendance_days > 0 else 0,
+                    # Kunlik benzin xarajati
                 }
 
                 transport_stats.append(transport_stat)
@@ -1076,6 +1113,20 @@ class TransportMonthlyStatisticsView(BaseTransportView2):
                 total_stats["total_salary_amount"] += transport_stat["salary_amount"]
                 total_stats["total_other_amount"] += transport_stat["other_amount"]
                 total_stats["total_attendance_days"] += attendance_days
+                total_stats["total_driver_earnings"] += driver_earnings
+                total_stats["total_fuel_plus_earnings"] += fuel_plus_earnings
+                total_stats["total_remaining_debt"] += remaining_debt
+
+            # O'rtacha qiymatlarni hisoblash
+            transport_count = len(transport_stats)
+            if transport_count > 0:
+                total_stats["total_avg_daily_payment"] = total_stats["total_paid_amount"] / total_stats[
+                    "total_attendance_days"] if total_stats["total_attendance_days"] > 0 else 0
+                total_stats["total_avg_per_transport"] = total_stats["total_paid_amount"] / transport_count
+                total_stats["total_attendance_percentage"] = (total_stats["total_attendance_days"] / (
+                            days_in_month * transport_count)) * 100 if days_in_month > 0 else 0
+                total_stats["total_payment_completion"] = (total_stats["total_paid_amount"] / total_stats[
+                    "total_driver_earnings"]) * 100 if total_stats["total_driver_earnings"] > 0 else 0
 
             # Natija
             result = {
@@ -1085,7 +1136,8 @@ class TransportMonthlyStatisticsView(BaseTransportView2):
                     "month": month.month,
                     "month_name": month.get_month_display() if hasattr(month, 'get_month_display') else dict(
                         Month.MONTH_CHOICES).get(month.month),
-                    "is_closed": month.is_closed
+                    "is_closed": month.is_closed,
+                    "days_in_month": days_in_month,  # Oy kunlari soni
                 },
                 "total_stats": total_stats,
                 "transport_stats": transport_stats
@@ -1102,7 +1154,8 @@ class TransportTrendsView(BaseTransportView2):
 
     def get(self, request):
         """
-        So'nggi 12 oy uchun transport xarajatlari trendlarini qaytaradi.
+        So'nggi 12 oy uchun transport xarajatlari trendlarini qaytaradi
+        va kelajak uchun bashoratlar qo'shadi.
         """
         try:
             branch_id = request.branch_id
@@ -1128,22 +1181,104 @@ class TransportTrendsView(BaseTransportView2):
             # Natija uchun bo'sh list
             trends = []
 
+            # Qiymatlar uchun listlar (trend va bashorat uchun)
+            transport_counts = []
+            agreed_amounts = []
+            paid_amounts = []
+            fuel_amounts = []
+            advance_amounts = []
+            salary_amounts = []
+            other_amounts = []
+            driver_earnings = []
+            remaining_debts = []
+            attendance_days = []
+
             # Transport turlari bo'yicha statistika
             transport_types = {}
 
             for month in months:
+                # Oylik ma'lumotlarni olish
+                transport_count = month.get_transport_count()
+                agreed_amount = float(month.get_total_agreed_amount())
+                paid_amount = float(month.get_total_paid_amount())
+                fuel_amount = float(month.get_total_fuel_amount())
+                advance_amount = float(month.get_total_advaced_amount())
+                salary_amount = float(month.get_totat_salary())
+                other_amount = float(month.get_totat_other())
+
+                # Qo'shimcha statistikalar
+                # TransportMonthly obyektlarini olish
+                monthly_transports = TransportMonthly.objects.filter(month=month)
+
+                # Haydovchilar daromadi va qolgan qarzlar
+                month_driver_earnings = 0
+                month_remaining_debt = 0
+                month_attendance_days = 0
+
+                # Har bir transportdan ma'lumotlarni yig'ish
+                for tm in monthly_transports:
+                    attendance_days_count = tm.get_attendance_days()
+                    driver_earning = float(tm.agreed_amount) * attendance_days_count
+
+                    month_driver_earnings += driver_earning
+                    month_remaining_debt += (driver_earning - float(tm.total_paid))
+                    month_attendance_days += attendance_days_count
+
+                # Statistika listlariga qo'shish (trend tahlili uchun)
+                transport_counts.append(transport_count)
+                agreed_amounts.append(agreed_amount)
+                paid_amounts.append(paid_amount)
+                fuel_amounts.append(fuel_amount)
+                advance_amounts.append(advance_amount)
+                salary_amounts.append(salary_amount)
+                other_amounts.append(other_amount)
+                driver_earnings.append(month_driver_earnings)
+                remaining_debts.append(month_remaining_debt)
+                attendance_days.append(month_attendance_days)
+
+                # Effektivlik ko'rsatkichlari
+                efficiency_rate = month_driver_earnings / (fuel_amount + 0.001) if fuel_amount > 0 else 0
+                payment_rate = paid_amount / (month_driver_earnings + 0.001) * 100 if month_driver_earnings > 0 else 0
+                daily_rate = month_driver_earnings / (month_attendance_days + 0.001) if month_attendance_days > 0 else 0
+
+                # O'sish ko'rsatkichlari - avvalgi oyga nisbatan o'zgarish
+                prev_month_data = trends[-1] if trends else None
+                growth_rates = {}
+
+                if prev_month_data:
+                    for key in ['transport_count', 'agreed_amount', 'paid_amount', 'fuel_amount', 'driver_earnings']:
+                        prev_value = prev_month_data.get(key, 0)
+                        current_value = transport_count if key == 'transport_count' else agreed_amount if key == 'agreed_amount' else paid_amount if key == 'paid_amount' else fuel_amount if key == 'fuel_amount' else month_driver_earnings
+
+                        growth = current_value - prev_value
+                        growth_percent = (growth / (prev_value + 0.001)) * 100 if prev_value > 0 else 0
+
+                        growth_rates[f"{key}_growth"] = growth
+                        growth_rates[f"{key}_growth_percent"] = growth_percent
+                else:
+                    for key in ['transport_count', 'agreed_amount', 'paid_amount', 'fuel_amount', 'driver_earnings']:
+                        growth_rates[f"{key}_growth"] = 0
+                        growth_rates[f"{key}_growth_percent"] = 0
+
                 month_data = {
                     "year": month.year,
                     "month": month.month,
                     "month_name": month.get_month_display() if hasattr(month, 'get_month_display') else dict(
                         Month.MONTH_CHOICES).get(month.month),
-                    "transport_count": month.get_transport_count(),
-                    "agreed_amount": float(month.get_total_agreed_amount()),
-                    "paid_amount": float(month.get_total_paid_amount()),
-                    "fuel_amount": float(month.get_total_fuel_amount()),
-                    "advance_amount": float(month.get_total_advaced_amount()),
-                    "salary_amount": float(month.get_totat_salary()),
-                    "other_amount": float(month.get_totat_other()),
+                    "transport_count": transport_count,
+                    "agreed_amount": agreed_amount,
+                    "paid_amount": paid_amount,
+                    "fuel_amount": fuel_amount,
+                    "advance_amount": advance_amount,
+                    "salary_amount": salary_amount,
+                    "other_amount": other_amount,
+                    "driver_earnings": month_driver_earnings,  # Haydovchilar daromadi
+                    "remaining_debt": month_remaining_debt,  # Qolgan qarz
+                    "attendance_days": month_attendance_days,  # Kelgan kunlar
+                    "efficiency_rate": efficiency_rate,  # Effektivlik ko'rsatkichi (daromad/benzin)
+                    "payment_rate": payment_rate,  # To'lov ko'rsatkichi (to'langan/daromad)
+                    "daily_rate": daily_rate,  # Kunlik o'rtacha daromad
+                    **growth_rates  # O'sish ko'rsatkichlari
                 }
 
                 # Transport turlari bo'yicha statistika
@@ -1179,10 +1314,81 @@ class TransportTrendsView(BaseTransportView2):
                 for transport_type, counts in transport_types.items()
             ]
 
+            # Bashorat qilish (trend asosida)
+            predictions = {}
+
+            # Kelgusi 3 oy uchun bashorat
+            if len(trends) >= 3:  # Kamida 3 oy ma'lumotlari mavjud bo'lsa
+                # O'rtacha o'sish trendini hisoblash
+                def calculate_trend_prediction(data_list, periods=3):
+                    if len(data_list) < 3:
+                        return [data_list[-1]] * periods
+
+                    # So'nggi 3 oylik ma'lumotlar asosida
+                    recent_values = data_list[-3:]
+
+                    # O'rtacha o'sish
+                    avg_growth = sum(
+                        [recent_values[i] - recent_values[i - 1] for i in range(1, len(recent_values))]) / (
+                                             len(recent_values) - 1)
+
+                    # Kelgusi oylar bashorati
+                    last_value = recent_values[-1]
+                    predictions = []
+
+                    for i in range(periods):
+                        next_value = last_value + avg_growth
+                        predictions.append(max(0, next_value))  # Manfiy qiymatlarni oldini olish
+                        last_value = next_value
+
+                    return predictions
+
+                # Har bir ko'rsatkich uchun bashorat
+                predictions["transport_count"] = calculate_trend_prediction(transport_counts)
+                predictions["agreed_amount"] = calculate_trend_prediction(agreed_amounts)
+                predictions["paid_amount"] = calculate_trend_prediction(paid_amounts)
+                predictions["fuel_amount"] = calculate_trend_prediction(fuel_amounts)
+                predictions["driver_earnings"] = calculate_trend_prediction(driver_earnings)
+                predictions["remaining_debt"] = calculate_trend_prediction(remaining_debts)
+
+                # O'rtacha ko'rsatkichlar
+                predictions["avg_monthly_paid"] = sum(paid_amounts) / len(paid_amounts)
+                predictions["avg_monthly_fuel"] = sum(fuel_amounts) / len(fuel_amounts)
+                predictions["avg_monthly_earnings"] = sum(driver_earnings) / len(driver_earnings)
+
+                # Mavsumiy trendlar (o'xshash oylar uchun taqqoslash)
+                current_month = current_date.month
+                seasonal_trends = {}
+
+                for i, month_data in enumerate(trends):
+                    month_num = month_data["month"]
+                    if abs(month_num - current_month) == 0 or abs(
+                            month_num - current_month) == 12:  # Joriy oy bilan bir xil
+                        seasonal_trends["this_month_last_year"] = month_data
+                    elif abs(month_num - current_month) == 3 or abs(month_num - current_month) == 9:  # 3 oy farq
+                        seasonal_trends["three_months_diff"] = month_data
+                    elif abs(month_num - current_month) == 6:  # 6 oy farq
+                        seasonal_trends["six_months_diff"] = month_data
+
+                predictions["seasonal_trends"] = seasonal_trends
+
             # Natija
             result = {
                 "months": trends,
-                "transport_types": transport_types_data
+                "transport_types": transport_types_data,
+                "predictions": predictions,
+                "trends_analysis": {
+                    "transport_count_trend": "increasing" if transport_counts[-1] > transport_counts[
+                        0] else "decreasing" if transport_counts[-1] < transport_counts[0] else "stable",
+                    "paid_amount_trend": "increasing" if paid_amounts[-1] > paid_amounts[0] else "decreasing" if
+                    paid_amounts[-1] < paid_amounts[0] else "stable",
+                    "fuel_amount_trend": "increasing" if fuel_amounts[-1] > fuel_amounts[0] else "decreasing" if
+                    fuel_amounts[-1] < fuel_amounts[0] else "stable",
+                    "earnings_trend": "increasing" if driver_earnings[-1] > driver_earnings[0] else "decreasing" if
+                    driver_earnings[-1] < driver_earnings[0] else "stable",
+                    "debt_trend": "increasing" if remaining_debts[-1] > remaining_debts[0] else "decreasing" if
+                    remaining_debts[-1] < remaining_debts[0] else "stable",
+                }
             }
 
             return ApiResponse.success(result)
