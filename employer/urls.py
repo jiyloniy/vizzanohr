@@ -16,7 +16,7 @@ urlpatterns = [
         AttendanceStatisticsView.as_view(),
         name='branch-statistics'
     ),
-path(
+    path(
         'statisticsgroup/',
         GroupStatisticsView.as_view(),
         name='branch-statistics'

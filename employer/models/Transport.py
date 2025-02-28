@@ -138,6 +138,7 @@ class TransportMonthly(models.Model):
         """Qolgan to'lanishi kerak summa"""
         return total_remain
 
+
     def get_attendance_days(self):
         """Haydovchi kelgan kunlar soni"""
         return self.transportattendance_set.filter(is_present=True).count()
