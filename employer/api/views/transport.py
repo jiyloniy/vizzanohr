@@ -158,7 +158,7 @@ class ByYearDeteil(BaseTransportView):
                         'transport_code': transport.transport.state_number,
                         'driver_name': transport.transport.driver_name,
                         'agreed_amount': transport.agreed_amount,
-                        'total_paid': transport.total_paid,
+                            'total_paid': transport.total_paid,
                         'is_active': transport.is_active,
                         'total_fuel': transport.total_fuel,
                         'total_attandance': attendance_count,
@@ -173,7 +173,7 @@ class ByYearDeteil(BaseTransportView):
                                 'total_advance': advance_sum,
                                 'total_payed': salary_sum,
                                 'other': other_sum,
-                                'total_remaing': total_earned - (advance_sum + salary_sum + other_sum),
+                                'total_remaing': (total_earned + transport.total_fuel) - (advance_sum + salary_sum + other_sum),
                             }
                         },
                     }
