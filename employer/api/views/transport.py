@@ -162,7 +162,7 @@ class ByYearDeteil(BaseTransportView):
                         'is_active': transport.is_active,
                         'total_fuel': transport.total_fuel,
                         'total_attandance': attendance_count,
-                        'total_fuel_conunt_count':total_fuel_conunt,
+                        'poxxuy':total_fuel_conunt,
                         'remain': transport.get_remaining_amount(),
                         'payments': payments_data,
                         'attandance': {
