@@ -928,24 +928,49 @@ class TransportAnnualStatisticsView(BaseTransportView2):
                     "total_advance_amount": 0,
                     "total_salary_amount": 0,
                     "total_other_amount": 0,
+                    "total_driver_earnings": 0,  # Haydovchilar umumiy ishlab topgan pul
+                    "total_fuel_plus_earnings": 0,  # Benzin + haydovchilar ishlab topgan pul
+                    "total_remaining_debt": 0  # Qoldiq qarzdorlik
                 },
                 "monthly_stats": []
             }
 
             # Har bir oy uchun statistika
             for month in months:
+                # Asosiy statistikalarni olish
+                transport_count = month.get_transport_count()
+                agreed_amount = float(month.get_total_agreed_amount())
+                paid_amount = float(month.get_total_paid_amount())
+                fuel_amount = float(month.get_total_fuel_amount())
+                advance_amount = float(month.get_total_advaced_amount())
+                salary_amount = float(month.get_totat_salary())
+                other_amount = float(month.get_totat_other())
+
+                # Qo'shimcha statistikalarni hisoblash
+                # Haydovchilar ishlab topgan pul - kelishilgan summa asosida
+                driver_earnings = agreed_amount
+
+                # Benzin + haydovchilar ishlab topgan pul
+                fuel_plus_earnings = fuel_amount + driver_earnings
+
+                # Qoldiq qarzdorlik (ishlab topilgan - to'langan)
+                remaining_debt = driver_earnings - paid_amount
+
                 month_stats = {
                     "month": month.month,
                     "month_name": month.get_month_display() if hasattr(month, 'get_month_display') else dict(
                         Month.MONTH_CHOICES).get(month.month),
                     "is_closed": month.is_closed,
-                    "transport_count": month.get_transport_count(),
-                    "agreed_amount": float(month.get_total_agreed_amount()),
-                    "paid_amount": float(month.get_total_paid_amount()),
-                    "fuel_amount": float(month.get_total_fuel_amount()),
-                    "advance_amount": float(month.get_total_advaced_amount()),
-                    "salary_amount": float(month.get_totat_salary()),
-                    "other_amount": float(month.get_totat_other()),
+                    "transport_count": transport_count,
+                    "agreed_amount": agreed_amount,
+                    "paid_amount": paid_amount,
+                    "fuel_amount": fuel_amount,
+                    "advance_amount": advance_amount,
+                    "salary_amount": salary_amount,
+                    "other_amount": other_amount,
+                    "driver_earnings": driver_earnings,  # Haydovchilar ishlab topgan pul
+                    "fuel_plus_earnings": fuel_plus_earnings,  # Benzin + haydovchilar ishlab topgan pul
+                    "remaining_debt": remaining_debt  # Qoldiq qarzdorlik
                 }
 
                 # Umumiy statistikaga qo'shish
@@ -956,6 +981,9 @@ class TransportAnnualStatisticsView(BaseTransportView2):
                 result["total_stats"]["total_advance_amount"] += month_stats["advance_amount"]
                 result["total_stats"]["total_salary_amount"] += month_stats["salary_amount"]
                 result["total_stats"]["total_other_amount"] += month_stats["other_amount"]
+                result["total_stats"]["total_driver_earnings"] += month_stats["driver_earnings"]
+                result["total_stats"]["total_fuel_plus_earnings"] += month_stats["fuel_plus_earnings"]
+                result["total_stats"]["total_remaining_debt"] += month_stats["remaining_debt"]
 
                 result["monthly_stats"].append(month_stats)
 
