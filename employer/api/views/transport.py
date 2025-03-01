@@ -54,8 +54,7 @@ class MonthCreateView(BaseTransportView):
         """Yangi oy yaratish"""
         try:
             months  = Month.objects.filter(branch_id=request.branch_id).all()
-            months  = Month.objects.filter(branch_id=request.branch_id).all()
-            serializer = MonthSerializer(data=months, context={'request': request},many=True)
+            serializer = MonthSerializer(months,many=True)
 
 
 
