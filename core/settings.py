@@ -21,6 +21,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'drf_yasg',
     'employer',
+    'oshxona',
     'user',
     'authenticate'
 ]

@@ -1154,27 +1154,28 @@ class TransportTrendsView(BaseTransportView2):
 
     def get(self, request):
         """
-        So'nggi 12 oy uchun transport xarajatlari trendlarini qaytaradi
+        Berilgan yil uchun transport xarajatlari trendlarini qaytaradi
         va kelajak uchun bashoratlar qo'shadi.
         """
         try:
             branch_id = request.branch_id
 
-            # Oxirgi 12 oyni olish
-            current_date = timezone.now().date()
-            start_date = current_date.replace(day=1,
-                                              month=current_date.month - 11 if current_date.month > 11 else current_date.month + 1,
-                                              year=current_date.year - 1 if current_date.month <= 11 else current_date.year)
+            # So'rovdan yilni olish (agar berilmagan bo'lsa, joriy yilni ishlatish)
+            requested_year = request.query_params.get('year')
+            if requested_year:
+                requested_year = int(requested_year)
+            else:
+                requested_year = timezone.now().year
 
+            # Berilgan yil uchun barcha oylarni olish
             months = Month.objects.filter(
                 branch_id=branch_id,
-                year__gte=start_date.year,
-                month__gte=start_date.month if start_date.year == current_date.year else 1
-            ).order_by('year', 'month')[:12]
+                year=requested_year
+            ).order_by('month')
 
             if not months.exists():
                 return ApiResponse.success(
-                    {"detail": "Trend ma'lumotlari topilmadi"},
+                    {"detail": f"{requested_year} yil uchun ma'lumotlar topilmadi"},
                     status=status.HTTP_404_NOT_FOUND
                 )
 
@@ -1343,28 +1344,62 @@ class TransportTrendsView(BaseTransportView2):
 
                     return predictions
 
+                # Yilning qolgan oylari uchun bashorat (agar 12 oydan kam bo'lsa)
+                remaining_months = 12 - len(trends)
+                prediction_periods = min(3, remaining_months) if remaining_months > 0 else 3
+
                 # Har bir ko'rsatkich uchun bashorat
-                predictions["transport_count"] = calculate_trend_prediction(transport_counts)
-                predictions["agreed_amount"] = calculate_trend_prediction(agreed_amounts)
-                predictions["paid_amount"] = calculate_trend_prediction(paid_amounts)
-                predictions["fuel_amount"] = calculate_trend_prediction(fuel_amounts)
-                predictions["driver_earnings"] = calculate_trend_prediction(driver_earnings)
-                predictions["remaining_debt"] = calculate_trend_prediction(remaining_debts)
+                predictions["transport_count"] = calculate_trend_prediction(transport_counts, prediction_periods)
+                predictions["agreed_amount"] = calculate_trend_prediction(agreed_amounts, prediction_periods)
+                predictions["paid_amount"] = calculate_trend_prediction(paid_amounts, prediction_periods)
+                predictions["fuel_amount"] = calculate_trend_prediction(fuel_amounts, prediction_periods)
+                predictions["driver_earnings"] = calculate_trend_prediction(driver_earnings, prediction_periods)
+                predictions["remaining_debt"] = calculate_trend_prediction(remaining_debts, prediction_periods)
 
                 # O'rtacha ko'rsatkichlar
                 predictions["avg_monthly_paid"] = sum(paid_amounts) / len(paid_amounts)
                 predictions["avg_monthly_fuel"] = sum(fuel_amounts) / len(fuel_amounts)
                 predictions["avg_monthly_earnings"] = sum(driver_earnings) / len(driver_earnings)
 
-                # Mavsumiy trendlar (o'xshash oylar uchun taqqoslash)
-                current_month = current_date.month
+                # Keyingi oylar uchun nomlar
+                next_months = []
+                last_month = months.last().month if months.exists() else 12
+                for i in range(1, prediction_periods + 1):
+                    next_month_num = (last_month + i) % 12
+                    if next_month_num == 0:
+                        next_month_num = 12
+                    next_month_name = dict(Month.MONTH_CHOICES).get(next_month_num)
+                    next_months.append({"month": next_month_num, "month_name": next_month_name})
+
+                predictions["next_months"] = next_months
+
+                # Yillik o'rtacha va tahlillar
+                # Barcha oylar yig'indisi
+                if len(trends) > 0:  # Kamida 1 ta oy ma'lumoti mavjud bo'lsa
+                    total_driver_earnings = sum(driver_earnings)
+                    total_fuel = sum(fuel_amounts)
+                    total_paid = sum(paid_amounts)
+
+                    yearly_projection = {
+                        "total_driver_earnings": total_driver_earnings,
+                        "total_fuel": total_fuel,
+                        "total_paid": total_paid,
+                        "total_debt": total_driver_earnings - total_paid,
+                        "yearly_efficiency": total_driver_earnings / (total_fuel + 0.001) if total_fuel > 0 else 0,
+                        "yearly_payment_rate": (total_paid / (
+                                    total_driver_earnings + 0.001)) * 100 if total_driver_earnings > 0 else 0,
+                    }
+
+                    predictions["yearly_projection"] = yearly_projection
+
+                # Mavsumiy tendentsiyalar
+                current_month = timezone.now().month
                 seasonal_trends = {}
 
                 for i, month_data in enumerate(trends):
                     month_num = month_data["month"]
-                    if abs(month_num - current_month) == 0 or abs(
-                            month_num - current_month) == 12:  # Joriy oy bilan bir xil
-                        seasonal_trends["this_month_last_year"] = month_data
+                    if month_num == current_month:  # Joriy oy
+                        seasonal_trends["current_month"] = month_data
                     elif abs(month_num - current_month) == 3 or abs(month_num - current_month) == 9:  # 3 oy farq
                         seasonal_trends["three_months_diff"] = month_data
                     elif abs(month_num - current_month) == 6:  # 6 oy farq
@@ -1374,20 +1409,26 @@ class TransportTrendsView(BaseTransportView2):
 
             # Natija
             result = {
+                "year": requested_year,  # Qo'shilgan
                 "months": trends,
                 "transport_types": transport_types_data,
                 "predictions": predictions,
                 "trends_analysis": {
-                    "transport_count_trend": "increasing" if transport_counts[-1] > transport_counts[
-                        0] else "decreasing" if transport_counts[-1] < transport_counts[0] else "stable",
-                    "paid_amount_trend": "increasing" if paid_amounts[-1] > paid_amounts[0] else "decreasing" if
-                    paid_amounts[-1] < paid_amounts[0] else "stable",
-                    "fuel_amount_trend": "increasing" if fuel_amounts[-1] > fuel_amounts[0] else "decreasing" if
-                    fuel_amounts[-1] < fuel_amounts[0] else "stable",
-                    "earnings_trend": "increasing" if driver_earnings[-1] > driver_earnings[0] else "decreasing" if
-                    driver_earnings[-1] < driver_earnings[0] else "stable",
-                    "debt_trend": "increasing" if remaining_debts[-1] > remaining_debts[0] else "decreasing" if
-                    remaining_debts[-1] < remaining_debts[0] else "stable",
+                    "transport_count_trend": "increasing" if len(transport_counts) > 1 and transport_counts[-1] >
+                                                             transport_counts[0] else "decreasing" if len(
+                        transport_counts) > 1 and transport_counts[-1] < transport_counts[0] else "stable",
+                    "paid_amount_trend": "increasing" if len(paid_amounts) > 1 and paid_amounts[-1] > paid_amounts[
+                        0] else "decreasing" if len(paid_amounts) > 1 and paid_amounts[-1] < paid_amounts[
+                        0] else "stable",
+                    "fuel_amount_trend": "increasing" if len(fuel_amounts) > 1 and fuel_amounts[-1] > fuel_amounts[
+                        0] else "decreasing" if len(fuel_amounts) > 1 and fuel_amounts[-1] < fuel_amounts[
+                        0] else "stable",
+                    "earnings_trend": "increasing" if len(driver_earnings) > 1 and driver_earnings[-1] >
+                                                      driver_earnings[0] else "decreasing" if len(
+                        driver_earnings) > 1 and driver_earnings[-1] < driver_earnings[0] else "stable",
+                    "debt_trend": "increasing" if len(remaining_debts) > 1 and remaining_debts[-1] > remaining_debts[
+                        0] else "decreasing" if len(remaining_debts) > 1 and remaining_debts[-1] < remaining_debts[
+                        0] else "stable",
                 }
             }
 
