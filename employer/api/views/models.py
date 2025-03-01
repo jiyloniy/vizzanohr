@@ -438,14 +438,14 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
             # Asosiy obyektlarni olish va tekshirish
             try:
                 order_model = OrderModels.objects.select_related(
-                    'order', 'model'
+                    'order'
                 ).get(pk=order_model_id)
             except OrderModels.DoesNotExist:
                 return ApiResponse.error({'error': 'OrderModel topilmadi'}, status=404)
 
             try:
                 employee = Employees.objects.select_related(
-                    'department', 'group'
+                    'department'
                 ).get(pk=employee_id)
             except Employees.DoesNotExist:
                 return ApiResponse.error({'error': 'Ishchi topilmadi'}, status=404)
@@ -543,6 +543,7 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                 my_tasks.append({
                     'id': tarif.id,
                     'name': tarif.name or '',
+                    'code':tarif.code or '',
                     'category': tarif.tarification_category.name if tarif.tarification_category else '',
                     'price': float(tarif.summa or 0),
                     'total_quantity': float(total_size_quantity),
@@ -577,6 +578,7 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                         'task': {
                             'id': work.tarification.id,
                             'name': work.tarification.name or '',
+                            'code':work.tarification.code or '',
                             'category': work.tarification.tarification_category.name if work.tarification.tarification_category else '',
                             'price': float(work.tarification.summa or 0)
                         },
@@ -638,6 +640,7 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                         'task': {
                             'id': work.tarification.id,
                             'name': work.tarification.name or '',
+                            'code':work.tarification.code or '',
                             'category': work.tarification.tarification_category.name if work.tarification.tarification_category else '',
                             'price': float(work.tarification.summa or 0)
                         },
