@@ -1373,33 +1373,15 @@ class TransportTrendsView(BaseTransportView2):
 
                 predictions["next_months"] = next_months
 
-                # Yillik o'rtacha va tahlillar
-                # Barcha oylar yig'indisi
-                if len(trends) > 0:  # Kamida 1 ta oy ma'lumoti mavjud bo'lsa
-                    total_driver_earnings = sum(driver_earnings)
-                    total_fuel = sum(fuel_amounts)
-                    total_paid = sum(paid_amounts)
-
-                    yearly_projection = {
-                        "total_driver_earnings": total_driver_earnings,
-                        "total_fuel": total_fuel,
-                        "total_paid": total_paid,
-                        "total_debt": total_driver_earnings - total_paid,
-                        "yearly_efficiency": total_driver_earnings / (total_fuel + 0.001) if total_fuel > 0 else 0,
-                        "yearly_payment_rate": (total_paid / (
-                                    total_driver_earnings + 0.001)) * 100 if total_driver_earnings > 0 else 0,
-                    }
-
-                    predictions["yearly_projection"] = yearly_projection
-
-                # Mavsumiy tendentsiyalar
+                # Mavsumiy trendlar (o'xshash oylar uchun taqqoslash)
                 current_month = timezone.now().month
                 seasonal_trends = {}
 
                 for i, month_data in enumerate(trends):
                     month_num = month_data["month"]
-                    if month_num == current_month:  # Joriy oy
-                        seasonal_trends["current_month"] = month_data
+                    if abs(month_num - current_month) == 0 or abs(
+                            month_num - current_month) == 12:  # Joriy oy bilan bir xil
+                        seasonal_trends["this_month_last_year"] = month_data
                     elif abs(month_num - current_month) == 3 or abs(month_num - current_month) == 9:  # 3 oy farq
                         seasonal_trends["three_months_diff"] = month_data
                     elif abs(month_num - current_month) == 6:  # 6 oy farq
@@ -1409,7 +1391,6 @@ class TransportTrendsView(BaseTransportView2):
 
             # Natija
             result = {
-                "year": requested_year,  # Qo'shilgan
                 "months": trends,
                 "transport_types": transport_types_data,
                 "predictions": predictions,
@@ -1431,6 +1412,72 @@ class TransportTrendsView(BaseTransportView2):
                         0] else "stable",
                 }
             }
+
+            # Yillik statistikalar qo'shish
+            if trends:
+                # Jami yillik statistikalar
+                yearly_stats = {
+                    "year": requested_year,
+                    "total_transport_count": max(transport_counts) if transport_counts else 0,
+                    "total_agreed_amount": sum(agreed_amounts),
+                    "total_paid_amount": sum(paid_amounts),
+                    "total_fuel_amount": sum(fuel_amounts),
+                    "total_advance_amount": sum(advance_amounts),
+                    "total_salary_amount": sum(salary_amounts),
+                    "total_other_amount": sum(other_amounts),
+                    "total_driver_earnings": sum(driver_earnings),
+                    "total_remaining_debt": sum(remaining_debts),
+                    "total_attendance_days": sum(attendance_days),
+                    "avg_monthly_transport_count": sum(transport_counts) / len(
+                        transport_counts) if transport_counts else 0,
+                    "avg_monthly_paid_amount": sum(paid_amounts) / len(paid_amounts) if paid_amounts else 0,
+                    "avg_monthly_fuel_amount": sum(fuel_amounts) / len(fuel_amounts) if fuel_amounts else 0,
+                    "avg_monthly_driver_earnings": sum(driver_earnings) / len(
+                        driver_earnings) if driver_earnings else 0,
+                    "yearly_efficiency_rate": sum(driver_earnings) / (sum(fuel_amounts) + 0.001) if sum(
+                        fuel_amounts) > 0 else 0,
+                    "yearly_payment_rate": (sum(paid_amounts) / (sum(driver_earnings) + 0.001)) * 100 if sum(
+                        driver_earnings) > 0 else 0,
+                    "monthly_coverage": len(trends),  # Nechta oy ma'lumotlari mavjud
+                }
+                result["yearly_stats"] = yearly_stats
+
+                # Transport turlari bo'yicha yillik statistika
+                yearly_transport_types = {}
+                for transport_type, counts in transport_types.items():
+                    yearly_transport_types[transport_type] = sum(counts)
+
+                result["yearly_transport_types"] = [
+                    {"name": name, "count": count}
+                    for name, count in yearly_transport_types.items()
+                ]
+
+                # Oylar orasidagi farqlar (1-oy va oxirgi oy)
+                if len(trends) > 1:
+                    first_month = trends[0]
+                    last_month = trends[-1]
+
+                    month_differences = {
+                        "transport_count_diff": last_month["transport_count"] - first_month["transport_count"],
+                        "paid_amount_diff": last_month["paid_amount"] - first_month["paid_amount"],
+                        "fuel_amount_diff": last_month["fuel_amount"] - first_month["fuel_amount"],
+                        "driver_earnings_diff": last_month["driver_earnings"] - first_month["driver_earnings"],
+                        "remaining_debt_diff": last_month["remaining_debt"] - first_month["remaining_debt"],
+                    }
+
+                    result["month_differences"] = month_differences
+
+                # Oylik o'rtacha o'sish
+                if len(trends) > 1:
+                    monthly_growth_rates = {
+                        "transport_count_growth": (transport_counts[-1] - transport_counts[0]) / len(transport_counts),
+                        "paid_amount_growth": (paid_amounts[-1] - paid_amounts[0]) / len(paid_amounts),
+                        "fuel_amount_growth": (fuel_amounts[-1] - fuel_amounts[0]) / len(fuel_amounts),
+                        "driver_earnings_growth": (driver_earnings[-1] - driver_earnings[0]) / len(driver_earnings),
+                        "remaining_debt_growth": (remaining_debts[-1] - remaining_debts[0]) / len(remaining_debts),
+                    }
+
+                    result["monthly_growth_rates"] = monthly_growth_rates
 
             return ApiResponse.success(result)
 
