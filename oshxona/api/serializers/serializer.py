@@ -1,0 +1,184 @@
+from rest_framework import serializers
+
+from oshxona.models import Product, Stock, PriceTracking, IncomeItem, Income, TransferItem, BranchTransfer, \
+    RecipeIngredient, Recipe, CookedMeal, OutcomeItem, Outcome
+
+
+class ProductSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Product
+        fields = '__all__'
+
+
+class StockSerializer(serializers.ModelSerializer):
+    product_name = serializers.ReadOnlyField(source='product.name')
+    branch_name = serializers.ReadOnlyField(source='branch.name')
+
+    class Meta:
+        model = Stock
+        fields = ['id', 'branch', 'branch_name', 'product', 'product_name', 'quantity', 'last_updated']
+
+
+class PriceTrackingSerializer(serializers.ModelSerializer):
+    product_name = serializers.ReadOnlyField(source='product.name')
+    recorded_by_name = serializers.ReadOnlyField(source='recorded_by.name')
+
+    class Meta:
+        model = PriceTracking
+        fields = ['id', 'product', 'product_name', 'price', 'date', 'recorded_by', 'recorded_by_name']
+
+
+class IncomeItemSerializer(serializers.ModelSerializer):
+    product_name = serializers.ReadOnlyField(source='product.name')
+    total_price = serializers.DecimalField(max_digits=15, decimal_places=2, read_only=True, source='get_total_price')
+
+    class Meta:
+        model = IncomeItem
+        fields = ['id', 'income', 'product', 'product_name', 'quantity', 'price', 'total_price']
+
+
+class IncomeSerializer(serializers.ModelSerializer):
+    incomeitems = IncomeItemSerializer(many=True, read_only=True)
+    total_amount = serializers.DecimalField(max_digits=15, decimal_places=2, read_only=True, source='get_total_amount')
+    supplier_name = serializers.ReadOnlyField(source='supplier.name')
+    branch_name = serializers.ReadOnlyField(source='branch.name')
+    status_display = serializers.ReadOnlyField(source='get_status_display')
+
+    class Meta:
+        model = Income
+        fields = ['id', 'branch', 'branch_name', 'date', 'supplier', 'supplier_name',
+                  'invoice_number', 'status', 'status_display', 'notes',
+                  'created_at', 'updated_at', 'incomeitems', 'total_amount']
+
+
+class IncomeCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Income
+        fields = ['branch', 'date', 'supplier', 'invoice_number', 'notes']
+
+
+class IncomeItemCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = IncomeItem
+        fields = ['income', 'product', 'quantity', 'price']
+
+
+class TransferItemSerializer(serializers.ModelSerializer):
+    product_name = serializers.ReadOnlyField(source='product.name')
+
+    class Meta:
+        model = TransferItem
+        fields = ['id', 'transfer', 'product', 'product_name', 'quantity']
+
+
+class BranchTransferSerializer(serializers.ModelSerializer):
+    transferitems = TransferItemSerializer(many=True, read_only=True)
+    from_branch_name = serializers.ReadOnlyField(source='from_branch.name')
+    to_branch_name = serializers.ReadOnlyField(source='to_branch.name')
+    created_by_name = serializers.ReadOnlyField(source='created_by.name')
+    to_employee_name = serializers.ReadOnlyField(source='to_employee.name')
+    status_display = serializers.ReadOnlyField(source='get_status_display')
+
+    class Meta:
+        model = BranchTransfer
+        fields = ['id', 'from_branch', 'from_branch_name', 'to_branch', 'to_branch_name',
+                  'date', 'status', 'status_display', 'created_by', 'created_by_name',
+                  'to_employee', 'to_employee_name', 'notes', 'created_at', 'updated_at',
+                  'transferitems']
+
+
+class BranchTransferCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = BranchTransfer
+        fields = ['from_branch', 'to_branch', 'date', 'created_by', 'to_employee', 'notes']
+
+
+class TransferItemCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TransferItem
+        fields = ['transfer', 'product', 'quantity']
+
+
+class RecipeIngredientSerializer(serializers.ModelSerializer):
+    product_name = serializers.ReadOnlyField(source='product.name')
+    product_unit = serializers.ReadOnlyField(source='product.get_unit_display')
+
+    class Meta:
+        model = RecipeIngredient
+        fields = ['id', 'recipe', 'product', 'product_name', 'product_unit', 'quantity']
+
+
+class RecipeSerializer(serializers.ModelSerializer):
+    recipeingredients = RecipeIngredientSerializer(many=True, read_only=True)
+    created_by_name = serializers.ReadOnlyField(source='created_by.name')
+    cost_per_serving = serializers.DecimalField(max_digits=15, decimal_places=2, read_only=True,
+                                                source='get_cost_per_serving')
+
+    class Meta:
+        model = Recipe
+        fields = ['id', 'name', 'description', 'servings', 'created_by', 'created_by_name',
+                  'created_at', 'updated_at', 'recipeingredients', 'cost_per_serving']
+
+
+class RecipeCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Recipe
+        fields = ['name', 'description', 'servings', 'created_by']
+
+
+class RecipeIngredientCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RecipeIngredient
+        fields = ['recipe', 'product', 'quantity']
+
+
+class CookedMealSerializer(serializers.ModelSerializer):
+    recipe_name = serializers.ReadOnlyField(source='recipe.name')
+    branch_name = serializers.ReadOnlyField(source='branch.name')
+    cooked_by_name = serializers.ReadOnlyField(source='cooked_by.name')
+    meal_type_display = serializers.ReadOnlyField(source='get_meal_type_display')
+
+    class Meta:
+        model = CookedMeal
+        fields = ['id', 'date', 'branch', 'branch_name', 'meal_type', 'meal_type_display',
+                  'recipe', 'recipe_name', 'servings', 'total_cost', 'cooked_by',
+                  'cooked_by_name', 'cooked_at', 'notes', 'is_cooked']
+
+
+class CookedMealCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CookedMeal
+        fields = ['date', 'branch', 'meal_type', 'recipe', 'servings', 'cooked_by', 'notes']
+
+
+class OutcomeItemSerializer(serializers.ModelSerializer):
+    product_name = serializers.ReadOnlyField(source='product.name')
+
+    class Meta:
+        model = OutcomeItem
+        fields = ['id', 'outcome', 'product', 'product_name', 'quantity']
+
+
+class OutcomeSerializer(serializers.ModelSerializer):
+    outcomeitems = OutcomeItemSerializer(many=True, read_only=True)
+    branch_name = serializers.ReadOnlyField(source='branch.name')
+    created_by_name = serializers.ReadOnlyField(source='created_by.name')
+    status_display = serializers.ReadOnlyField(source='get_status_display')
+
+    class Meta:
+        model = Outcome
+        fields = ['id', 'branch', 'branch_name', 'date', 'description',
+                  'status', 'status_display', 'created_by', 'created_by_name',
+                  'created_at', 'outcomeitems']
+
+
+class OutcomeCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Outcome
+        fields = ['branch', 'date', 'description', 'created_by']
+
+
+class OutcomeItemCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OutcomeItem
+        fields = ['outcome', 'product', 'quantity']

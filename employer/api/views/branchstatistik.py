@@ -376,6 +376,8 @@ class GroupStatisticsView(BaseEmployeeView):
     def get_group_statistics(self, queryset):
         """Guruhlar bo'yicha davomat statistikasini olish"""
         groups = queryset.values(
+            'employee__department_id',
+            'employee__department__name',
             'employee__group_id',
             'employee__group__name'
         ).annotate(
@@ -401,6 +403,8 @@ class GroupStatisticsView(BaseEmployeeView):
                 )
 
             group_stats.append({
+                'department_id': group['employee__department_id'],
+                'department_name': group['employee__department__name'],
                 'group_id': group['employee__group_id'],
                 'group_name': group['employee__group__name'],
                 'total_employees': group['total_employees'] or 0,
