@@ -1,13 +1,17 @@
 from django.urls import path
 
+from oshxona.api.views.cooked import CookedMealView, ConFirimCooked, OutcomePDFView
 from oshxona.api.views.views import (
     IncomeView, ProductView, StockView, BranchTransferView,
-    RecipeView, CookedMealView, PriceTrackingView,
-    KitchenAnalyticsView, MealPredictionView, PdfView
+    RecipeView, PriceTrackingView,
+    KitchenAnalyticsView, MealPredictionView, PdfView, OutcomeView
 )
 
 urlpatterns = [
     # Income (Kirim) endpoints
+    path('outcomes/pdf/', OutcomePDFView.as_view(), name='outcome-pdf-export'),
+    path('outcomes/<int:pk>/pdf/', OutcomePDFView.as_view(), name='single-outcome-pdf-export'),
+    path('outcomes/', OutcomeView.as_view(), name='outcome-list'),
     path('incomes/', IncomeView.as_view(), name='income-list'),
     path('incomes/<int:pk>/', IncomeView.as_view(), name='income-detail'),
     path('incomes/<int:pk>/pdf/', PdfView.as_view()),
@@ -30,6 +34,7 @@ urlpatterns = [
     # Cooked Meal endpoints
     path('cooked-meals/', CookedMealView.as_view(), name='cooked-meal-list'),
     path('cooked-meals/<int:pk>/', CookedMealView.as_view(), name='cooked-meal-detail'),
+    path('cooked-meals/<int:pk>/confirm/', ConFirimCooked.as_view(), name='cooked-meal-detail'),
 
     # Price Tracking endpoints
     path('prices/', PriceTrackingView.as_view(), name='price-list'),

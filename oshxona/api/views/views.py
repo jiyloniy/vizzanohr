@@ -14,7 +14,7 @@ from authenticate.utils import PHPJWTAuthentication
 from oshxona.api.response import ApiResponse
 from oshxona.api.serializers.serializer import IncomeSerializer, ProductSerializer, IncomeItemSerializer, \
     BranchTransferSerializer, TransferItemSerializer, RecipeSerializer, RecipeIngredientSerializer, \
-    CookedMealSerializer, IncomeSerializer2
+    IncomeSerializer2
 from oshxona.api.utlits.pdf import KitchenIncomePDFGenerator
 from oshxona.api.validators.validator import IncomeValidator
 from oshxona.models import Income, Product, IncomeItem, Stock, BranchTransfer, TransferItem, Recipe, RecipeIngredient, \
@@ -402,6 +402,65 @@ class BranchTransferView(BaseKitchenView):
 
 class RecipeView(BaseKitchenView):
     def get(self, request, pk=None):
+        from decimal import Decimal
+
+        def safe_multiply(a, b):
+            """
+            Безопасное умножение различных числовых типов
+
+            Args:
+                a (Decimal/float/int): Первое число
+                b (Decimal/float/int): Второе число
+
+            Returns:
+                Decimal: Результат умножения
+            """
+            # Преобразование в Decimal
+            a_decimal = Decimal(str(a)) if not isinstance(a, Decimal) else a
+            b_decimal = Decimal(str(b)) if not isinstance(b, Decimal) else b
+
+            return a_decimal * b_decimal
+
+        def safe_divide(a, b, default=Decimal('0')):
+            """
+            Безопасное деление с обработкой ошибок
+
+            Args:
+                a (Decimal/float/int): Делимое
+                b (Decimal/float/int): Делитель
+                default (Decimal, optional): Значение по умолчанию при делении на ноль
+
+            Returns:
+                Decimal: Результат деления
+            """
+            try:
+                # Преобразование в Decimal
+                a_decimal = Decimal(str(a)) if not isinstance(a, Decimal) else a
+                b_decimal = Decimal(str(b)) if not isinstance(b, Decimal) else b
+
+                # Обработка деления на ноль
+                return a_decimal / b_decimal if b_decimal != 0 else default
+            except (TypeError, ValueError, ZeroDivisionError):
+                return default
+
+        def safe_round(value, decimal_places=2):
+            """
+            Безопасное округление различных числовых типов
+
+            Args:
+                value (Decimal/float/int): Число для округления
+                decimal_places (int, optional): Количество знаков после запятой
+
+            Returns:
+                Decimal: Округленное число
+            """
+            try:
+                # Преобразование в Decimal
+                decimal_value = Decimal(str(value)) if not isinstance(value, Decimal) else value
+                return decimal_value.quantize(Decimal(f'1.{"0" * decimal_places}'))
+            except (TypeError, ValueError):
+                return Decimal('0')
+
         try:
             branch = request.user.employee.branch
 
@@ -437,11 +496,12 @@ class RecipeView(BaseKitchenView):
                         product=ingredient.product
                     ).first()
 
-                    stock_quantity = stock.quantity if stock else 0
-                    required_per_serving = ingredient.quantity
+                    stock_quantity = safe_round(stock.quantity if stock else 0)
+                    required_per_serving = safe_round(ingredient.quantity)
 
                     # Bu mahsulotdan necha porsiya tayyorlash mumkinligi
-                    possible_servings = int(stock_quantity / required_per_serving) if required_per_serving > 0 else 0
+                    possible_servings = int(
+                        safe_divide(stock_quantity, required_per_serving)) if required_per_serving > 0 else 0
 
                     # Mahsulot narxini olish
                     latest_price = PriceTracking.objects.filter(
@@ -449,10 +509,10 @@ class RecipeView(BaseKitchenView):
                         product=ingredient.product
                     ).order_by('-date').first()
 
-                    current_price = latest_price.price if latest_price else 0
+                    current_price = safe_round(latest_price.price if latest_price else 0)
 
                     # Bir haftalik zahira uchun kerakli miqdor
-                    required_for_target = required_per_serving * target_servings
+                    required_for_target = safe_multiply(required_per_serving, target_servings)
 
                     # Status va tavsiyalar
                     status = "Yetarli"
@@ -460,19 +520,19 @@ class RecipeView(BaseKitchenView):
 
                     if stock_quantity == 0:
                         status = "Mavjud emas"
-                        recommendation = f"Zudlik bilan {required_for_target} {ingredient.product.unit} sotib olish kerak"
+                        recommendation = f"Zudlik bilan {safe_round(required_for_target)} {ingredient.product.unit} sotib olish kerak"
                         missing_ingredients.append({
                             'product_name': ingredient.product.name,
-                            'required_quantity': required_for_target,
+                            'required_quantity': safe_round(required_for_target),
                             'unit': ingredient.product.unit
                         })
                     elif possible_servings < target_servings:
                         status = "Kam qolgan"
-                        needed_quantity = required_for_target - stock_quantity
+                        needed_quantity = safe_round(required_for_target - stock_quantity)
                         recommendation = f"Yana {needed_quantity} {ingredient.product.unit} sotib olish kerak"
                         low_stock_ingredients.append({
                             'product_name': ingredient.product.name,
-                            'current_quantity': stock_quantity,
+                            'current_quantity': safe_round(stock_quantity),
                             'needed_quantity': needed_quantity,
                             'unit': ingredient.product.unit
                         })
@@ -484,19 +544,22 @@ class RecipeView(BaseKitchenView):
                     ingredients_analysis.append({
                         'product_name': ingredient.product.name,
                         'unit': ingredient.product.unit,
-                        'required_per_serving': required_per_serving,
-                        'stock_quantity': stock_quantity,
+                        'required_per_serving': safe_round(required_per_serving),
+                        'stock_quantity': safe_round(stock_quantity),
                         'possible_servings': possible_servings,
-                        'current_price': current_price,
-                        'cost_per_serving': round(required_per_serving * current_price, 2),
+                        'current_price': safe_round(current_price),
+                        'cost_per_serving': safe_round(safe_multiply(required_per_serving, current_price)),
                         'status': status,
                         'recommendation': recommendation,
-                        'days_remaining': round(possible_servings / avg_daily_servings,
-                                                1) if avg_daily_servings > 0 else None
+                        'days_remaining': safe_round(
+                            safe_divide(possible_servings, avg_daily_servings), 1
+                        ) if avg_daily_servings > 0 else None
                     })
 
                 # Qolgan mahsulotlar necha kunga yetishi
-                days_remaining = round(max_possible_servings / avg_daily_servings, 1) if avg_daily_servings > 0 else 0
+                days_remaining = safe_round(
+                    safe_divide(max_possible_servings, avg_daily_servings), 1
+                ) if avg_daily_servings > 0 else 0
 
                 # Umumiy status
                 if missing_ingredients:
@@ -520,12 +583,14 @@ class RecipeView(BaseKitchenView):
                     'recommendation': overall_recommendation,
                     'current_stats': {
                         'max_possible_servings': max_possible_servings,
-                        'avg_daily_servings': round(avg_daily_servings, 1),
+                        'avg_daily_servings': safe_round(avg_daily_servings, 1),
                         'days_remaining': days_remaining,
-                        'target_servings': round(target_servings, 1)
+                        'target_servings': safe_round(target_servings, 1)
                     },
                     'ingredients_analysis': ingredients_analysis,
-                    'total_cost_per_serving': sum(item['cost_per_serving'] for item in ingredients_analysis),
+                    'total_cost_per_serving': safe_round(
+                        sum(item['cost_per_serving'] for item in ingredients_analysis)
+                    ),
                     'missing_ingredients': missing_ingredients,
                     'low_stock_ingredients': low_stock_ingredients
                 }
@@ -562,11 +627,12 @@ class RecipeView(BaseKitchenView):
                             product=ingredient.product
                         ).first()
 
-                        stock_quantity = stock.quantity if stock else 0
-                        required_per_serving = ingredient.quantity
+                        stock_quantity = safe_round(stock.quantity if stock else 0)
+                        required_per_serving = safe_round(ingredient.quantity)
 
                         possible_servings = int(
-                            stock_quantity / required_per_serving) if required_per_serving > 0 else 0
+                            safe_divide(stock_quantity, required_per_serving)
+                        ) if required_per_serving > 0 else 0
 
                         if stock_quantity == 0:
                             missing_count += 1
@@ -583,7 +649,7 @@ class RecipeView(BaseKitchenView):
                         ).order_by('-date').first()
 
                         if latest_price:
-                            total_cost += ingredient.quantity * latest_price.price
+                            total_cost += safe_multiply(ingredient.quantity, latest_price.price)
 
                     # Status aniqlash
                     if missing_count > 0:
@@ -600,8 +666,8 @@ class RecipeView(BaseKitchenView):
                         'name': recipe.name,
                         'status': status,
                         'possible_servings': min_possible_servings if min_possible_servings != float('inf') else 0,
-                        'target_servings': round(target_servings, 1),
-                        'cost_per_serving': round(total_cost, 2),
+                        'target_servings': safe_round(target_servings, 1),
+                        'cost_per_serving': safe_round(total_cost, 2),
                         'missing_ingredients_count': missing_count,
                         'low_stock_ingredients_count': low_stock_count
                     })
@@ -876,208 +942,6 @@ class StockView(BaseKitchenView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
-
-
-class CookedMealView(BaseKitchenView):
-    def get(self, request, pk=None):
-        """
-        Tayyorlangan taomlarni olish
-        """
-        try:
-            if pk:
-                meal = get_object_or_404(CookedMeal, pk=pk)
-                if meal.branch != request.user.employee.branch:
-                    return ApiResponse.error("Sizda ushbu taomni ko'rish huquqi yo'q", status=403)
-                serializer = CookedMealSerializer(meal)
-                return ApiResponse.success(serializer.data)
-            else:
-                meals = CookedMeal.objects.filter(branch=request.user.employee.branch)
-                serializer = CookedMealSerializer(meals, many=True)
-                return ApiResponse.success(serializer.data)
-        except Exception as e:
-            return ApiResponse.error(str(e))
-
-    def post(self, request):
-        """
-        Yangi taom qo'shish (tayyorlanmagan holatda)
-        """
-        try:
-            with transaction.atomic():
-                data = request.data
-                data['branch'] = request.user.employee.branch.id
-                data['cooked_by'] = request.user.employee.id
-
-                # Validate and create cooked meal
-                serializer = CookedMealSerializer(data=data)
-                if not serializer.is_valid():
-                    return ApiResponse.error(serializer.errors, status=400)
-
-                # Get recipe and validate access
-                recipe = Recipe.objects.get(id=data['recipe'])
-                if recipe.branch != request.user.employee.branch:
-                    return ApiResponse.error("Sizda ushbu retseptdan foydalanish huquqi yo'q", status=403)
-
-                servings = Decimal(str(data['servings']))
-                if servings <= 0:
-                    return ApiResponse.error("Porsiya soni noto'g'ri kiritilgan", status=400)
-
-                # Save meal without cooking
-                meal = serializer.save(is_cooked=False)
-                return ApiResponse.success(CookedMealSerializer(meal).data)
-
-        except ValueError as e:
-            return ApiResponse.error(str(e), status=400)
-        except Exception as e:
-            return ApiResponse.error(str(e), status=500)
-
-    def confirm_cooking(self, request, pk):
-        """
-        Taomni tayyorlash va mahsulotlarni ombordan chiqarish
-        """
-        try:
-            with transaction.atomic():
-                meal = get_object_or_404(CookedMeal, pk=pk)
-
-                # Check permissions
-                if meal.branch != request.user.employee.branch:
-                    return ApiResponse.error("Sizda ushbu taomni tasdiqlash huquqi yo'q", status=403)
-
-                # Check if already cooked
-                if meal.is_cooked:
-                    return ApiResponse.error("Bu taom allaqachon tayyorlangan", status=400)
-
-                recipe = meal.recipe
-                servings = meal.servings
-
-                # Calculate required ingredients and check stock
-                required_ingredients = []
-                total_cost = Decimal('0')
-
-                for ingredient in recipe.recipeingredients.all():
-                    required_quantity = ingredient.quantity * servings
-
-                    # Check stock availability
-                    stock = Stock.objects.filter(
-                        branch=request.user.employee.branch,
-                        product=ingredient.product
-                    ).first()
-
-                    if not stock or stock.quantity < required_quantity:
-                        raise ValueError(
-                            f"{ingredient.product.name} uchun yetarli mahsulot mavjud emas. "
-                            f"Kerak: {required_quantity}, Mavjud: {stock.quantity if stock else 0}"
-                        )
-
-                    # Get latest price for cost calculation
-                    latest_price = PriceTracking.objects.filter(
-                        product=ingredient.product,
-                        branch=request.user.employee.branch
-                    ).order_by('-date').first()
-
-                    if not latest_price:
-                        raise ValueError(f"{ingredient.product.name} uchun narx ma'lumoti topilmadi")
-
-                    ingredient_cost = latest_price.price * required_quantity
-                    total_cost += ingredient_cost
-
-                    required_ingredients.append({
-                        'product': ingredient.product,
-                        'quantity': required_quantity,
-                        'cost': ingredient_cost
-                    })
-
-                # Create outcome record
-                outcome_data = {
-                    'branch': request.user.employee.branch,
-                    'date': timezone.now(),
-                    'description': f"{meal.get_meal_type_display()} uchun {recipe.name} tayyorlandi",
-                    'created_by': request.user.employee,
-                    'status': 'DRAFT'
-                }
-
-                outcome = Outcome.objects.create(**outcome_data)
-
-                # Create outcome items and update stock
-                for ingredient in required_ingredients:
-                    # Create outcome item
-                    OutcomeItem.objects.create(
-                        outcome=outcome,
-                        product=ingredient['product'],
-                        quantity=ingredient['quantity']
-                    )
-
-                    # Update stock
-                    stock = Stock.objects.get(
-                        branch=request.user.employee.branch,
-                        product=ingredient['product']
-                    )
-                    stock.quantity -= ingredient['quantity']
-                    stock.save()
-
-                # Complete the outcome
-                outcome.status = 'COMPLETED'
-                outcome.save()
-
-                # Update meal
-                meal.is_cooked = True
-                meal.total_cost = total_cost
-                meal.save()
-
-                return ApiResponse.success(CookedMealSerializer(meal).data)
-
-        except ValueError as e:
-            return ApiResponse.error(str(e), status=400)
-        except Exception as e:
-            return ApiResponse.error(str(e), status=500)
-
-    def patch(self, request, pk):
-        """
-        Taom ma'lumotlarini yangilash
-        """
-        try:
-            with transaction.atomic():
-                meal = get_object_or_404(CookedMeal, pk=pk)
-
-                # Check permissions
-                if meal.branch != request.user.employee.branch:
-                    return ApiResponse.error("Sizda ushbu taomni tahrirlash huquqi yo'q", status=403)
-
-                # Cannot modify cooked meals
-                if meal.is_cooked:
-                    return ApiResponse.error("Tayyorlangan taomni o'zgartirib bo'lmaydi", status=400)
-
-                # Update meal
-                serializer = CookedMealSerializer(meal, data=request.data, partial=True)
-                if not serializer.is_valid():
-                    return ApiResponse.error(serializer.errors, status=400)
-
-                meal = serializer.save()
-                return ApiResponse.success(CookedMealSerializer(meal).data)
-
-        except Exception as e:
-            return ApiResponse.error(str(e), status=500)
-
-    def delete(self, request, pk):
-        """
-        Taomni o'chirish
-        """
-        try:
-            with transaction.atomic():
-                meal = get_object_or_404(CookedMeal, pk=pk)
-
-                # Check permissions
-                if meal.branch != request.user.employee.branch:
-                    return ApiResponse.error("Sizda ushbu taomni o'chirish huquqi yo'q", status=403)
-
-                # Cannot delete cooked meals
-                if meal.is_cooked:
-                    return ApiResponse.error("Tayyorlangan taomni o'chirib bo'lmaydi", status=400)
-
-                meal.delete()
-                return ApiResponse.success({"message": "Taom muvaffaqiyatli o'chirildi"})
-
-        except Exception as e:
-            return ApiResponse.error(str(e), status=500)
 
 
 class PriceTrackingView(BaseKitchenView):
@@ -1451,6 +1315,144 @@ class MealPredictionView(BaseKitchenView):
                 'summary': summary,
                 'daily_predictions': predictions
             })
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+
+class OutcomeView(BaseKitchenView):
+    def get(self, request, pk=None):
+        """
+        Chiqimlar ma'lumotlarini olish
+        """
+        try:
+            branch = request.user.employee.branch
+
+            # Bitta chiqimni olish
+            if pk:
+                try:
+                    outcome = Outcome.objects.get(pk=pk, branch=branch)
+                except Outcome.DoesNotExist:
+                    return ApiResponse.error("Chiqim topilmadi", status=404)
+
+                # Chiqim ma'lumotlarini tayyorlash
+                outcome_data = {
+                    'id': outcome.id,
+                    'branch': outcome.branch.name,
+                    'date': outcome.date,
+                    'description': outcome.description,
+                    'status': outcome.status,
+                    'status_display': outcome.get_status_display(),
+                    'created_by': outcome.created_by.name if outcome.created_by else None,
+                    'created_at': outcome.created_at,
+                    'items': []
+                }
+
+                # Elementlarni va ularning narxlarini olish
+                total_cost = Decimal('0')
+                total_quantity = Decimal('0')
+                unique_products = set()
+
+                for item in outcome.items.select_related('product').all():
+                    price = item.get_last_price()
+                    item_cost = price * item.quantity
+                    total_cost += item_cost
+                    total_quantity += item.quantity
+                    unique_products.add(item.product)
+
+                    # Mahsulot rasmi uchun qo'shimcha logic
+                    product_image = None
+                    try:
+                        if item.product.img and hasattr(item.product.img, 'url'):
+                            product_image = item.product.img.url
+                    except (ValueError, AttributeError):
+                        product_image = None
+
+                    outcome_data['items'].append({
+                        'id': item.id,
+                        'product_name': item.product.name,
+                        'product_id': item.product.id,
+                        'quantity': item.quantity,
+                        'unit': item.product.unit,
+                        'price': price,
+                        'total_cost': item_cost,
+                        'notes': item.notes,
+                        'product_image': product_image
+                    })
+
+                # Qo'shimcha statistika
+                outcome_data.update({
+                    'total_cost': total_cost,
+                    'total_quantity': total_quantity,
+                    'unique_products_count': len(unique_products),
+                    'average_item_cost': total_cost / len(outcome_data['items']) if outcome_data['items'] else 0
+                })
+
+                return ApiResponse.success(outcome_data)
+
+            else:
+                # Barcha chiqimlarni olish
+                outcomes = Outcome.objects.filter(branch=branch).order_by('-date')
+                outcomes_list = []
+                total_outcomes_cost = Decimal('0')
+
+                for outcome in outcomes:
+                    # Umumiy xarajatni hisoblash
+                    outcome_total_cost = Decimal('0')
+                    items_count = outcome.items.count()
+                    unique_products = set()
+                    total_quantity = Decimal('0')
+
+                    # Itemslar ro'yxatini tayyorlash
+                    items_list = []
+
+                    for item in outcome.items.select_related('product').all():
+                        price = item.get_last_price()
+                        item_total_cost = price * item.quantity
+                        outcome_total_cost += item_total_cost
+                        total_quantity += item.quantity
+                        unique_products.add(item.product)
+
+                        # Mahsulot rasmi
+                        product_image = None
+                        try:
+                            if item.product.img and hasattr(item.product.img, 'url'):
+                                product_image = item.product.img.url
+                        except (ValueError, AttributeError):
+                            product_image = None
+
+                        items_list.append({
+                            'product_name': item.product.name,
+                            'product_id': item.product.id,
+                            'quantity': item.quantity,
+                            'unit': item.product.unit,
+                            'price': price,
+                            'total_cost': item_total_cost,
+                            'product_image': product_image
+                        })
+
+                    total_outcomes_cost += outcome_total_cost
+
+                    outcomes_list.append({
+                        'id': outcome.id,
+                        'date': outcome.date,
+                        'description': outcome.description,
+                        'status': outcome.status,
+                        'status_display': outcome.get_status_display(),
+                        'created_by': outcome.created_by.name if outcome.created_by else None,
+                        'items_count': items_count,
+                        'items_list': items_list,  # Itemslar ro'yxati rasmlari bilan
+                        'total_cost': outcome_total_cost,
+                        'total_quantity': total_quantity,
+                        'unique_products_count': len(unique_products)
+                    })
+
+                # Jami statistika
+                return ApiResponse.success({
+                    'outcomes': outcomes_list,
+                    'total_outcomes_count': len(outcomes_list),
+                    'total_outcomes_cost': total_outcomes_cost
+                })
 
         except Exception as e:
             return ApiResponse.error(str(e))
