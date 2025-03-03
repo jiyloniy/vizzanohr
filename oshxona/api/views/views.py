@@ -74,6 +74,7 @@ class ProductView(BaseKitchenView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
+
 class PdfView(BaseKitchenView):
     def get(self, request, pk):
         try:
@@ -86,6 +87,8 @@ class PdfView(BaseKitchenView):
             return response
         except Exception as e:
             return ApiResponse.error(str(e))
+
+
 class IncomeView(BaseKitchenView):
     def get(self, request, pk=None):
         try:
@@ -99,7 +102,6 @@ class IncomeView(BaseKitchenView):
                 return ApiResponse.success(serializer.data)
         except Exception as e:
             return ApiResponse.error(str(e))
-
 
     def post(self, request):
         try:

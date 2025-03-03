@@ -329,7 +329,7 @@ class Outcome(models.Model):
             raise ValueError("Bu chiqim allaqachon yakunlangan")
 
         # Stokni yangilash
-        for item in self.outcomeitems.all():
+        for item in self.items.all():
             try:
                 stock = Stock.objects.get(branch=self.branch, product=item.product)
 
