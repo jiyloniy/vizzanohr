@@ -222,16 +222,26 @@ class OutcomeItemCreateSerializer(serializers.ModelSerializer):
         model = OutcomeItem
         fields = ['outcome', 'product', 'quantity']
 
-
 class IncomeItemSerializer2(serializers.ModelSerializer):
     product_name = serializers.ReadOnlyField(source='product.name')
-    product_image = serializers.ReadOnlyField(source='product.img.url')
+    product_image = serializers.SerializerMethodField()
     total_price = serializers.DecimalField(max_digits=15, decimal_places=2, read_only=True, source='get_total_price')
 
     class Meta:
         model = IncomeItem
         fields = ['id', 'income', 'product', 'product_name', 'quantity', 'price', 'product_image', 'total_price']
         read_only_fields = ['id', 'product_image']
+
+    def get_product_image(self, obj):
+        """
+        Safely get product image URL or return None if no image exists
+        """
+        try:
+            # Check if img exists and has a URL
+            return obj.product.img.url if obj.product.img else None
+        except (AttributeError, ValueError):
+            # Handle cases where img is not set or accessible
+            return None
 
 
 class IncomeSerializer2(serializers.ModelSerializer):
