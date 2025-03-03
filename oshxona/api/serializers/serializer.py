@@ -66,6 +66,7 @@ class PriceTrackingSerializer(serializers.ModelSerializer):
 
 class IncomeItemSerializer(serializers.ModelSerializer):
     product_name = serializers.ReadOnlyField(source='product.name')
+    product_image = serializers.ReadOnlyField(source='product.image')
     total_price = serializers.DecimalField(max_digits=15, decimal_places=2, read_only=True, source='get_total_price')
 
     class Meta:
@@ -86,6 +87,7 @@ class IncomeSerializer(serializers.ModelSerializer):
                   'invoice_number', 'status', 'status_display', 'notes',
                   'created_at', 'updated_at', 'incomeitems', 'total_amount']
         read_only_fields = ['id', 'number', 'created_at', 'updated_at']
+
 
 class IncomeCreateSerializer(serializers.ModelSerializer):
     class Meta:

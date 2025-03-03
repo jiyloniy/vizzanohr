@@ -2,7 +2,8 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
 
-from employer.models.models import Employees,Branch
+from employer.models.models import Employees, Branch
+
 
 class Product(models.Model):
     UNIT_CHOICES = [
@@ -25,6 +26,7 @@ class Product(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     is_active = models.BooleanField(default=True)
+
     def __str__(self):
         return self.name
 
@@ -94,6 +96,7 @@ class Income(models.Model):
             self.number = f"IN-{self.pk}"
             # Use update_fields to avoid triggering full save again
             super().save(update_fields=['number'])
+
     def complete(self):
         """Kirimni yakunlash va stokni yangilash"""
         if self.status == 'COMPLETED':
@@ -157,19 +160,28 @@ class BranchTransfer(models.Model):
         ('COMPLETED', 'Yakunlangan'),
         ('CANCELLED', 'Bekor qilingan'),
     ]
-    number = models.CharField(max_length=50)    
+    number = models.CharField(max_length=50)
     from_branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name='outgoing_transfers')
     to_branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name='incoming_transfers')
-    date = models.DateTimeField(default=timezone.now)
+    date = models.DateTimeField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='DRAFT')
     created_by = models.ForeignKey(Employees, on_delete=models.PROTECT)
     to_employee = models.ForeignKey(Employees, on_delete=models.PROTECT, related_name='received_transfers')
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    def save(self, *args, force_insert=False, force_update=False, using=None, update_fields=None):
-        self.number = f"TR-{self.id}"
-        return super().save(*args, force_insert=force_insert, force_update=force_update, using=using, update_fields=update_fields)
+
+    def save(self, *args, **kwargs):
+        # First save to get the ID
+        is_new = self.pk is None
+        super().save(*args, **kwargs)
+
+        # Then update the number if it's a new object
+        if is_new or not self.number:
+            self.number = f"IN-{self.pk}"
+            # Use update_fields to avoid triggering full save again
+            super().save(update_fields=['number'])
+
     def complete(self):
         """Transfer bajarish"""
         if self.status == 'COMPLETED':
@@ -195,15 +207,7 @@ class BranchTransfer(models.Model):
             from_stock.quantity -= item.quantity
             from_stock.save()
 
-            # # Qabul qiluvchi filialga qo'shish
-            # to_stock, created = Stock.objects.get_or_create(
-            #     branch=self.to_branch,
-            #     product=item.product,
-            #     defaults={'quantity': 0}
-            # )
 
-            # to_stock.quantity += item.quantity
-            # to_stock.save()
 
         # O'tkazma holatini yangilash
         self.status = 'COMPLETED'
@@ -237,8 +241,6 @@ class Recipe(models.Model):
     created_by = models.ForeignKey(Employees, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
-
 
     def __str__(self):
         return self.name
@@ -278,7 +280,6 @@ class CookedMeal(models.Model):
     cooked_at = models.DateTimeField(auto_now_add=True)
     notes = models.TextField(blank=True)
     is_cooked = models.BooleanField(default=False)
-
 
     class Meta:
         db_table = "kitchen_cooked_meals"
