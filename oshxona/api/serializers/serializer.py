@@ -230,7 +230,7 @@ class IncomeItemSerializer2(serializers.ModelSerializer):
 
     class Meta:
         model = IncomeItem
-        fields = ['id', 'income', 'product', 'product_name', 'quantity', 'price', 'total_price']
+        fields = ['id', 'income', 'product', 'product_name', 'quantity', 'price', 'product_image', 'total_price']
         read_only_fields = ['id', 'product_image']
 
 
