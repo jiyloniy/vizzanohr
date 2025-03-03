@@ -2,6 +2,8 @@ from io import BytesIO
 from datetime import datetime
 
 from django.conf import settings
+from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -10,7 +12,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     SimpleDocTemplate, Table, TableStyle,
-    Paragraph, Spacer
+    Paragraph, Spacer, Image
 )
 
 # Шрифтларни рeгистрация қилиш
@@ -31,17 +33,21 @@ class OutcomePDFGenerator:
             bottomMargin=20 * mm
         )
 
-        # Ранг схемаси
+        # Rang схемаси - замонавий яшил рангдаги оттенки
         self.colors = {
             'primary': colors.HexColor('#2E7D32'),  # Тумроқ яшил
             'secondary': colors.HexColor('#388E3C'),  # Ўрта яшил
-            'light': colors.HexColor('#E8F5E9'),  # Жуда ёруғ яшил
+            'accent': colors.HexColor('#66BB6A'),  # Очиқ яшил
+            'light': colors.HexColor('#E8F5E9'),  # Жуда очиқ яшил
             'border': colors.HexColor('#C8E6C9'),  # Чегаралар учун
+            'success': colors.HexColor('#43A047'),  # Яшил
+            'warning': colors.HexColor('#FF9800'),  # Тумроқ сариқ
+            'danger': colors.HexColor('#E53935'),  # Қизил
             'text': colors.HexColor('#212121'),  # Матн ранги
-            'lightText': colors.HexColor('#757575'),  # Ёруғ матн
+            'lightText': colors.HexColor('#757575'),  # Очиқ матн
         }
 
-        # Стильларни ўрнатиш
+        # Рангларни аниқлагандан сўнг стильларни ўрнатиш
         self._setup_styles()
 
     def _setup_styles(self):
@@ -58,6 +64,18 @@ class OutcomePDFGenerator:
             alignment=0,
             spaceAfter=6 * mm,
             textColor=self.colors['primary']
+        )
+
+        # Кичик сарлавҳа стили
+        self.subsection_header = ParagraphStyle(
+            'SubSectionHeader',
+            parent=self.styles['Heading2'],
+            fontName='DejaVuSans-Bold',
+            fontSize=12,
+            leading=14,
+            alignment=0,
+            spaceAfter=3 * mm,
+            textColor=self.colors['secondary']
         )
 
         # Оддий матн стили
@@ -82,8 +100,9 @@ class OutcomePDFGenerator:
 
     def _create_header(self, outcome):
         """Асосий сарлавҳани яратиш"""
+        # Компания маълумотлари ва ҳужжат рақами билан сарлавҳа
         data = [[
-            Paragraph(f"ЧИҚИМ №{outcome.id}", self.section_header),
+            Paragraph(f"ОШХОНА ЧИҚИМ №{outcome.id}", self.section_header),
         ]]
 
         t = Table(data, colWidths=[170 * mm])
@@ -108,6 +127,7 @@ class OutcomePDFGenerator:
             ['Статус:', outcome_status],
             ['Сана:', outcome.date.strftime('%d.%m.%Y %H:%M')],
             ['Яратган ходим:', outcome.created_by.name],
+            ['Ҳужжат санаси:', outcome.created_at.strftime('%d.%m.%Y %H:%M')],
         ]
 
         if outcome.description:
@@ -145,10 +165,11 @@ class OutcomePDFGenerator:
         total_amount = 0
         total_quantity = 0
 
-        # Махсулот гуруҳлари учун маълумотлар
+        # Гуруҳлар учун маълумотлар
         product_groups = {}
+        taom_groups = {}
 
-        for i, item in enumerate(outcome.items.all(), 1):
+        for i, item in enumerate(outcome.items.select_related('product').all(), 1):
             price = item.get_last_price()
             total_price = item.quantity * price
             total_amount += total_price
@@ -163,6 +184,16 @@ class OutcomePDFGenerator:
 
             product_groups[item.product.name]['total_quantity'] += item.quantity
             product_groups[item.product.name]['total_cost'] += total_price
+
+            # Таом гуруҳлаш
+            if item.notes:
+                if item.notes not in taom_groups:
+                    taom_groups[item.notes] = {
+                        'products': [],
+                        'total_quantity': 0
+                    }
+                taom_groups[item.notes]['products'].append(item.product.name)
+                taom_groups[item.notes]['total_quantity'] += item.quantity
 
             # Format рақамларни
             quantity_str = f"{item.quantity:,.1f}" if item.quantity % 1 else f"{int(item.quantity):,}"
@@ -235,36 +266,34 @@ class OutcomePDFGenerator:
             ]))
             elements.append(group_table)
 
-        # Қайси таомга қанча чиқим бўлганлиги
-        if any(item.notes for item in outcome.items.all()):
+        # Таомлар ва чиқимлар
+        if taom_groups:
             elements.append(Spacer(1, 10 * mm))
             elements.append(Paragraph("Таомлар ва чиқимлар", self.section_header))
 
             meal_headers = [
                 Paragraph('Таом/Мақсад', self.table_header),
-                Paragraph('Махсулот', self.table_header),
+                Paragraph('Махсулотлар', self.table_header),
                 Paragraph('Миқдор', self.table_header)
             ]
 
             meal_data = [meal_headers]
-            for item in outcome.items.all():
-                if item.notes:
-                    meal_data.append([
-                        Paragraph(item.notes, self.normal_style),
-                        item.product.name,
-                        f"{item.quantity:,.1f}"
-                    ])
+            for meal_name, details in taom_groups.items():
+                meal_data.append([
+                    Paragraph(meal_name, self.normal_style),
+                    ", ".join(details['products']),
+                    f"{details['total_quantity']:,.1f}"
+                ])
 
-            if len(meal_data) > 1:
-                meal_table = Table(meal_data, colWidths=[70 * mm, 60 * mm, 40 * mm])
-                meal_table.setStyle(TableStyle([
-                    ('FONT', (0, 0), (-1, -1), 'DejaVuSans', 9),
-                    ('GRID', (0, 0), (-1, -1), 0.5, self.colors['border']),
-                    ('BACKGROUND', (0, 0), (-1, 0), self.colors['primary']),
-                    ('PADDING', (0, 0), (-1, -1), 4),
-                    ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ]))
-                elements.append(meal_table)
+            meal_table = Table(meal_data, colWidths=[70 * mm, 60 * mm, 40 * mm])
+            meal_table.setStyle(TableStyle([
+                ('FONT', (0, 0), (-1, -1), 'DejaVuSans', 9),
+                ('GRID', (0, 0), (-1, -1), 0.5, self.colors['border']),
+                ('BACKGROUND', (0, 0), (-1, 0), self.colors['primary']),
+                ('PADDING', (0, 0), (-1, -1), 4),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ]))
+            elements.append(meal_table)
 
         return elements
 
@@ -278,8 +307,7 @@ class OutcomePDFGenerator:
             canvas.setFont("DejaVuSans", 8)
             canvas.setFillColor(self.colors['lightText'])
             canvas.drawRightString(doc.width + doc.rightMargin - 5 * mm, doc.bottomMargin - 10 * mm, text)
-            canvas.drawString(doc.leftMargin, doc.bottomMargin - 10 * mm,
-                              f"Яратилган: {datetime.now().strftime('%d.%m.%Y %H:%M')}")
+            canvas.drawString(doc.leftMargin, doc.bottomMargin - 10 * mm, f"Яратилган: {datetime.now().strftime('%d.%m.%Y %H:%M')}")
             canvas.restoreState()
 
         return add_page_number
@@ -301,6 +329,25 @@ class OutcomePDFGenerator:
         elements.append(Paragraph("Махсулотлар рўйхати", self.section_header))
         elements.extend(self._create_items_section(outcome))
 
+        # Имзолар бўлими
+        elements.append(Spacer(1, 20 * mm))
+        signature_data = [
+            ['Қабул қилди:', 'Топширди:'],
+            ['_______________________', '_______________________'],
+            ['', ''],
+            [f"Сана: {outcome.date.strftime('%d.%m.%Y')}", f"Сана: {outcome.date.strftime('%d.%m.%Y')}"],
+        ]
+        signature_table = Table(signature_data, colWidths=[85 * mm, 85 * mm])
+        signature_table.setStyle(TableStyle([
+            ('FONT', (0, 0), (-1, -1), 'DejaVuSans', 10),
+            ('FONT', (0, 0), (0, 0), 'DejaVuSans-Bold', 10),
+            ('FONT', (1, 0), (1, 0), 'DejaVuSans-Bold', 10),
+            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('TOPPADDING', (0, 1), (-1, 1), 20),
+        ]))
+        elements.append(signature_table)
+
         # PDF яратиш
         self.doc.build(elements, onFirstPage=self._add_footer(), onLaterPages=self._add_footer())
 
@@ -308,23 +355,37 @@ class OutcomePDFGenerator:
         self.buffer.close()
         return pdf
 
-    def generate_multiple_outcomes_pdf(outcomes):
-        """
-        Бир нечта чиқимлар учун PDF яратиш
+def generate_outcome_pdf(outcome):
+    """
+    Чиқим учун PDF ҳужжатини яратиш
 
-        Параметрлар:
-            outcomes: Outcome модели объектлар тўплами
+    Параметрлар:
+        outcome: Outcome модели объекти
 
-        Қайтаради:
-            BytesIO: PDF файли
-        """
-        generator = OutcomePDFGenerator()
+    Қайтаради:
+        BytesIO: PDF файли
+    """
+    generator = OutcomePDFGenerator()
+    return generator.generate(outcome)
 
-        # Агар бир нечта чиқимлар бўлса, generate_multiple методини ишлатамиз
-        # Агар бўлмаса, биринчи чиқимни генерация қиламиз
-        if len(outcomes) > 1:
-            return generator.generate_multiple(outcomes)
-        elif len(outcomes) == 1:
-            return generator.generate(outcomes[0])
-        else:
-            raise ValueError("Чиқимлар рўйхати бўш")
+def generate_multiple_outcomes_pdf(outcomes):
+    """
+    Бир нечта чиқимлар учун PDF яратиш
+
+    Параметрлар:
+        outcomes: Outcome модели объектлар тўплами
+
+    Қайтаради:
+        BytesIO: PDF файли
+    """
+    generator = OutcomePDFGenerator()
+
+    # Агар бир нечта чиқимлар бўлса, generate_multiple методини ишлатамиз
+    # Агар бўлмаса, биринчи чиқимни генерация қиламиз
+    if len(outcomes) > 1:
+        # TODO: Бир нечта чиқимлар учун PDF яратиш методини қўшиш
+        return generator.generate(outcomes[0])
+    elif len(outcomes) == 1:
+        return generator.generate(outcomes[0])
+    else:
+        raise ValueError("Чиқимлар рўйхати бўш")

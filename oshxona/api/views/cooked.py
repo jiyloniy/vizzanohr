@@ -10,7 +10,7 @@ from authenticate.utils import PHPJWTAuthentication
 from oshxona.api.serializers.serializer import (
     CookedMealSerializer
 )
-from oshxona.api.utlits.chiqim import OutcomePDFGenerator
+from oshxona.api.utlits.chiqim import generate_outcome_pdf
 from oshxona.models import (
     CookedMeal,
     Recipe,
@@ -328,183 +328,45 @@ class ConFirimCooked(APIView):
 
 
 from django.http import HttpResponse
-from django.core.exceptions import PermissionDenied
-from django.db.models import Q
-from datetime import datetime, timedelta
-
 from rest_framework.views import APIView
 
 from authenticate.roles import KitchenRole
 from authenticate.utils import PHPJWTAuthentication
 from oshxona.api.response import ApiResponse
-from oshxona.models import Outcome, Product
+from oshxona.models import Outcome
 
 
 class OutcomePDFView(APIView):
     """
-    Chiqimlar uchun keng imkoniyatli PDF export qilish view
+    Битта чиқим учун PDF экспорт қилиш view
     """
     permission_classes = [KitchenRole]
     authentication_classes = [PHPJWTAuthentication]
 
-    def get(self, request, pk=None):
+    def get(self, request, pk):
         """
-        Keng imkoniyatli PDF export qilish
+        Белгиланган ID даги чиқим учун PDF яратиш
 
-        URL parametrlari:
-        - pk: Bitta chiqim ID si (ixtiyoriy)
-        - multiple: Bir nechta chiqimlarni export qilish ('true')
-        - status: Chiqim holati (DRAFT, COMPLETED, CANCELLED)
-        - date_from: Boshlanish sanasi (YYYY-MM-DD)
-        - date_to: Tugash sanasi (YYYY-MM-DD)
-        - period: Vaqt oralig'i (today, week, month, quarter, year)
-        - product: Mahsulot ID si
-        - created_by: Yaratgan ходим ID si
-        - min_total_cost: Minimal jami xarajat
-        - max_total_cost: Maksimal jami xarajat
-        - sort_by: Saralash parametri (date, total_cost)
-        - sort_order: Saralash tartibi (asc, desc)
+        URL параметрлари:
+        - pk: Чиқим ID си (мажбурий)
         """
         try:
+            # Филиални олиш
             branch = request.user.employee.branch
 
-            # Asosiy queryset
-            outcomes_query = Outcome.objects.filter(branch=branch)
+            # Чиқимни топиш ва рухсатни текшириш
+            try:
+                outcome = Outcome.objects.get(pk=pk, branch=branch)
+            except Outcome.DoesNotExist:
+                return ApiResponse.error("Чиқим топилмади", status=404)
 
-            # Statusga ko'ra filtrlash
-            status = request.GET.get('status')
-            if status:
-                outcomes_query = outcomes_query.filter(status=status)
+            # PDF яратиш
+            pdf = generate_outcome_pdf(outcome)
 
-            # Sana oralig'iga ko'ra filtrlash
-            date_from = request.GET.get('date_from')
-            date_to = request.GET.get('date_to')
-            period = request.GET.get('period')
-
-            # Period bo'yicha sana oralig'ini aniqlash
-            today = datetime.now().date()
-            if period:
-                if period == 'today':
-                    date_from = today
-                    date_to = today
-                elif period == 'week':
-                    date_from = today - timedelta(days=7)
-                    date_to = today
-                elif period == 'month':
-                    date_from = today.replace(day=1)
-                    date_to = today
-                elif period == 'quarter':
-                    first_month_of_quarter = 3 * ((today.month - 1) // 3) + 1
-                    date_from = today.replace(month=first_month_of_quarter, day=1)
-                    date_to = today
-                elif period == 'year':
-                    date_from = today.replace(month=1, day=1)
-                    date_to = today
-
-            # Sanalarga ko'ra filtrlash
-            if date_from:
-                try:
-                    date_from = datetime.strptime(str(date_from), '%Y-%m-%d').date()
-                    outcomes_query = outcomes_query.filter(date__date__gte=date_from)
-                except ValueError:
-                    return ApiResponse.error("Noto'g'ri 'dan' sanasi formati (YYYY-MM-DD)", status=400)
-
-            if date_to:
-                try:
-                    date_to = datetime.strptime(str(date_to), '%Y-%m-%d').date()
-                    outcomes_query = outcomes_query.filter(date__date__lte=date_to)
-                except ValueError:
-                    return ApiResponse.error("Noto'g'ri 'gacha' sanasi formati (YYYY-MM-DD)", status=400)
-
-            # Mahsulot bo'yicha filtrlash
-            product_id = request.GET.get('product')
-            if product_id:
-                try:
-                    product = Product.objects.get(id=product_id)
-                    # Mahsulotga tegishli chiqimlarni olish
-                    outcomes_query = outcomes_query.filter(items__product=product).distinct()
-                except Product.DoesNotExist:
-                    return ApiResponse.error(f"{product_id} ID li mahsulot topilmadi", status=404)
-
-            # Yaratgan ходим bo'yicha filtrlash
-            created_by_id = request.GET.get('created_by')
-            if created_by_id:
-                outcomes_query = outcomes_query.filter(created_by_id=created_by_id)
-
-            # Jami xarajat bo'yicha filtrlash
-            min_total_cost = request.GET.get('min_total_cost')
-            max_total_cost = request.GET.get('max_total_cost')
-
-            if min_total_cost or max_total_cost:
-                # Har bir chiqim uchun jami xarajatni hisoblash
-                from django.db.models import Sum, F, DecimalField
-                from django.db.models.functions import Coalesce
-
-                outcomes_query = outcomes_query.annotate(
-                    total_cost=Coalesce(
-                        Sum(F('items__quantity') * F('items__product__pricetracking__price'),
-                            filter=Q(items__product__pricetracking__branch=branch),
-                            output_field=DecimalField()
-                            ),
-                        0
-                    )
-                )
-
-                if min_total_cost:
-                    outcomes_query = outcomes_query.filter(total_cost__gte=min_total_cost)
-                if max_total_cost:
-                    outcomes_query = outcomes_query.filter(total_cost__lte=max_total_cost)
-
-            # Saralash
-            sort_by = request.GET.get('sort_by', 'date')
-            sort_order = request.GET.get('sort_order', 'desc')
-
-            # Saralash parametrlarini tekshirish
-            valid_sort_fields = ['date', 'total_cost']
-            if sort_by not in valid_sort_fields:
-                sort_by = 'date'
-
-            # Saralash
-            if sort_by == 'date':
-                order_field = '-date' if sort_order == 'desc' else 'date'
-            elif sort_by == 'total_cost':
-                order_field = '-total_cost' if sort_order == 'desc' else 'total_cost'
-
-            outcomes_query = outcomes_query.order_by(order_field)
-
-            # Ko'p chiqimlarni export qilish
-            if request.GET.get('multiple') == 'true':
-                # Agar chiqimlar yo'q bo'lsa
-                if not outcomes_query.exists():
-                    return ApiResponse.error("Eksport qilinadigan chiqimlar topilmadi", status=404)
-
-                # PDF yaratish
-                generator = OutcomePDFGenerator()
-                pdf = generator.generate_multiple_outcomes_pdf(outcomes_query)
-                filename = f"outcomes_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
-
-            # Bitta chiqimni export qilish
-            elif pk:
-                try:
-                    outcome = outcomes_query.get(pk=pk)
-                except Outcome.DoesNotExist:
-                    return ApiResponse.error("Chiqim topilmadi", status=404)
-
-                # PDF yaratish
-                generator = OutcomePDFGenerator()
-                pdf = generator.generate_multiple_outcomes_pdf(outcome)
-                filename = f"outcome_{outcome.id}_export.pdf"
-
-            # Hech qanday parametr yo'q
-            else:
-                return ApiResponse.error("Chiqim ID si yoki multiple parametri ko'rsatilishi kerak", status=400)
-
-            # PDF ni HTTP javobiga o'rash
+            # PDF ни HTTP жавобига ўраш
             response = HttpResponse(pdf, content_type='application/pdf')
-            response['Content-Disposition'] = f'attachment; filename="{filename}"'
+            response['Content-Disposition'] = f'attachment; filename="outcome_{outcome.id}_export.pdf"'
             return response
 
-        except PermissionDenied:
-            return ApiResponse.error("Sizda ushbu chiqimlarni ko'rish huquqi yo'q", status=403)
         except Exception as e:
             return ApiResponse.error(str(e), status=500)
