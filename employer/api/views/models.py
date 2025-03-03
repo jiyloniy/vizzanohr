@@ -199,7 +199,7 @@ class OrderModelView(BaseEmployeeView):
                         'id': order_model.id,
                         'order_name': order_model.order.name if order_model.order else "",
                         'model_name': order_model.model.name if order_model.model else "",
-                        'material': order_model.material.name if getattr(order_model,'material',None) else "",
+                        'material': order_model.material.name if getattr(order_model, 'material', None) else "",
                         'total_quantity': float(total_size_quantity),
                         'total_tarif_sum': float(total_tarif_sum),
                         'total_money': float(total_size_quantity) * float(total_tarif_sum),
@@ -225,6 +225,7 @@ class OrderModelView(BaseEmployeeView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
     @transaction.atomic
     def post(self, request):
         try:
@@ -543,7 +544,7 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                 my_tasks.append({
                     'id': tarif.id,
                     'name': tarif.name or '',
-                    'code':tarif.code or '',
+                    'code': tarif.code or '',
                     'category': tarif.tarification_category.name if tarif.tarification_category else '',
                     'price': float(tarif.summa or 0),
                     'total_quantity': float(total_size_quantity),
@@ -578,7 +579,7 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                         'task': {
                             'id': work.tarification.id,
                             'name': work.tarification.name or '',
-                            'code':work.tarification.code or '',
+                            'code': work.tarification.code or '',
                             'category': work.tarification.tarification_category.name if work.tarification.tarification_category else '',
                             'price': float(work.tarification.summa or 0)
                         },
@@ -640,7 +641,7 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                         'task': {
                             'id': work.tarification.id,
                             'name': work.tarification.name or '',
-                            'code':work.tarification.code or '',
+                            'code': work.tarification.code or '',
                             'category': work.tarification.tarification_category.name if work.tarification.tarification_category else '',
                             'price': float(work.tarification.summa or 0)
                         },

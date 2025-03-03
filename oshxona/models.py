@@ -1,10 +1,9 @@
-from decimal import Decimal
-
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
 
 from employer.models.models import Employees,Branch
+
 class Product(models.Model):
     UNIT_CHOICES = [
         ('KG', 'Kilogramm'),
@@ -19,12 +18,13 @@ class Product(models.Model):
     ]
     """Oshxona uchun mahsulotlar"""
     name = models.CharField(max_length=100)
+    img = models.ImageField(upload_to='product_images', blank=True, null=True)
     description = models.TextField(blank=True)
     unit = models.CharField(max_length=20, choices=UNIT_CHOICES, default='KG')
     min_quantity = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
+    is_active = models.BooleanField(default=True)
     def __str__(self):
         return self.name
 
@@ -73,16 +73,18 @@ class Income(models.Model):
         ('COMPLETED', 'Yakunlangan'),
         ('CANCELLED', 'Bekor qilingan'),
     ]
-
+    number = models.CharField(max_length=50, blank=True)
     branch = models.ForeignKey(Branch, on_delete=models.PROTECT)
-    date = models.DateTimeField(default=timezone.now)
+    date = models.DateTimeField()
     supplier = models.ForeignKey(Employees, on_delete=models.PROTECT)
     invoice_number = models.CharField(max_length=50, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='DRAFT')
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
+    def save(self, *args, force_insert=False, force_update=False, using=None, update_fields=None):
+        self.number = f"IN-{self.id}"
+        return super().save(*args, force_insert=force_insert, force_update=force_update, using=using, update_fields=update_fields)
     def complete(self):
         """Kirimni yakunlash va stokni yangilash"""
         if self.status == 'COMPLETED':
@@ -145,7 +147,7 @@ class BranchTransfer(models.Model):
         ('COMPLETED', 'Yakunlangan'),
         ('CANCELLED', 'Bekor qilingan'),
     ]
-
+    number = models.CharField(max_length=50)    
     from_branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name='outgoing_transfers')
     to_branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name='incoming_transfers')
     date = models.DateTimeField(default=timezone.now)
@@ -155,7 +157,9 @@ class BranchTransfer(models.Model):
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
+    def save(self, *args, force_insert=False, force_update=False, using=None, update_fields=None):
+        self.number = f"TR-{self.id}"
+        return super().save(*args, force_insert=force_insert, force_update=force_update, using=using, update_fields=update_fields)
     def complete(self):
         """Transfer bajarish"""
         if self.status == 'COMPLETED':
@@ -181,15 +185,15 @@ class BranchTransfer(models.Model):
             from_stock.quantity -= item.quantity
             from_stock.save()
 
-            # Qabul qiluvchi filialga qo'shish
-            to_stock, created = Stock.objects.get_or_create(
-                branch=self.to_branch,
-                product=item.product,
-                defaults={'quantity': 0}
-            )
+            # # Qabul qiluvchi filialga qo'shish
+            # to_stock, created = Stock.objects.get_or_create(
+            #     branch=self.to_branch,
+            #     product=item.product,
+            #     defaults={'quantity': 0}
+            # )
 
-            to_stock.quantity += item.quantity
-            to_stock.save()
+            # to_stock.quantity += item.quantity
+            # to_stock.save()
 
         # O'tkazma holatini yangilash
         self.status = 'COMPLETED'
@@ -341,12 +345,34 @@ class Outcome(models.Model):
 
 class OutcomeItem(models.Model):
     """Chiqim elementlari"""
-    outcome = models.ForeignKey(Outcome, related_name='outcomeitems', on_delete=models.CASCADE)
+    outcome = models.ForeignKey(Outcome, on_delete=models.CASCADE, related_name='items')
     product = models.ForeignKey(Product, on_delete=models.PROTECT)
     quantity = models.DecimalField(max_digits=10, decimal_places=2)
+    notes = models.TextField(null=True, blank=True)
 
-    def __str__(self):
-        return f"{self.product.name} - {self.quantity}"
+    def get_last_price(self):
+        """
+        Mahsulotning oxirgi narxini qaytaradi.
+        Quyidagi tartibda narxni izlaydi:
+        1. Chiqim sanasidagi yoki undan oldingi eng oxirgi narx
+        2. Agar topilmasa, umuman oxirgi narx
+        3. Agar narx umuman topilmasa, 0 qaytaradi
+        """
+        # Chiqim sanasidagi yoki undan oldingi narxni izlash
+        last_price = PriceTracking.objects.filter(
+            product=self.product,
+            branch=self.outcome.branch,
+            date__lte=self.outcome.date
+        ).order_by('-date').first()
+
+        # Agar topilmasa, umuman oxirgi narxni olish
+        if not last_price:
+            last_price = PriceTracking.objects.filter(
+                product=self.product,
+                branch=self.outcome.branch
+            ).order_by('-date').first()
+
+        return last_price.price if last_price else 0
 
     class Meta:
-        db_table = "kitchen_outcome_items"
+        db_table = 'kitchen_outcome_items'

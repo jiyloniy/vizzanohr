@@ -19,6 +19,42 @@ class StockSerializer(serializers.ModelSerializer):
         fields = ['id', 'branch', 'branch_name', 'product', 'product_name', 'quantity', 'last_updated']
 
 
+class StockMovementSerializer(serializers.ModelSerializer):
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    unit = serializers.CharField(source='product.unit', read_only=True)
+    movement_type = serializers.CharField(read_only=True)
+    date = serializers.DateTimeField(read_only=True)
+    quantity = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    document_number = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = Stock
+        fields = ['product_name', 'unit', 'movement_type', 'date', 'quantity', 'price', 'document_number']
+
+
+class StockDetailSerializer(serializers.ModelSerializer):
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    unit = serializers.CharField(source='product.unit', read_only=True)
+    current_price = serializers.SerializerMethodField()
+    total_income = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    total_outcome = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    total_transfer_in = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    total_transfer_out = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = Stock
+        fields = ['id', 'product', 'product_name', 'unit', 'quantity', 'current_price',
+                  'total_income', 'total_outcome', 'total_transfer_in', 'total_transfer_out']
+
+    def get_current_price(self, obj):
+        latest_price = PriceTracking.objects.filter(
+            product=obj.product,
+            branch=obj.branch
+        ).order_by('-date').first()
+        return latest_price.price if latest_price else 0
+
+
 class PriceTrackingSerializer(serializers.ModelSerializer):
     product_name = serializers.ReadOnlyField(source='product.name')
     recorded_by_name = serializers.ReadOnlyField(source='recorded_by.name')
@@ -46,7 +82,7 @@ class IncomeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Income
-        fields = ['id', 'branch', 'branch_name', 'date', 'supplier', 'supplier_name',
+        fields = ['id', 'number', 'branch', 'branch_name', 'date', 'supplier', 'supplier_name',
                   'invoice_number', 'status', 'status_display', 'notes',
                   'created_at', 'updated_at', 'incomeitems', 'total_amount']
 
@@ -81,7 +117,7 @@ class BranchTransferSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = BranchTransfer
-        fields = ['id', 'from_branch', 'from_branch_name', 'to_branch', 'to_branch_name',
+        fields = ['id', 'number', 'from_branch', 'from_branch_name', 'to_branch', 'to_branch_name',
                   'date', 'status', 'status_display', 'created_by', 'created_by_name',
                   'to_employee', 'to_employee_name', 'notes', 'created_at', 'updated_at',
                   'transferitems']
