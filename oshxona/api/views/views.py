@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Sum, F, Count, Max, Min, Avg
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.views import APIView
@@ -13,6 +14,7 @@ from authenticate.utils import PHPJWTAuthentication
 from oshxona.api.response import ApiResponse
 from oshxona.api.serializers.serializer import IncomeSerializer, ProductSerializer, IncomeItemSerializer, \
     BranchTransferSerializer, TransferItemSerializer, RecipeSerializer, RecipeIngredientSerializer, CookedMealSerializer
+from oshxona.api.utlits.pdf import KitchenIncomePDFGenerator
 from oshxona.api.validators.validator import IncomeValidator
 from oshxona.models import Income, Product, IncomeItem, Stock, BranchTransfer, TransferItem, Recipe, RecipeIngredient, \
     CookedMeal, PriceTracking, OutcomeItem, Outcome
@@ -71,7 +73,18 @@ class ProductView(BaseKitchenView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
+class PdfView(BaseKitchenView):
+    def get(self, request, pk):
+        try:
+            income = get_object_or_404(Income, pk=pk)
+            pdf_generator = KitchenIncomePDFGenerator()
+            pdf = pdf_generator.generate(income)
 
+            response = HttpResponse(pdf, content_type='application/pdf')
+            response['Content-Disposition'] = f'attachment; filename="oshxona_kirim_{income.number}.pdf"'
+            return response
+        except Exception as e:
+            return ApiResponse.error(str(e))
 class IncomeView(BaseKitchenView):
     def get(self, request, pk=None):
         try:
@@ -85,6 +98,7 @@ class IncomeView(BaseKitchenView):
                 return ApiResponse.success(serializer.data)
         except Exception as e:
             return ApiResponse.error(str(e))
+
 
     def post(self, request):
         try:

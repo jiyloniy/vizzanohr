@@ -1,3 +1,4 @@
+import os
 from datetime import timedelta
 from pathlib import Path
 
@@ -6,7 +7,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = 'django-insecure-m^6^cl!@wtft%+zntl8$s8srzbs6)%4$jhw8us-q(+s3lzd$t7'
 
 DEBUG = True
-
+FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+FONT_PATH_BOLD = os.path.join(BASE_DIR, 'static', 'fonts', 'DejaVuSans-Bold.ttf')
+FONT_PATH = os.path.join(BASE_DIR, "fonts", "DejaVuSans.ttf")
 ALLOWED_HOSTS = ['*']
 
 INSTALLED_APPS = [
