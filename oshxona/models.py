@@ -82,9 +82,18 @@ class Income(models.Model):
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    def save(self, *args, force_insert=False, force_update=False, using=None, update_fields=None):
-        self.number = f"IN-{self.id}"
-        return super().save(*args, force_insert=force_insert, force_update=force_update, using=using, update_fields=update_fields)
+
+    # Fix for the Income model's save method
+    def save(self, *args, **kwargs):
+        # First save to get the ID
+        is_new = self.pk is None
+        super().save(*args, **kwargs)
+
+        # Then update the number if it's a new object
+        if is_new or not self.number:
+            self.number = f"IN-{self.pk}"
+            # Use update_fields to avoid triggering full save again
+            super().save(update_fields=['number'])
     def complete(self):
         """Kirimni yakunlash va stokni yangilash"""
         if self.status == 'COMPLETED':
