@@ -242,6 +242,28 @@ class Recipe(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def get_cost_per_serving(self):
+        """
+        Retseptning bir porsiya uchun tannarxini hisoblash
+        """
+        total_cost = 0
+        branch = self.branch
+
+        # Har bir ingredient uchun
+        for ingredient in self.recipeingredients.all():
+            # Ingredientning oxirgi narxini olish
+            latest_price = PriceTracking.objects.filter(
+                product=ingredient.product,
+                branch=branch
+            ).order_by('-date').first()
+
+            # Agar narx topilsa, uni miqdorga ko'paytirib jami qiymatga qo'shish
+            if latest_price:
+                ingredient_cost = latest_price.price * ingredient.quantity
+                total_cost += ingredient_cost
+
+        return total_cost
+
     def __str__(self):
         return self.name
 

@@ -72,7 +72,7 @@ class IncomeItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = IncomeItem
         fields = ['id', 'income', 'product', 'product_name', 'product_image', 'quantity', 'price', 'total_price']
-
+        read_only_fields = ['id', 'product_image']
 
 class IncomeSerializer(serializers.ModelSerializer):
     incomeitems = IncomeItemSerializer(many=True, read_only=True)
@@ -154,7 +154,7 @@ class RecipeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Recipe
-        fields = ['id', 'name', 'description', 'servings', 'created_by', 'created_by_name',
+        fields = ['id', 'name', 'description',  'created_by', 'created_by_name',
                   'created_at', 'updated_at', 'recipeingredients', 'cost_per_serving']
 
 
