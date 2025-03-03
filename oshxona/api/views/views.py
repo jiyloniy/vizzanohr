@@ -42,7 +42,7 @@ class ProductView(BaseKitchenView):
             serializer = ProductSerializer(data=request.data)
             if serializer.is_valid():
                 serializer.save()
-                return ApiResponse.success(serializer.data)
+                return ApiResponse.success(serializer.data, status=201)
             else:
                 return ApiResponse.error(serializer.errors, status=400)
         except Exception as e:
@@ -95,17 +95,15 @@ class IncomeView(BaseKitchenView):
                 data['supplier'] = request.user.employee.id
 
                 validator = IncomeValidator()
-                erors = validator.validate_income_creation(data)
-                if not errors :
-                    return ApiResponse.error(erors, status=400)
+                errors = validator.validate_income_creation(data)
+                if errors:
+                    return ApiResponse.error(errors, status=400)
                 print(1)
                 items_data = data.pop('items', [])
 
                 # Validate if items exist
                 if not items_data:
                     return ApiResponse.error("Kirim elementlari kiritilishi shart", status=400)
-
-
 
                 serializer = IncomeSerializer(data=data)
 
@@ -122,7 +120,7 @@ class IncomeView(BaseKitchenView):
                     item['income'] = income.id
                     erors = validator.validate_income_item(item)
                     print(2)
-                    if not errors:
+                    if errors:
                         return ApiResponse.error(erors, status=400)
                     print(3)
                     item_serializer = IncomeItemSerializer(data=item)
@@ -163,7 +161,12 @@ class IncomeView(BaseKitchenView):
 
                 # Get the new status
                 new_status = request.data.get('status', old_status)
+                if old_status == new_status:
+                    return ApiResponse.error(
+                        f'Bir xil statuslarni uzgartirish mumkin emas yani {old_status} dan {new_status} ga utib bulmaydi qanday bu')
 
+                if old_status == 'COMPLETED' and new_status == 'COMPLETED':
+                    return ApiResponse.error('Status complateddan complatedga o`tish mumkin emas ', status=400)
                 # Handle status transitions
                 if old_status != new_status:
                     # Cannot modify if already CANCELLED
@@ -726,157 +729,132 @@ class RecipeView(BaseKitchenView):
 
 
 class StockView(BaseKitchenView):
-    def get(self, request, pk=None):
+    def get(self, request):
         """
-        Ombor ma'lumotlarini olish
-        
-        URL parametrlari:
-            - action: movements, details, low_stock, analytics
-            - product_id: Mahsulot ID si
-            - min_quantity: Minimal miqdor (low_stock uchun)
+        Ombor ma'lumotlarini olish - barcha action ma'lumotlarini bir so'rovda qaytaradi
         """
         try:
-            action = request.GET.get('action')
             branch = request.user.employee.branch
 
-            # Agar mahsulot ID berilgan bo'lsa
-            if pk:
-                stock = get_object_or_404(Stock, id=pk, branch=branch)
+            # Barcha stocklar
+            stocks = Stock.objects.filter(branch=branch).select_related('product')
+            all_stocks = []
 
-                # Mahsulot harakatlari
-                if action == 'movements':
-                    movements = []
+            # Kam qolgan mahsulotlar
+            low_stocks = []
 
-                    # Kirimlar
-                    incomes = IncomeItem.objects.filter(
-                        income__branch=branch,
-                        product=stock.product,
-                        income__status='COMPLETED'
-                    ).select_related('income')
-
-                    for item in incomes:
-                        movements.append({
-                            'product_name': stock.product.name,
-                            'movement_type': 'Kirim',
-                            'date': item.income.date,
-                            'quantity': item.quantity,
-                            'price': item.price,
-                            'document_number': item.income.number
-                        })
-
-                    # Chiqimlar
-                    outcomes = OutcomeItem.objects.filter(
-                        outcome__branch=branch,
-                        product=stock.product,
-                        outcome__status='COMPLETED'
-                    ).select_related('outcome')
-
-                    for item in outcomes:
-                        movements.append({
-                            'product_name': stock.product.name,
-                            'movement_type': 'Chiqim',
-                            'date': item.outcome.date,
-                            'quantity': -item.quantity,
-                            'price': item.get_last_price(),
-                            'document_number': f"Chiqim-{item.outcome.id}"
-                        })
-
-                    # Sort by date
-                    movements.sort(key=lambda x: x['date'], reverse=True)
-                    return ApiResponse.success(movements)
-
-                # Mahsulot tafsilotlari
-                elif action == 'details':
-                    # Calculate totals
-                    total_income = IncomeItem.objects.filter(
-                        income__branch=branch,
-                        product=stock.product,
-                        income__status='COMPLETED'
-                    ).aggregate(total=Sum('quantity'))['total'] or 0
-
-                    total_outcome = OutcomeItem.objects.filter(
-                        outcome__branch=branch,
-                        product=stock.product,
-                        outcome__status='COMPLETED'
-                    ).aggregate(total=Sum('quantity'))['total'] or 0
-
-                    # Get latest price
-                    latest_price = PriceTracking.objects.filter(
-                        product=stock.product,
-                        branch=branch
-                    ).order_by('-date').first()
-
-                    return ApiResponse.success({
-                        'product_name': stock.product.name,
-                        'unit': stock.product.unit,
-                        'current_quantity': stock.quantity,
-                        'current_price': latest_price.price if latest_price else 0,
-                        'total_income': total_income,
-                        'total_outcome': total_outcome
-                    })
-
-                return ApiResponse.success({
+            for stock in stocks:
+                # Asosiy stock ma'lumotlari
+                stock_data = {
+                    'id': stock.id,
+                    'product_id': stock.product.id,
                     'product_name': stock.product.name,
                     'unit': stock.product.unit,
                     'quantity': stock.quantity
-                })
+                }
+                all_stocks.append(stock_data)
 
-            # Umumiy ro'yxat va boshqa funksiyalar
-            else:
                 # Kam qolgan mahsulotlar
-                if action == 'low_stock':
-                    min_quantity = Decimal(request.GET.get('min_quantity', '10'))
-                    stocks = Stock.objects.filter(
-                        branch=branch,
-                        quantity__lte=min_quantity
-                    ).select_related('product')
+                if stock.quantity <= stock.product.min_quantity:
+                    low_stocks.append(stock_data)
 
-                    return ApiResponse.success([{
+                # Details action ma'lumotlarini qo'shamiz
+                total_income = IncomeItem.objects.filter(
+                    income__branch=branch,
+                    product=stock.product,
+                    income__status='COMPLETED'
+                ).aggregate(total=Sum('quantity'))['total'] or 0
+
+                total_outcome = OutcomeItem.objects.filter(
+                    outcome__branch=branch,
+                    product=stock.product,
+                    outcome__status='COMPLETED'
+                ).aggregate(total=Sum('quantity'))['total'] or 0
+
+                # Get latest price
+                latest_price = PriceTracking.objects.filter(
+                    product=stock.product,
+                    branch=branch
+                ).order_by('-date').first()
+
+                stock_data['details'] = {
+                    'current_quantity': stock.quantity,
+                    'current_price': latest_price.price if latest_price else 0,
+                    'total_income': total_income,
+                    'total_outcome': total_outcome
+                }
+
+                # Movements action ma'lumotlarini qo'shamiz
+                movements = []
+
+                # Kirimlar
+                incomes = IncomeItem.objects.filter(
+                    income__branch=branch,
+                    product=stock.product,
+                    income__status='COMPLETED'
+                ).select_related('income')
+
+                for item in incomes:
+                    movements.append({
                         'product_name': stock.product.name,
-                        'unit': stock.product.unit,
-                        'quantity': stock.quantity
-                    } for stock in stocks])
-
-                # Statistika
-                elif action == 'analytics':
-                    # Eng ko'p ishlatilgan mahsulotlar (so'nggi 30 kun)
-                    last_month = timezone.now() - timedelta(days=30)
-                    top_used = OutcomeItem.objects.filter(
-                        outcome__branch=branch,
-                        outcome__status='COMPLETED',
-                        outcome__date__gte=last_month
-                    ).values('product__name').annotate(
-                        total_quantity=Sum('quantity')
-                    ).order_by('-total_quantity')[:5]
-
-                    # Narxi o'zgargan mahsulotlar
-                    price_changes = PriceTracking.objects.filter(
-                        branch=branch
-                    ).values('product__name').annotate(
-                        old_price=F('price'),
-                        current_price=F('price')
-                    ).filter(current_price__gt=F('old_price')).order_by('-current_price')[:5]
-
-                    return ApiResponse.success({
-                        'top_used_products': list(top_used),
-                        'price_changed_products': list(price_changes)
+                        'movement_type': 'Kirim',
+                        'date': item.income.date,
+                        'quantity': item.quantity,
+                        'price': item.price,
+                        'document_number': item.income.number
                     })
 
-                # Barcha mahsulotlar ro'yxati
-                else:
-                    product_id = request.GET.get('product_id')
-                    queryset = Stock.objects.filter(branch=branch)
+                # Chiqimlar
+                outcomes = OutcomeItem.objects.filter(
+                    outcome__branch=branch,
+                    product=stock.product,
+                    outcome__status='COMPLETED'
+                ).select_related('outcome')
 
-                    if product_id:
-                        queryset = queryset.filter(product_id=product_id)
-
-                    stocks = queryset.select_related('product')
-                    return ApiResponse.success([{
-                        'id': stock.id,
+                for item in outcomes:
+                    movements.append({
                         'product_name': stock.product.name,
-                        'unit': stock.product.unit,
-                        'quantity': stock.quantity
-                    } for stock in stocks])
+                        'movement_type': 'Chiqim',
+                        'date': item.outcome.date,
+                        'quantity': -item.quantity,
+                        'price': item.get_last_price(),
+                        'document_number': f"Chiqim-{item.outcome.id}"
+                    })
+
+                # Sort by date
+                movements.sort(key=lambda x: x['date'], reverse=True)
+                stock_data['movements'] = movements
+
+            # Analytics action ma'lumotlarini qo'shamiz
+            # Eng ko'p ishlatilgan mahsulotlar (so'nggi 30 kun)
+            last_month = timezone.now() - timedelta(days=30)
+            top_used = OutcomeItem.objects.filter(
+                outcome__branch=branch,
+                outcome__status='COMPLETED',
+                outcome__date__gte=last_month
+            ).values('product__name').annotate(
+                total_quantity=Sum('quantity')
+            ).order_by('-total_quantity')[:5]
+
+            # Narxi o'zgargan mahsulotlar
+            price_changes = PriceTracking.objects.filter(
+                branch=branch
+            ).values('product__name').annotate(
+                old_price=F('price'),
+                current_price=F('price')
+            ).filter(current_price__gt=F('old_price')).order_by('-current_price')[:5]
+
+            analytics = {
+                'top_used_products': list(top_used),
+                'price_changed_products': list(price_changes)
+            }
+
+            # Barcha ma'lumotlarni bir joyga to'plab qaytarish
+            return ApiResponse.success({
+                'all_stocks': all_stocks,
+                'low_stocks': low_stocks,
+                'analytics': analytics
+            })
 
         except Exception as e:
             return ApiResponse.error(str(e))

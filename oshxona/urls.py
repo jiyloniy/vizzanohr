@@ -16,8 +16,7 @@ urlpatterns = [
     
     # Stock endpoints
     path('stocks/', StockView.as_view(), name='stock-list'),
-    path('stocks/<int:pk>/', StockView.as_view(), name='stock-detail'),
-    
+
     # Branch Transfer endpoints
     path('transfers/', BranchTransferView.as_view(), name='transfer-list'),
     path('transfers/<int:pk>/', BranchTransferView.as_view(), name='transfer-detail'),

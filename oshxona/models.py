@@ -73,7 +73,7 @@ class Income(models.Model):
         ('COMPLETED', 'Yakunlangan'),
         ('CANCELLED', 'Bekor qilingan'),
     ]
-    number = models.CharField(max_length=50, blank=True)
+    number = models.CharField(max_length=50)
     branch = models.ForeignKey(Branch, on_delete=models.PROTECT)
     date = models.DateTimeField()
     supplier = models.ForeignKey(Employees, on_delete=models.PROTECT)
@@ -113,6 +113,7 @@ class Income(models.Model):
 
             # Narx tarixini saqlash
             PriceTracking.objects.create(
+                branch=self.branch,
                 product=item.product,
                 price=item.price,
                 recorded_by=self.supplier

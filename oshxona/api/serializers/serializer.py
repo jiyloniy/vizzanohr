@@ -82,10 +82,10 @@ class IncomeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Income
-        fields = ['id', 'number', 'branch', 'branch_name', 'date', 'supplier', 'supplier_name',
+        fields = ['id', 'branch', 'number', 'branch_name', 'date', 'supplier', 'supplier_name',
                   'invoice_number', 'status', 'status_display', 'notes',
                   'created_at', 'updated_at', 'incomeitems', 'total_amount']
-
+        read_only_fields = ['id', 'number', 'created_at', 'updated_at']
 
 class IncomeCreateSerializer(serializers.ModelSerializer):
     class Meta:

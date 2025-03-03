@@ -37,7 +37,10 @@ class IncomeValidator:
         # Kirim elementlari bo'lishi kerak
         if 'items' not in data or not isinstance(data['items'], list) or len(data['items']) == 0:
             errors['items'] = "Kirim elementlari ko'rsatilmagan"
-
+        if errors:
+            errors = errors.copy()
+        else:
+            errors = None
         return errors
 
     @staticmethod
@@ -62,7 +65,10 @@ class IncomeValidator:
             errors['price'] = "Narx ko'rsatilmagan"
         elif float(price) <= 0:
             errors['price'] = "Narx musbat son bo'lishi kerak"
-
+        if errors:
+            errors = errors.copy()
+        else:
+            errors = None
         return errors
 
 
