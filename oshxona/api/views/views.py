@@ -90,11 +90,11 @@ class IncomeView(BaseKitchenView):
         try:
             if pk:
                 income = get_object_or_404(Income, pk=pk)
-                serializer = IncomeSerializer(income)
+                serializer = IncomeSerializer2(income)
                 return ApiResponse.success(serializer.data)
             else:
                 incomes = Income.objects.filter(branch_id=request.branch_id).all().order_by('-updated_at')
-                serializer = IncomeSerializer(incomes, many=True)
+                serializer = IncomeSerializer2(incomes, many=True)
                 return ApiResponse.success(serializer.data)
         except Exception as e:
             return ApiResponse.error(str(e))

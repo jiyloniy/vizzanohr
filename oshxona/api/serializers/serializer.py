@@ -71,8 +71,9 @@ class IncomeItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = IncomeItem
-        fields = ['id', 'income', 'product', 'product_name',  'quantity', 'price', 'total_price']
+        fields = ['id', 'income', 'product', 'product_name', 'quantity', 'price', 'total_price']
         # read_only_fields = ['id', 'product_image']
+
 
 class IncomeSerializer(serializers.ModelSerializer):
     incomeitems = IncomeItemSerializer(many=True, read_only=True)
@@ -154,7 +155,7 @@ class RecipeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Recipe
-        fields = ['id', 'name', 'description',  'created_by', 'created_by_name',
+        fields = ['id', 'name', 'description', 'created_by', 'created_by_name',
                   'created_at', 'updated_at', 'recipeingredients', 'cost_per_serving']
 
 
@@ -220,3 +221,29 @@ class OutcomeItemCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = OutcomeItem
         fields = ['outcome', 'product', 'quantity']
+
+
+class IncomeItemSerializer2(serializers.ModelSerializer):
+    product_name = serializers.ReadOnlyField(source='product.name')
+    product_image = serializers.ReadOnlyField(source='product.img.url')
+    total_price = serializers.DecimalField(max_digits=15, decimal_places=2, read_only=True, source='get_total_price')
+
+    class Meta:
+        model = IncomeItem
+        fields = ['id', 'income', 'product', 'product_name', 'quantity', 'price', 'total_price']
+        read_only_fields = ['id', 'product_image']
+
+
+class IncomeSerializer2(serializers.ModelSerializer):
+    incomeitems = IncomeItemSerializer2(many=True, read_only=True)
+    total_amount = serializers.DecimalField(max_digits=15, decimal_places=2, read_only=True, source='get_total_amount')
+    supplier_name = serializers.ReadOnlyField(source='supplier.name')
+    branch_name = serializers.ReadOnlyField(source='branch.name')
+    status_display = serializers.ReadOnlyField(source='get_status_display')
+
+    class Meta:
+        model = Income
+        fields = ['id', 'branch', 'number', 'branch_name', 'date', 'supplier', 'supplier_name',
+                  'invoice_number', 'status', 'status_display', 'notes',
+                  'created_at', 'updated_at', 'incomeitems', 'total_amount']
+        read_only_fields = ['id', 'number', 'created_at', 'updated_at']
