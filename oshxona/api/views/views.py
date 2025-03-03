@@ -1,7 +1,6 @@
 import time
 from datetime import timedelta, datetime
 from decimal import Decimal
-from idlelib.iomenu import errors
 
 from django.db import transaction
 from django.db.models import Sum, F, Count, Max, Min, Avg
