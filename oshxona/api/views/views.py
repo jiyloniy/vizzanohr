@@ -31,7 +31,7 @@ class ProductView(BaseKitchenView):
                 serializer = ProductSerializer(product)
                 return ApiResponse.success(serializer.data)
             else:
-                products = Product.objects.all()
+                products = Product.objects.all().order_by('-updated_at')
                 serializer = ProductSerializer(products, many=True)
                 return ApiResponse.success(serializer.data)
         except Exception as e:
@@ -80,7 +80,7 @@ class IncomeView(BaseKitchenView):
                 serializer = IncomeSerializer(income)
                 return ApiResponse.success(serializer.data)
             else:
-                incomes = Income.objects.all()
+                incomes = Income.objects.filter(branch_id=request.branch_id).all().order_by('-updated_at')
                 serializer = IncomeSerializer(incomes, many=True)
                 return ApiResponse.success(serializer.data)
         except Exception as e:
@@ -226,7 +226,8 @@ class BranchTransferView(BaseKitchenView):
                 serializer = BranchTransferSerializer(transfer)
                 return ApiResponse.success(serializer.data)
             else:
-                transfers = BranchTransfer.objects.all()
+                transfers = BranchTransfer.objects.filter(from_branch_id=request.branch_id).all().order_by(
+                    '-updated_at')
                 serializer = BranchTransferSerializer(transfers, many=True)
                 return ApiResponse.success(serializer.data)
         except Exception as e:
