@@ -13,7 +13,8 @@ from authenticate.roles import KitchenRole
 from authenticate.utils import PHPJWTAuthentication
 from oshxona.api.response import ApiResponse
 from oshxona.api.serializers.serializer import IncomeSerializer, ProductSerializer, IncomeItemSerializer, \
-    BranchTransferSerializer, TransferItemSerializer, RecipeSerializer, RecipeIngredientSerializer, CookedMealSerializer
+    BranchTransferSerializer, TransferItemSerializer, RecipeSerializer, RecipeIngredientSerializer, \
+    CookedMealSerializer, IncomeSerializer2
 from oshxona.api.utlits.pdf import KitchenIncomePDFGenerator
 from oshxona.api.validators.validator import IncomeValidator
 from oshxona.models import Income, Product, IncomeItem, Stock, BranchTransfer, TransferItem, Recipe, RecipeIngredient, \
