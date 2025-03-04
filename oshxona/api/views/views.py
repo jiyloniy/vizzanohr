@@ -542,6 +542,7 @@ class RecipeView(BaseKitchenView):
                         max_possible_servings = possible_servings
 
                     ingredients_analysis.append({
+                        'product_id':ingredient.product.id,
                         'product_name': ingredient.product.name,
                         'unit': ingredient.product.unit,
                         'required_per_serving': safe_round(required_per_serving),
