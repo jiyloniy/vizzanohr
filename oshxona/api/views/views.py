@@ -3,7 +3,7 @@ from datetime import timedelta, datetime
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Sum, F, Count, Max, Min, Avg
+from django.db.models import Sum, F, Count, Max, Min, Avg, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 
 from authenticate.roles import KitchenRole
 from authenticate.utils import PHPJWTAuthentication
+from employer.models.models import Branch
 from oshxona.api.response import ApiResponse
 from oshxona.api.serializers.serializer import IncomeSerializer, ProductSerializer, IncomeItemSerializer, \
     BranchTransferSerializer, TransferItemSerializer, RecipeSerializer, RecipeIngredientSerializer, \
@@ -1457,3 +1458,15 @@ class OutcomeView(BaseKitchenView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
+
+class BrnachesVew(BaseKitchenView):
+    def get(self, request):
+        branch_id =request.branch_id
+        branches = Branch.objects.filter(~Q(id=branch_id)).all()
+        data_list = []
+        for branch in branches:
+            data_list.append({
+                'id': branch.id,
+                'name': branch.name,
+            })
