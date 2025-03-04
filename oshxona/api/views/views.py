@@ -7,14 +7,16 @@ from django.db.models import Sum, F, Count, Max, Min, Avg, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from rest_framework.status import HTTP_400_BAD_REQUEST, HTTP_500_INTERNAL_SERVER_ERROR
 from rest_framework.views import APIView
 
 from authenticate.roles import KitchenRole
 from authenticate.utils import PHPJWTAuthentication
-from employer.models.models import Branch
+from employer.api.serializer.attandance import AttendanceListSerializer
+from employer.models.models import Branch, Attendance
 from oshxona.api.response import ApiResponse
 from oshxona.api.serializers.serializer import IncomeSerializer, ProductSerializer, IncomeItemSerializer, \
-    BranchTransferSerializer, TransferItemSerializer, RecipeSerializer, RecipeIngredientSerializer, \
+    BranchTransferSerializer, RecipeSerializer, RecipeIngredientSerializer, \
     IncomeSerializer2
 from oshxona.api.utlits.pdf import KitchenIncomePDFGenerator
 from oshxona.api.validators.validator import IncomeValidator
@@ -255,56 +257,118 @@ class BranchTransferView(BaseKitchenView):
         try:
             with transaction.atomic():
                 # Get data from request
-                data = request.data
+                data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
                 items_data = data.pop('items', [])
 
                 # Validate if items exist
                 if not items_data:
                     return ApiResponse.error("O'tkazma elementlari kiritilishi shart", status=400)
 
-                # Set default values
-                data['status'] = 'DRAFT'
-                data['created_by'] = request.user.employee.id
-                data['from_branch'] = request.branch_id
-                serializer = BranchTransferSerializer(data=data)
-                if not serializer.is_valid():
-                    return ApiResponse.error(serializer.errors, status=400)
+                # Extract request data
+                to_branch_id = data.get('to_branch')
+                to_employee_id = data.get('to_employee')
+                date_str = data.get('date')
+                notes = data.get('notes', '')
 
-                # Save transfer
-                transfer = serializer.save()
+                # Validate required fields
+                if not to_branch_id:
+                    return ApiResponse.error("To'branch ko'rsatilishi shart", status=400)
+                if not to_employee_id:
+                    return ApiResponse.error("To'employee ko'rsatilishi shart", status=400)
+                if not date_str:
+                    return ApiResponse.error("Sana ko'rsatilishi shart", status=400)
+
+                # Convert date string to datetime
+                try:
+                    date = datetime.strptime(date_str, '%Y-%m-%d')
+                except ValueError:
+                    return ApiResponse.error("Sana formati noto'g'ri (YYYY-MM-DD bo'lishi kerak)", status=400)
+
+                # Create transfer object directly
+                transfer = BranchTransfer(
+                    from_branch_id=request.branch_id,
+                    to_branch_id=to_branch_id,
+                    date=date,
+                    status='DRAFT',
+                    created_by_id=request.user.employee.id,
+                    to_employee_id=to_employee_id,
+                    notes=notes
+                )
+                transfer.save()  # This will generate the number using the save method override
 
                 # Process transfer items
                 items_to_create = []
                 for item in items_data:
-                    item['transfer'] = transfer.id
-                    item_serializer = TransferItemSerializer(data=item)
-                    if item_serializer.is_valid():
-                        # Check if source branch has enough stock
-                        stock = Stock.objects.filter(
-                            branch=transfer.from_branch,
-                            product_id=item['product']
-                        ).first()
+                    product_id = item.get('product')
+                    quantity = item.get('quantity')
 
-                        if not stock or stock.quantity < item['quantity']:
-                            raise ValueError(
-                                f"Mahsulot ID {item['product']} uchun yetarli mahsulot mavjud emas. "
-                                f"Mavjud: {stock.quantity if stock else 0}, Kerak: {item['quantity']}"
-                            )
+                    if not product_id or not quantity:
+                        continue
 
-                        items_to_create.append(TransferItem(**item_serializer.validated_data))
-                    else:
-                        raise ValueError(f"Noto'g'ri ma'lumot: {item_serializer.errors}")
+                    # Convert to integers if they are strings
+                    try:
+                        product_id = int(product_id)
+                        quantity = int(quantity)
+                    except (ValueError, TypeError):
+                        continue
+
+                    # Check if source branch has enough stock
+                    stock = Stock.objects.filter(
+                        branch=transfer.from_branch,
+                        product_id=product_id
+                    ).first()
+
+                    if not stock or stock.quantity < quantity:
+                        raise ValueError(
+                            f"Mahsulot ID {product_id} uchun yetarli mahsulot mavjud emas. "
+                            f"Mavjud: {stock.quantity if stock else 0}, Kerak: {quantity}"
+                        )
+
+                    # Create transfer item
+                    item = TransferItem(
+                        transfer=transfer,
+                        product_id=product_id,
+                        quantity=quantity
+                    )
+                    items_to_create.append(item)
 
                 # Bulk create all items
                 TransferItem.objects.bulk_create(items_to_create)
 
                 # If auto_complete flag is set, complete the transfer
-                if data.get('auto_complete', False):
+                auto_complete = data.get('auto_complete', False)
+                if auto_complete and (auto_complete is True or auto_complete == 'true' or auto_complete == '1'):
                     transfer.complete()
 
-                # Return the created transfer with its items
-                response_serializer = BranchTransferSerializer(transfer)
-                return ApiResponse.success(response_serializer.data)
+                # Return the created transfer with its items as a dictionary
+                result = {
+                    'id': transfer.id,
+                    'number': transfer.number,
+                    'from_branch': transfer.from_branch_id,
+                    'from_branch_name': transfer.from_branch.name,
+                    'to_branch': transfer.to_branch_id,
+                    'to_branch_name': transfer.to_branch.name,
+                    'date': transfer.date.strftime('%Y-%m-%d'),
+                    'status': transfer.status,
+                    'status_display': transfer.get_status_display(),
+                    'created_by': transfer.created_by_id,
+                    'created_by_name': transfer.created_by.name,
+                    'to_employee': transfer.to_employee_id,
+                    'to_employee_name': transfer.to_employee.name,
+                    'notes': transfer.notes,
+                    'created_at': transfer.created_at.strftime('%Y-%m-%d %H:%M:%S'),
+                    'updated_at': transfer.updated_at.strftime('%Y-%m-%d %H:%M:%S'),
+                    'transferitems': [
+                        {
+                            'id': item.id,
+                            'product': item.product_id,
+                            'product_name': item.product.name,
+                            'quantity': item.quantity
+                        } for item in transfer.transferitems.all()
+                    ]
+                }
+
+                return ApiResponse.success(result, status=201)
 
         except ValueError as e:
             return ApiResponse.error(str(e), status=400)
@@ -370,7 +434,7 @@ class BranchTransferView(BaseKitchenView):
 
                 # Return updated transfer
                 response_serializer = BranchTransferSerializer(transfer)
-                return ApiResponse.success(response_serializer.data)
+                return ApiResponse.success(response_serializer.data, status=200)
 
         except ValueError as e:
             return ApiResponse.error(str(e), status=400)
@@ -1473,3 +1537,54 @@ class BrnachesVew(BaseKitchenView):
             return ApiResponse.success(data_list)
         except Exception as e:
             return ApiResponse.error(str(e))
+
+
+class AttandanceForCooker(BaseKitchenView):
+    def get(self, request):
+        """Davomat ma'lumotlarini olish"""
+        try:
+            # Filterlar - default qiymatlar bilan
+            branch_id = request.branch_id
+
+            # Date ni olish - string formatda bo'lishi kerak
+            today_string = datetime.today().strftime('%Y-%m-%d')
+            date_param = request.GET.get('date', today_string)
+            print(date_param)
+
+            # String formatdagi sana bilan ishlash
+            search_date = datetime.strptime(date_param, '%Y-%m-%d').date()
+
+            if not branch_id:
+                return ApiResponse.error(
+                    {"detail": "Branch ID topilmadi"},
+                    status=HTTP_400_BAD_REQUEST
+                )
+
+            # Asosiy queryset
+            try:
+                queryset = Attendance.objects.filter(
+                    employee__branch_id=branch_id
+                ).filter(~Q(status='ABSENT'), date=search_date).select_related(
+                    'employee',
+                    'employee__user',
+                    'employee__department'
+                )
+            except Exception as query_error:
+                return ApiResponse.error(
+                    {"detail": f"Ma'lumotlarni olishda xatolik: {str(query_error)}"},
+                    status=HTTP_500_INTERNAL_SERVER_ERROR
+                )
+
+            # Serializatsiya
+
+            response_data = {
+                'attendances': queryset.count(),
+            }
+
+            return ApiResponse.success(response_data)
+
+        except Exception as e:
+            return ApiResponse.error(
+                {'detail': f"Tizim xatosi: {str(e)}"},
+                status=HTTP_500_INTERNAL_SERVER_ERROR
+            )
