@@ -1108,8 +1108,8 @@ class KitchenAnalyticsView(BaseKitchenView):
             # Tayyorlangan taomlar statistikasi
             cooked_meals = CookedMeal.objects.filter(
                 branch=branch,
-                date__date__gte=start_date,
-                date__date__lte=end_date,
+                date__gte=start_date,
+                date__lte=end_date,
                 is_cooked=True
             ).select_related('recipe')
 
