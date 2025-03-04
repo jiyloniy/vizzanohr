@@ -124,7 +124,7 @@ class BranchTransferSerializer(serializers.ModelSerializer):
                   'date', 'status', 'status_display', 'created_by', 'created_by_name',
                   'to_employee', 'to_employee_name', 'notes', 'created_at', 'updated_at',
                   'transferitems']
-
+        read_only_fields = ['id', 'number'],
 
 class BranchTransferCreateSerializer(serializers.ModelSerializer):
     class Meta:

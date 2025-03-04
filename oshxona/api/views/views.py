@@ -266,7 +266,6 @@ class BranchTransferView(BaseKitchenView):
                 data['status'] = 'DRAFT'
                 data['created_by'] = request.user.employee.id
                 data['from_branch'] = request.branch_id
-                # Create transfer serializer
                 serializer = BranchTransferSerializer(data=data)
                 if not serializer.is_valid():
                     return ApiResponse.error(serializer.errors, status=400)

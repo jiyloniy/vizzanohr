@@ -160,7 +160,7 @@ class BranchTransfer(models.Model):
         ('COMPLETED', 'Yakunlangan'),
         ('CANCELLED', 'Bekor qilingan'),
     ]
-    number = models.CharField(max_length=50)
+    number = models.CharField(max_length=50,blank=True)
     from_branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name='outgoing_transfers')
     to_branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name='incoming_transfers')
     date = models.DateTimeField()
