@@ -10,6 +10,7 @@ from oshxona.api.views.views import (
 urlpatterns = [
     # Income (Kirim) endpoints
     path('outcomes/<int:pk>/pdf/', OutcomePDFView.as_view(), name='single-outcome-pdf-export'),
+    path('outcomes/<int:pk>/', OutcomeView.as_view(), name='outcome-detail'),
     path('outcomes/', OutcomeView.as_view(), name='outcome-list'),
     path('incomes/', IncomeView.as_view(), name='income-list'),
     path('incomes/<int:pk>/', IncomeView.as_view(), name='income-detail'),
