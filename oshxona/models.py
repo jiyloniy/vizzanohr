@@ -305,7 +305,7 @@ class CookedMeal(models.Model):
 
     class Meta:
         db_table = "kitchen_cooked_meals"
-        unique_together = ['date', 'branch', 'meal_type']
+        # unique_together = ['date', 'branch', 'meal_type']
 
 
 class Outcome(models.Model):
