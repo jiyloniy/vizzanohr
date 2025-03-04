@@ -12,12 +12,11 @@ from rest_framework.views import APIView
 
 from authenticate.roles import KitchenRole
 from authenticate.utils import PHPJWTAuthentication
-from employer.api.serializer.attandance import AttendanceListSerializer
-from employer.models.models import Branch, Attendance
+from employer.models.models import Branch, Attendance, Employees
 from oshxona.api.response import ApiResponse
 from oshxona.api.serializers.serializer import IncomeSerializer, ProductSerializer, IncomeItemSerializer, \
-    BranchTransferSerializer, RecipeSerializer, RecipeIngredientSerializer, \
-    IncomeSerializer2
+    RecipeSerializer, RecipeIngredientSerializer, \
+    IncomeSerializer2, BranchTransferCreateSerializer
 from oshxona.api.utlits.pdf import KitchenIncomePDFGenerator
 from oshxona.api.validators.validator import IncomeValidator
 from oshxona.models import Income, Product, IncomeItem, Stock, BranchTransfer, TransferItem, Recipe, RecipeIngredient, \
@@ -241,17 +240,145 @@ class IncomeView(BaseKitchenView):
 class BranchTransferView(BaseKitchenView):
     def get(self, request, pk=None):
         try:
+            # Umumiy ishlatilinadigan fieldlar
+            transfer_fields = [
+                'id', 'number', 'from_branch_id', 'to_branch_id', 'date', 'status',
+                'created_by_id', 'to_employee_id', 'notes', 'created_at', 'updated_at'
+            ]
+
             if pk:
-                transfer = get_object_or_404(BranchTransfer, pk=pk)
-                serializer = BranchTransferSerializer(transfer)
-                return ApiResponse.success(serializer.data)
+                # Bitta BranchTransfer uchun detail view
+                transfer = BranchTransfer.objects.filter(pk=pk).values(*transfer_fields).first()
+
+                if not transfer:
+                    return ApiResponse.error("Transfer topilmadi", status=404)
+
+                # Related fieldlarni olish
+                transfer['from_branch_name'] = Branch.objects.filter(pk=transfer['from_branch_id']).values_list('name',
+                                                                                                                flat=True).first() or ''
+                transfer['to_branch_name'] = Branch.objects.filter(pk=transfer['to_branch_id']).values_list('name',
+                                                                                                            flat=True).first() or ''
+                transfer['created_by_name'] = Employees.objects.filter(pk=transfer['created_by_id']).values_list('name',
+                                                                                                                 flat=True).first() or ''
+                transfer['to_employee_name'] = Employees.objects.filter(pk=transfer['to_employee_id']).values_list(
+                    'name', flat=True).first() or ''
+
+                # Status display qiymatini olish
+                status_choices = dict(BranchTransfer.STATUS_CHOICES)
+                transfer['status_display'] = status_choices.get(transfer['status'], '')
+
+                # Datetimelarni string formatga o'tkazish
+                if transfer['date']:
+                    transfer['date'] = transfer['date'].strftime('%Y-%m-%d %H:%M:%S')
+                if transfer['created_at']:
+                    transfer['created_at'] = transfer['created_at'].strftime('%Y-%m-%d %H:%M:%S')
+                if transfer['updated_at']:
+                    transfer['updated_at'] = transfer['updated_at'].strftime('%Y-%m-%d %H:%M:%S')
+
+                # Transfer itemlarni olish
+                transfer_items = TransferItem.objects.filter(transfer_id=pk).values('id', 'product_id', 'quantity')
+
+                # Productlarni bir marta olish (N+1 muammosini oldini olish)
+                product_ids = [item['product_id'] for item in transfer_items]
+                products = {p['id']: p['name'] for p in Product.objects.filter(id__in=product_ids).values('id', 'name')}
+
+                # Item ma'lumotlarini to'ldirish
+                items_with_names = []
+                for item in transfer_items:
+                    item_dict = {
+                        'id': item['id'],
+                        'transfer': pk,
+                        'product': item['product_id'],
+                        'product_name': products.get(item['product_id'], ''),
+                        'quantity': float(item['quantity']) if item['quantity'] else 0
+                    }
+                    items_with_names.append(item_dict)
+
+                transfer['transferitems'] = items_with_names
+
+                return ApiResponse.success(transfer)
+
             else:
-                transfers = BranchTransfer.objects.filter(from_branch_id=request.branch_id).all().order_by(
-                    '-updated_at')
-                serializer = BranchTransferSerializer(transfers, many=True)
-                return ApiResponse.success(serializer.data)
+                # Bir nechta BranchTransfer uchun list view
+                transfers_data = BranchTransfer.objects.filter(
+                    from_branch_id=request.branch_id
+                ).order_by('-updated_at').values(*transfer_fields)
+
+                # Barcha relationlarni bir marta olish
+                branch_ids = set()
+                employee_ids = set()
+                transfer_ids = []
+
+                for transfer in transfers_data:
+                    branch_ids.add(transfer['from_branch_id'])
+                    branch_ids.add(transfer['to_branch_id'])
+                    employee_ids.add(transfer['created_by_id'])
+                    employee_ids.add(transfer['to_employee_id'])
+                    transfer_ids.append(transfer['id'])
+
+                # Barcha related ma'lumotlarni bir marta olish
+                branches = {b['id']: b['name'] for b in Branch.objects.filter(id__in=branch_ids).values('id', 'name')}
+                employees = {e['id']: e['name'] for e in
+                             Employees.objects.filter(id__in=employee_ids).values('id', 'name')}
+
+                # Status display qiymatlarini olish
+                status_choices = dict(BranchTransfer.STATUS_CHOICES)
+
+                # TransferItem larni bir marta olish va guruhlashtirish
+                transfer_items = TransferItem.objects.filter(transfer_id__in=transfer_ids).values('id', 'transfer_id',
+                                                                                                  'product_id',
+                                                                                                  'quantity')
+
+                # Product ma'lumotlarini olish
+                product_ids = set(item['product_id'] for item in transfer_items)
+                products = {p['id']: p['name'] for p in Product.objects.filter(id__in=product_ids).values('id', 'name')}
+
+                # Transfer itemlarni guruhlashtirish
+                transfer_items_grouped = {}
+                for item in transfer_items:
+                    transfer_id = item['transfer_id']
+                    if transfer_id not in transfer_items_grouped:
+                        transfer_items_grouped[transfer_id] = []
+
+                    item_dict = {
+                        'id': item['id'],
+                        'transfer': transfer_id,
+                        'product': item['product_id'],
+                        'product_name': products.get(item['product_id'], ''),
+                        'quantity': float(item['quantity']) if item['quantity'] else 0
+                    }
+                    transfer_items_grouped[transfer_id].append(item_dict)
+
+                # Natijani tayyorlash
+                result = []
+                for transfer in transfers_data:
+                    transfer_dict = dict(transfer)
+
+                    # Related fieldlar
+                    transfer_dict['from_branch_name'] = branches.get(transfer['from_branch_id'], '')
+                    transfer_dict['to_branch_name'] = branches.get(transfer['to_branch_id'], '')
+                    transfer_dict['created_by_name'] = employees.get(transfer['created_by_id'], '')
+                    transfer_dict['to_employee_name'] = employees.get(transfer['to_employee_id'], '')
+                    transfer_dict['status_display'] = status_choices.get(transfer['status'], '')
+
+                    # Datetimelarni string formatga o'tkazish
+                    if transfer_dict['date']:
+                        transfer_dict['date'] = transfer_dict['date'].strftime('%Y-%m-%d %H:%M:%S')
+                    if transfer_dict['created_at']:
+                        transfer_dict['created_at'] = transfer_dict['created_at'].strftime('%Y-%m-%d %H:%M:%S')
+                    if transfer_dict['updated_at']:
+                        transfer_dict['updated_at'] = transfer_dict['updated_at'].strftime('%Y-%m-%d %H:%M:%S')
+
+                    # Transfer itemlarni qo'shish
+                    transfer_dict['transferitems'] = transfer_items_grouped.get(transfer['id'], [])
+
+                    result.append(transfer_dict)
+
+                return ApiResponse.success(result)
+
         except Exception as e:
-            return ApiResponse.error(str(e))
+            import traceback
+            return ApiResponse.error(f"{str(e)}\n{traceback.format_exc()}")
 
     def post(self, request):
         try:
@@ -385,7 +512,7 @@ class BranchTransferView(BaseKitchenView):
                 old_status = transfer.status
 
                 # Update transfer with partial data
-                serializer = BranchTransferSerializer(transfer, data=request.data, partial=True)
+                serializer = BranchTransferCreateSerializer(transfer, data=request.data, partial=True)
                 if not serializer.is_valid():
                     return ApiResponse.error(serializer.errors, status=400)
 
@@ -431,9 +558,9 @@ class BranchTransferView(BaseKitchenView):
 
                 # Save the changes
                 transfer = serializer.save()
-
+                print('salomat')
                 # Return updated transfer
-                response_serializer = BranchTransferSerializer(transfer)
+                response_serializer = BranchTransferCreateSerializer(transfer)
                 return ApiResponse.success(response_serializer.data, status=200)
 
         except ValueError as e:

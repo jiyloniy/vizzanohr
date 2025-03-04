@@ -257,3 +257,49 @@ class IncomeSerializer2(serializers.ModelSerializer):
                   'invoice_number', 'status', 'status_display', 'notes',
                   'created_at', 'updated_at', 'incomeitems', 'total_amount']
         read_only_fields = ['id', 'number', 'created_at', 'updated_at']
+
+
+class TransferItemSerializer2(serializers.ModelSerializer):
+    product_name = serializers.SerializerMethodField()
+
+    def get_product_name(self, obj):
+        return obj.product.name if obj.product else None
+
+    class Meta:
+        model = TransferItem
+        fields = ['id', 'transfer', 'product', 'product_name', 'quantity']
+
+
+class BranchTransferSerializer2(serializers.ModelSerializer):
+    transferitems = serializers.SerializerMethodField()
+    from_branch_name = serializers.SerializerMethodField()
+    to_branch_name = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+    to_employee_name = serializers.SerializerMethodField()
+    status_display = serializers.SerializerMethodField()
+
+    def get_transferitems(self, obj):
+        items = TransferItem.objects.filter(transfer=obj)
+        return TransferItemSerializer2(items, many=True).data
+
+    def get_from_branch_name(self, obj):
+        return obj.from_branch.name if obj.from_branch else None
+
+    def get_to_branch_name(self, obj):
+        return obj.to_branch.name if obj.to_branch else None
+
+    def get_created_by_name(self, obj):
+        return obj.created_by.name if obj.created_by else None
+
+    def get_to_employee_name(self, obj):
+        return obj.to_employee.name if obj.to_employee else None
+
+    def get_status_display(self, obj):
+        return obj.get_status_display()
+
+    class Meta:
+        model = BranchTransfer
+        fields = ['id', 'number', 'from_branch', 'from_branch_name', 'to_branch', 'to_branch_name',
+                  'date', 'status', 'status_display', 'created_by', 'created_by_name',
+                  'to_employee', 'to_employee_name', 'notes', 'created_at', 'updated_at',
+                  'transferitems']
