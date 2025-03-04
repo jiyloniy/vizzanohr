@@ -543,7 +543,7 @@ class RecipeView(BaseKitchenView):
                         max_possible_servings = possible_servings
 
                     ingredients_analysis.append({
-                        'product_id':ingredient.product.id,
+                        'product_id': ingredient.product.id,
                         'product_name': ingredient.product.name,
                         'unit': ingredient.product.unit,
                         'required_per_serving': safe_round(required_per_serving),
@@ -1462,11 +1462,15 @@ class OutcomeView(BaseKitchenView):
 
 class BrnachesVew(BaseKitchenView):
     def get(self, request):
-        branch_id =request.branch_id
-        branches = Branch.objects.filter(~Q(id=branch_id)).all()
-        data_list = []
-        for branch in branches:
-            data_list.append({
-                'id': branch.id,
-                'name': branch.name,
-            })
+        try:
+            branch_id = request.branch_id
+            branches = Branch.objects.filter(~Q(id=branch_id)).all()
+            data_list = []
+            for branch in branches:
+                data_list.append({
+                    'id': branch.id,
+                    'name': branch.name,
+                })
+            return ApiResponse.success(data_list)
+        except Exception as e:
+            return ApiResponse.error(str(e))
