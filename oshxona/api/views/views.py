@@ -1220,8 +1220,8 @@ class MealPredictionView(BaseKitchenView):
             # Tayyorlangan taomlar tarixi
             historical_meals = CookedMeal.objects.filter(
                 branch=branch,
-                date__date__gte=start_date,
-                date__date__lte=today,
+                date__gte=start_date,
+                date__lte=today,
                 is_cooked=True
             ).select_related('recipe')
 
