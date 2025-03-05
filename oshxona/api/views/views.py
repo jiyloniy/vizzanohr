@@ -1265,7 +1265,7 @@ class KitchenAnalyticsView(BaseKitchenView):
             - date_to: Tugash sanasi (YYYY-MM-DD)
         """
         try:
-            period = request.GET.get('period', 'week')
+            period = request.GET.get('period')
             branch = request.user.employee.branch
 
             # Vaqt oralig'ini aniqlash

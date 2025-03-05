@@ -38,7 +38,7 @@ class DailyUtilityConsumptionView(Inspector):
         - start_date: Start date for filtering (YYYY-MM-DD)
         - end_date: End date for filtering (YYYY-MM-DD)
         - aggregate: Type of aggregation (daily/monthly/yearly)
-        - summary: Whether to return summary statistics
+        - summary: Whether to return summary statistics true/false
         """
         try:
             # Base queryset filtered by branch
