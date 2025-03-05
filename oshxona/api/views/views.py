@@ -1,3 +1,4 @@
+import decimal
 import time
 from datetime import timedelta, datetime
 from decimal import Decimal
@@ -1395,7 +1396,7 @@ class MealPredictionView(BaseKitchenView):
     def get(self, request):
         """
         Keyingi oy uchun taom tayyorlash prognozi
-        
+
         Prognoz qilish usuli:
         1. O'tgan 3 oylik davomat ma'lumotlarini tahlil qilish
         2. Har bir kun turi uchun o'rtacha davomat
@@ -1427,9 +1428,9 @@ class MealPredictionView(BaseKitchenView):
 
                 if weekday not in daily_stats:
                     daily_stats[weekday] = {
-                        'breakfast': {'count': 0, 'total_servings': 0},
-                        'lunch': {'count': 0, 'total_servings': 0},
-                        'dinner': {'count': 0, 'total_servings': 0}
+                        'breakfast': {'count': 0, 'total_servings': 0, 'avg_cost': 0},
+                        'lanch': {'count': 0, 'total_servings': 0, 'avg_cost': 0},
+                        'dinner': {'count': 0, 'total_servings': 0, 'avg_cost': 0}
                     }
 
                 daily_stats[weekday][meal_type]['count'] += 1
@@ -1471,16 +1472,23 @@ class MealPredictionView(BaseKitchenView):
                         'meals': {}
                     }
 
-                    total_day_cost = 0
+                    # Make sure we initialize with a Decimal value
+                    total_day_cost = decimal.Decimal('0.0')
+
                     for meal_type, stats in daily_stats[weekday].items():
                         if stats['avg_servings'] > 0:
+                            # Convert to Decimal to avoid type mismatch
+                            predicted_cost = decimal.Decimal(str(stats['avg_cost']))
+
                             meal_prediction = {
                                 'meal_type': meal_type,
                                 'predicted_servings': stats['avg_servings'],
-                                'predicted_cost': stats['avg_cost']
+                                'predicted_cost': predicted_cost
                             }
                             day_prediction['meals'][meal_type] = meal_prediction
-                            total_day_cost += stats['avg_cost']
+
+                            # Add to total_day_cost (both Decimal now)
+                            total_day_cost += predicted_cost
 
                     day_prediction['total_day_cost'] = total_day_cost
                     predictions.append(day_prediction)
@@ -1494,14 +1502,15 @@ class MealPredictionView(BaseKitchenView):
                 for meal in day['meals'].values()
             )
 
+            # Make sure to use Decimal for consistent calculations
             total_predicted_cost = sum(day['total_day_cost'] for day in predictions)
 
             summary = {
                 'period': f"{next_month.strftime('%Y-%m-%d')} - {end_date.strftime('%Y-%m-%d')}",
                 'total_days': len(predictions),
                 'total_predicted_servings': total_predicted_servings,
-                'total_predicted_cost': total_predicted_cost,
-                'daily_average_cost': round(total_predicted_cost / len(predictions), 2)
+                'total_predicted_cost': float(total_predicted_cost),  # Convert to float for JSON serialization
+                'daily_average_cost': float(round(total_predicted_cost / len(predictions), 2)) if predictions else 0
             }
 
             return ApiResponse.success({
