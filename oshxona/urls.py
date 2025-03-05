@@ -4,7 +4,8 @@ from oshxona.api.views.cooked import CookedMealView, ConFirimCooked, OutcomePDFV
 from oshxona.api.views.views import (
     IncomeView, ProductView, StockView, BranchTransferView,
     RecipeView, PriceTrackingView,
-    KitchenAnalyticsView, MealPredictionView, PdfView, OutcomeView, BrnachesVew, AttandanceForCooker
+    KitchenAnalyticsView, MealPredictionView, PdfView, OutcomeView, BrnachesVew, AttandanceForCooker,
+    EmployerSupplierView
 )
 
 urlpatterns = [
@@ -45,4 +46,5 @@ urlpatterns = [
     path('brnaches/', BrnachesVew.as_view(), name='BrnachesVew'),
     path('analytics/', KitchenAnalyticsView.as_view(), name='kitchen-analytics'),
     path('analytics/predictions/', MealPredictionView.as_view(), name='meal-predictions'),
+    path('employers', EmployerSupplierView.as_view(), name='employers'),
 ]

@@ -21,6 +21,7 @@ from oshxona.api.utlits.pdf import KitchenIncomePDFGenerator
 from oshxona.api.validators.validator import IncomeValidator
 from oshxona.models import Income, Product, IncomeItem, Stock, BranchTransfer, TransferItem, Recipe, RecipeIngredient, \
     CookedMeal, PriceTracking, OutcomeItem, Outcome
+from user.models import Role, User
 
 
 class BaseKitchenView(APIView):
@@ -1715,3 +1716,21 @@ class AttandanceForCooker(BaseKitchenView):
                 {'detail': f"Tizim xatosi: {str(e)}"},
                 status=HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+
+class EmployerSupplierView(BaseKitchenView):
+    def get(self, request):
+        try:
+            role = Role.objects.filter(name='supplier').first()
+            users = User.objects.filter(role=role).all()
+            employers = Employees.objects.filter(user__in=users).filter(Q(branch_id=request.branch_id)).all()
+            employer_list = []
+            for employer in employers:
+                employer_list.append({
+                    'id': employer.id,
+                    'name': employer.name,
+
+                })
+            return ApiResponse.success(employer_list)
+        except Exception as e:
+            return ApiResponse.error(str(e))
