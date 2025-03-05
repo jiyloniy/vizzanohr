@@ -46,5 +46,5 @@ urlpatterns = [
     path('brnaches/', BrnachesVew.as_view(), name='BrnachesVew'),
     path('analytics/', KitchenAnalyticsView.as_view(), name='kitchen-analytics'),
     path('analytics/predictions/', MealPredictionView.as_view(), name='meal-predictions'),
-    path('employers', EmployerSupplierView.as_view(), name='employers'),
+    path('employers/', EmployerSupplierView.as_view(), name='employers'),
 ]
