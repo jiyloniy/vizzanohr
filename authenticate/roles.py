@@ -60,8 +60,6 @@ class IsHrOrAnonim(BasePermission):
         return True
 
 
-
-
 class TransportRole(BasePermission):
 
     def has_permission(self, request, view):
@@ -74,15 +72,14 @@ class TransportRole(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['hr', 'superhr','simple','supplier'],
-            'POST': ['hr', 'superhr','simple','supplier'],
-            'PUT': ['hr', 'superhr','simple','supplier'],
-            'PATCH': ['hr', 'superhr','simple','supplier'],
+            'GET': ['hr', 'superhr', 'simple', 'supplier'],
+            'POST': ['hr', 'superhr', 'simple', 'supplier'],
+            'PUT': ['hr', 'superhr', 'simple', 'supplier'],
+            'PATCH': ['hr', 'superhr', 'simple', 'supplier'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
         return request.user.role.name.lower() in allowed_roles.get(request.method, [])
-
 
 
 class TransportRole2(BasePermission):
@@ -97,14 +94,15 @@ class TransportRole2(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['ceo'],
-            'POST': ['ceo'],
-            'PUT': ['ceo'],
-            'PATCH': ['ceo'],
+            'GET': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple'],
+            'POST': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple'],
+            'PUT': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple'],
+            'PATCH': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
-        return request.user.role
+        return request.user.role.name.lower() in allowed_roles.get(request.method, [])
+
 
 class KitchenRole(BasePermission):
 
@@ -118,11 +116,35 @@ class KitchenRole(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['cooker'],
-            'POST': ['cooker'],
-            'PUT': ['cooker'],
-            'PATCH': ['cooker'],
+            'GET': ['cooker', 'supplier'],
+            'POST': ['cooker', 'supplier'],
+            'PUT': ['cooker', 'supplier'],
+            'PATCH': ['cooker', 'supplier'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
-        return request.user.role
+        return request.user.role.name.lower() in allowed_roles.get(request.method, [])
+
+
+
+class Xujalik(BasePermission):
+
+    def has_permission(self, request, view):
+        # Check if user has appropriate role
+        # if not request.user or not request.user.is_authenticated:
+        #     return request.method == 'POST'
+
+        if not request.user or not request.user.role:
+            return False
+
+        # Define allowed roles for different actions
+        allowed_roles = {
+            'GET': [ 'supplier','inspector'],
+            'POST': [ 'supplier','inspector'],
+            'PUT': ['supplier','inspector'],
+            'PATCH': [ 'supplier','inspector'],
+        }
+
+        # Check if user's role is in allowed roles for the current HTTP method
+        return request.user.role.name.lower() in allowed_roles.get(request.method, [])
+

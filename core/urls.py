@@ -26,6 +26,7 @@ urlpatterns = [
     path('api/', include('employer.urls')),
     path('api/', include('employer.transport_urls')),
     path('api/kitchen/', include('oshxona.urls')),
+    path('api/inspector/', include('oshxona.api.xujalik.urls')),
     path('api/login/', LoginView.as_view()),
     path('api/', include('user.ursl')),
     path('api/export-employees/', ExportEmployeesExcel.as_view()),

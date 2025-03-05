@@ -448,7 +448,7 @@ class BranchTransferView(BaseKitchenView):
 
                     if not stock or stock.quantity < quantity:
                         raise ValueError(
-                            f"Mahsulot ID {product_id} uchun yetarli mahsulot mavjud emas. "
+                            f"Mahsulot ID {stock.product.name} uchun yetarli mahsulot mavjud emas. "
                             f"Mavjud: {stock.quantity if stock else 0}, Kerak: {quantity}"
                         )
 
