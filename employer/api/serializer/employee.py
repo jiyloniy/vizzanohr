@@ -479,6 +479,8 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
 
                 if group:
                     instance.group_id = group
+                else:
+                    instance.group_id = None
                 instance.save()
                 return instance
 

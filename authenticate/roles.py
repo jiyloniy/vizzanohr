@@ -139,10 +139,10 @@ class Xujalik(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': [ 'supplier','inspector'],
-            'POST': [ 'supplier','inspector'],
-            'PUT': ['supplier','inspector'],
-            'PATCH': [ 'supplier','inspector'],
+            'GET': [ 'supplier','inspector','accountant_simple'],
+            'POST': [ 'supplier','inspector','accountant_simple'],
+            'PUT': ['supplier','inspector','accountant_simple'],
+            'PATCH': [ 'supplier','inspector','accountant_simple'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method

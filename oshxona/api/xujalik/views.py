@@ -134,6 +134,7 @@ class DailyUtilityConsumptionView(Inspector):
 
         except Exception as e:
             return ApiResponse.error(str(e), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
     @transaction.atomic
     def post(self, request):
         """
@@ -142,7 +143,7 @@ class DailyUtilityConsumptionView(Inspector):
         try:
             # Add current user to the request data
             request.data['created_by'] = request.user.id
-            request.data['branch']=request.branch_id
+            request.data['branch'] = request.branch_id
             serializer = DailyUtilityConsumptionSerializer(data=request.data)
             if serializer.is_valid():
                 serializer.save()

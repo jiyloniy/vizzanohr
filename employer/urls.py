@@ -22,7 +22,6 @@ urlpatterns = [
         name='branch-statistics'
     ),
 
-    path('employer/', EmployeeListCreateView.as_view(), name='employer'),
 
     path('pdf/', PdfForEmployees.as_view(), name='pdf'),
     path('order-models/<int:order_model_id>/employees/<int:employee_id>/', EmployeeOrderModelDetailView.as_view()),
