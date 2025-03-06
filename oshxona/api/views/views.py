@@ -1158,6 +1158,7 @@ class PriceTrackingView(BaseKitchenView):
                 price = get_object_or_404(PriceTracking, id=pk, branch=branch)
                 return ApiResponse.success({
                     'id': price.id,
+                    'product_id': product.id,
                     'product_name': price.product.name,
                     'price': price.price,
                     'date': price.date,
@@ -1183,6 +1184,7 @@ class PriceTrackingView(BaseKitchenView):
 
                 return ApiResponse.success([{
                     'id': price.id,
+                    'product_id':price.product.id,
                     'product_name': price.product.name,
                     'price': price.price,
                     'old_price': price.price,
@@ -1239,6 +1241,7 @@ class PriceTrackingView(BaseKitchenView):
 
                     if latest_price:
                         current_prices.append({
+                            'product_id': product.id,
                             'product_name': product.name,
                             'unit': product.unit,
                             'current_price': latest_price.price,

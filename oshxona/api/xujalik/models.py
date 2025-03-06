@@ -1,6 +1,5 @@
 from django.core.validators import MinValueValidator
 from django.db import models
-from django.utils import timezone
 
 from employer.models.models import Branch
 from user.models import User
@@ -31,6 +30,8 @@ class UtilityType:
             cls.GAS: 'Gaz - ishlab chiqarish jarayonida texnologik jarayon va ishoxonalarni isitish uchun zarur bo\'lgan resurs'
         }
         return descriptions.get(utility_type, '')
+
+
 class DailyUtilityConsumption(models.Model):
     """
     Kunlik utility iste'mol qilish hisoboti
