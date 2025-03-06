@@ -1158,7 +1158,7 @@ class PriceTrackingView(BaseKitchenView):
                 price = get_object_or_404(PriceTracking, id=pk, branch=branch)
                 return ApiResponse.success({
                     'id': price.id,
-                    'product_id': product.id,
+                    'product_id': price.product.id,
                     'product_name': price.product.name,
                     'price': price.price,
                     'date': price.date,
