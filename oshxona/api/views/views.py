@@ -1142,7 +1142,7 @@ class PriceTrackingView(BaseKitchenView):
     def get(self, request, pk=None):
         """
         Narxlar tarixi va joriy narxlarni olish
-        
+
         URL parametrlari:
             - action: history, analytics
             - product_id: Mahsulot ID si
@@ -1182,21 +1182,54 @@ class PriceTrackingView(BaseKitchenView):
 
                 prices = queryset.select_related('product', 'recorded_by').order_by('-date')
 
-                return ApiResponse.success([{
-                    'id': price.id,
-                    'product_id':price.product.id,
-                    'product_name': price.product.name,
-                    'price': price.price,
-                    'old_price': price.price,
-                    'change_percentage': 0,
-                    'date': price.date,
-                    'recorded_by': price.recorded_by.name if price.recorded_by else None,
+                # Trendni yig'ish uchun
+                price_trend = []
 
-                } for price in prices])
+                result = []
+                for price in prices:
+                    # Oldingi narxni topish
+                    previous_price = PriceTracking.objects.filter(
+                        branch=branch,
+                        product=price.product,
+                        date__lt=price.date
+                    ).order_by('-date').first()
+
+                    old_price = previous_price.price if previous_price else price.price
+                    change_percentage = (
+                        ((price.price - old_price) / old_price * 100)
+                        if old_price and old_price != 0 else 0
+                    )
+
+                    result.append({
+                        'id': price.id,
+                        'product_id': price.product.id,
+                        'product_name': price.product.name,
+                        'price': price.price,
+                        'old_price': old_price,
+                        'change_percentage': round(change_percentage, 2),
+                        'date': price.date,
+                        'recorded_by': price.recorded_by.name if price.recorded_by else None,
+                    })
+
+                    # Trend ma'lumotlarini yig'ish
+                    price_trend.append({
+                        'date': price.date,
+                        'price': price.price,
+                        'change_percentage': round(change_percentage, 2),
+                    })
+
+                response_data = result
+
+                # Agar bitta mahsulot bo'lsa, trend qo'shamiz
+                if product_id and len(result) > 0:
+                    response_data.append({
+                        'trend': price_trend
+                    })
+
+                return ApiResponse.success(response_data)
 
             # Narx statistikasi
             elif action == 'analytics':
-                # O'rtacha narx o'zgarishi (so'nggi 30 kun)
                 last_month = timezone.now() - timedelta(days=30)
                 price_changes = PriceTracking.objects.filter(
                     branch=branch,
@@ -1208,7 +1241,6 @@ class PriceTrackingView(BaseKitchenView):
                     price_count=Count('id')
                 ).filter(price_count__gt=1)
 
-                # Eng ko'p narxi o'zgargan mahsulotlar
                 top_changed = PriceTracking.objects.filter(
                     branch=branch
                 ).values('product__name').annotate(
@@ -1225,7 +1257,6 @@ class PriceTrackingView(BaseKitchenView):
                 product_id = request.GET.get('product_id')
                 current_prices = []
 
-                # Get all products in stock
                 products = Product.objects.filter(
                     stock__branch=branch
                 ).distinct()
