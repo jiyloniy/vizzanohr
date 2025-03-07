@@ -21,7 +21,7 @@ from oshxona.models import (
 
 
 class CookedMealView(APIView):
-    permission_classes = [Kitche    nRole]
+    permission_classes = [KitchenRole]
     authentication_classes = [PHPJWTAuthentication]
 
     def get_recipe_serving_details(self, recipe, branch):
