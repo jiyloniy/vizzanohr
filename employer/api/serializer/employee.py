@@ -345,7 +345,7 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     f"Image size must not exceed 20MB. Current size: {value.size / 1024:.2f}KB")
 
-            valid_content_types = ['image/jpeg', 'image/png']
+            valid_content_types = ['image/jpeg', 'image/png','image/webp','image/pneg','image/jpg']
             if value.content_type not in valid_content_types:
                 raise serializers.ValidationError("Only JPEG or PNG images are allowed")
         return value
