@@ -185,9 +185,9 @@ class EmployeeListCreateView(BaseEmployeeView):
                         employee = serializer.save()
                         # Serialize single employee instance
                         if request.user.role.name.lower() != 'ceo':
-                            response_serializer = EmployeeListSerializer(employee)
-                        else:
                             response_serializer = EmployeeListSerializer2(employee)
+                        else:
+                            response_serializer = EmployeeListSerializer(employee)
 
                         return ApiResponse.success(
                             response_serializer.data,
