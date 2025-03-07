@@ -13,9 +13,9 @@ class IsHr(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['hr', 'superhr'],
-            'POST': ['hr', 'superhr'],
-            'PUT': ['hr', 'superhr'],
+            'GET': ['hr', 'superhr', 'ceo'],
+            'POST': ['hr', 'superhr', 'ceo'],
+            'PUT': ['hr', 'superhr', 'ceo'],
             'PATCH': ['hr', 'superhr', 'ceo'],
         }
 
@@ -35,9 +35,9 @@ class IsHr2(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['superhr'],
-            'POST': ['superhr'],
-            'PUT': ['superhr'],
+            'GET': ['superhr', 'ceo'],
+            'POST': ['superhr', 'ceo'],
+            'PUT': ['superhr', 'ceo'],
             'PATCH': ['superhr', 'ceo'],
         }
 
@@ -72,10 +72,10 @@ class TransportRole(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['hr', 'superhr', 'simple', 'supplier'],
-            'POST': ['hr', 'superhr', 'simple', 'supplier'],
-            'PUT': ['hr', 'superhr', 'simple', 'supplier'],
-            'PATCH': ['hr', 'superhr', 'simple', 'supplier'],
+            'GET': ['hr', 'superhr', 'simple', 'supplier', 'ceo'],
+            'POST': ['hr', 'superhr', 'simple', 'supplier', 'ceo'],
+            'PUT': ['hr', 'superhr', 'simple', 'supplier', 'ceo'],
+            'PATCH': ['hr', 'superhr', 'simple', 'supplier', 'ceo'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
@@ -94,10 +94,10 @@ class TransportRole2(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple'],
-            'POST': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple'],
-            'PUT': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple'],
-            'PATCH': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple'],
+            'GET': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple', 'ceo'],
+            'POST': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple', 'ceo'],
+            'PUT': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple', 'ceo'],
+            'PATCH': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple', 'ceo'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
@@ -116,11 +116,11 @@ class KitchenRole(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['cooker', 'supplier'],
-            'POST': ['cooker', 'supplier'],
-            'PUT': ['cooker', 'supplier'],
-            'PATCH': ['cooker', 'supplier'],
-            'DELETE': ['cooker', 'supplier'],
+            'GET': ['cooker', 'supplier', 'ceo'],
+            'POST': ['cooker', 'supplier', 'ceo'],
+            'PUT': ['cooker', 'supplier', 'ceo'],
+            'PATCH': ['cooker', 'supplier', 'ceo'],
+            'DELETE': ['cooker', 'supplier', 'ceo'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
