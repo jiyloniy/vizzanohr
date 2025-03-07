@@ -249,9 +249,9 @@ class EmployeeDetailView(BaseEmployeeView):
                 with atomic():
                     employee = serializer.save()
                     if request.user.role.name.lower() != 'ceo':
-                        serializer = EmployeeListSerializer(employee)
-                    else:
                         serializer = EmployeeListSerializer2(employee)
+                    else:
+                        serializer = EmployeeListSerializer(employee)
                     return ApiResponse.success(serializer.data)
             except Exception as e:
                 return ApiResponse.error(
