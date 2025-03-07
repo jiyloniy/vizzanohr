@@ -186,7 +186,7 @@ class EmlpyerSerializer(ModelSerializer):
                 raise serializers.ValidationError(
                     {"img": f"Image size must not exceed 20MB. Current size: {img.size / 1024:.2f}KB"})
 
-            valid_content_types = ['image/jpeg', 'image/png']
+            valid_content_types = ['image/jpeg', 'image/png', 'image/webp', 'image/pneg', 'image/jpg']
             if img.content_type not in valid_content_types:
                 raise serializers.ValidationError({"img": "Only JPEG or PNG images are allowed"})
 
@@ -345,7 +345,7 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     f"Image size must not exceed 20MB. Current size: {value.size / 1024:.2f}KB")
 
-            valid_content_types = ['image/jpeg', 'image/png','image/webp','image/pneg','image/jpg']
+            valid_content_types = ['image/jpeg', 'image/png', 'image/webp', 'image/pneg', 'image/jpg']
             if value.content_type not in valid_content_types:
                 raise serializers.ValidationError("Only JPEG or PNG images are allowed")
         return value
@@ -468,6 +468,10 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
 
                 if old_type != new_type:
                     self._handle_type_transition(instance, old_type, new_type, validated_data)
+                if old_type == 'aup' and new_type == 'aup':
+                    self._handle_type_transition(instance, old_type, new_type, validated_data)
+                if old_type == 'simple' and new_type == 'simple':
+                    self._handle_type_transition(instance, old_type, new_type, validated_data)
 
                 if new_status and instance.status != new_status:
                     self._handle_status_change(instance, new_status, validated_data)
@@ -521,6 +525,13 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
             aup.hourly_rate = validated_data.get('hourly_rate')
             aup.working_hours = validated_data.get('working_hours')
             aup.save()
+        elif old_type == 'simple' and new_type == 'simple':
+            simple = SimpleEmployee.objects.filter(employee=instance).first()
+            simple.employee = instance
+            simple.position = validated_data.get('position')
+            simple.hourly_rate = validated_data.get('hourly_rate')
+            simple.working_hours = validated_data.get('working_hours')
+            simple.save()
 
     def _handle_status_change(self, instance, new_status, validated_data):
         if new_status == 'reserv':
