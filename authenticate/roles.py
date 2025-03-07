@@ -120,6 +120,7 @@ class KitchenRole(BasePermission):
             'POST': ['cooker', 'supplier'],
             'PUT': ['cooker', 'supplier'],
             'PATCH': ['cooker', 'supplier'],
+            'DELETE':['cooker', 'supplier'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
