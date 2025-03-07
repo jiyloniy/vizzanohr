@@ -120,12 +120,11 @@ class KitchenRole(BasePermission):
             'POST': ['cooker', 'supplier'],
             'PUT': ['cooker', 'supplier'],
             'PATCH': ['cooker', 'supplier'],
-            'DELETE':['cooker', 'supplier'],
+            'DELETE': ['cooker', 'supplier'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
         return request.user.role.name.lower() in allowed_roles.get(request.method, [])
-
 
 
 class Xujalik(BasePermission):
@@ -140,12 +139,11 @@ class Xujalik(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': [ 'supplier','inspector','accountant_simple'],
-            'POST': [ 'supplier','inspector','accountant_simple'],
-            'PUT': ['supplier','inspector','accountant_simple'],
-            'PATCH': [ 'supplier','inspector','accountant_simple'],
+            'GET': ['supplier', 'inspector', 'accountant_simple'],
+            'POST': ['supplier', 'inspector', 'accountant_simple'],
+            'PUT': ['supplier', 'inspector', 'accountant_simple'],
+            'PATCH': ['supplier', 'inspector', 'accountant_simple'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
         return request.user.role.name.lower() in allowed_roles.get(request.method, [])
-

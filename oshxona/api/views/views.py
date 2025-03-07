@@ -541,25 +541,14 @@ class BranchTransferView(BaseKitchenView):
                     elif new_status == 'CANCELLED':
                         if old_status == 'COMPLETED':
                             return ApiResponse.error("Yakunlangan o'tkazmani bekor qilish mumkin emas", status=400)
-                            # Reverse stock changes for completed transfer
-                            # try:
-                            #     for item in transfer.transferitems.all():
-                            #         # Return stock to source branch
-                            #         from_stock = Stock.objects.get(
-                            #             branch=transfer.from_branch,
-                            #             product=item.product
-                            #         )
-                            #         from_stock.quantity += item.quantity
-                            #         from_stock.save()
 
-                            # except Stock.DoesNotExist:
-                            #     raise ValueError(f"Ombor ma'lumotlari topilmadi")
                         elif old_status != 'DRAFT':
                             return ApiResponse.error("Faqat qoralama yoki yakunlangan o'tkazmani bekor qilish mumkin",
                                                      status=400)
 
                 # Save the changes
                 transfer = serializer.save()
+
                 print('salomat')
                 # Return updated transfer
                 response_serializer = BranchTransferCreateSerializer(transfer)
@@ -1048,7 +1037,12 @@ class StockView(BaseKitchenView):
                     product=stock.product,
                     outcome__status='COMPLETED'
                 ).aggregate(total=Sum('quantity'))['total'] or 0
-
+                total_transfer_outcome = TransferItem.objects.filter(
+                    transfer__from_branch_id = branch,
+                    product=stock.product,
+                    transfer__status='COMPLETED'
+                ).aggregate(total=Sum('quantity'))['total'] or 0
+                total_outcome = float(total_outcome) + float(total_transfer_outcome)
                 # Get latest price
                 latest_price = PriceTracking.objects.filter(
                     product=stock.product,
