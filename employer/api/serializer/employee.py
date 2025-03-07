@@ -101,7 +101,6 @@ class EmployeeListSerializer5(serializers.ModelSerializer):
         return str(obj.img.url) if obj.img else None
 
 
-
 class EmployeeListSerializer2(serializers.ModelSerializer):
     reserv_employees = serializers.SerializerMethodField()
     simple_employees = serializers.SerializerMethodField()
@@ -515,6 +514,13 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
                 hourly_rate=validated_data['hourly_rate'],
                 working_hours=validated_data['working_hours']
             )
+        elif old_type == 'aup' and new_type == 'aup':
+            aup = AUPEmployee.objects.filter(employee=instance).first()
+            aup.employee = instance
+            aup.position = validated_data.get('position')
+            aup.hourly_rate = validated_data.get('hourly_rate')
+            aup.working_hours = validated_data.get('working_hours')
+            aup.save()
 
     def _handle_status_change(self, instance, new_status, validated_data):
         if new_status == 'reserv':
