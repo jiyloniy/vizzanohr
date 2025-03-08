@@ -113,7 +113,7 @@ class EmployeeListSerializer2(serializers.ModelSerializer):
     department = serializers.CharField(source='department.name', allow_null=True)
     department_id = serializers.CharField(source='department.id', allow_null=True)
     hiring_date = serializers.DateTimeField(read_only=True, format="%Y-%m-%d")
-    birthday = serializers.DateField(null=True, read_only=True)
+    birthday = serializers.DateField(allow_null=True, read_only=True)
 
     def get_reserv_employees(self, obj: Employees):
         reserv = ReserveEmpolyer.objects.filter(employee=obj).first()
