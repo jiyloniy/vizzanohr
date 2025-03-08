@@ -66,7 +66,7 @@ class Employees(models.Model):
     status = models.CharField(max_length=55, choices=EmployerStatus.CHOICES, default=EmployerStatus.RESERVE)
     type = models.CharField(max_length=55, choices=EmployerType.CHOICES, default=EmployerType.SIMPLE)
     payment_type = models.CharField(max_length=55, choices=PymentType.CHOICES, default=PymentType.PIECE_WORK)
-
+    birthday = models.DateField(null=True, blank=True)
     name = models.CharField(max_length=255)
     phone = models.CharField(max_length=255)
     img = models.ImageField(null=True, blank=True)
@@ -242,5 +242,3 @@ class Attendance(models.Model):
             'total_work_hours': total_work_hours,
             'total_overtime_hours': total_overtime_hours,
         }
-
-

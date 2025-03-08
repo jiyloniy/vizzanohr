@@ -155,7 +155,7 @@ class EmlpyerSerializer(ModelSerializer):
     hourly_rate = serializers.DecimalField(required=False, allow_null=True, decimal_places=2, max_digits=10)
     working_hours = serializers.DecimalField(required=False, allow_null=True, decimal_places=2, max_digits=10)
     type = serializers.CharField(required=False, allow_blank=True)
-
+    birthday = serializers.CharField(required=False, allow_blank=True)
     department_id = serializers.IntegerField(required=True, allow_null=True)
 
     class Meta:
@@ -164,7 +164,7 @@ class EmlpyerSerializer(ModelSerializer):
             'id', 'name', 'phone', 'group', 'user', 'type',
             'payment_type', 'hiring_date', 'status', 'img',
             'address', 'passport_number', 'role', 'role_data', 'comment', 'branch_id',
-            'start_date', 'end_date', 'starting_salary',
+            'start_date', 'end_date', 'starting_salary', 'birthday',
             'reserve_status', 'position', 'passport_code',
             'hourly_rate', 'working_hours', 'department_id'
         ]
@@ -248,6 +248,7 @@ class EmlpyerSerializer(ModelSerializer):
                     user=user,
                     status=validated_data.get('status', EmployerStatus.RESERVE),
                     type=employee_type,
+                    birthday=validated_data.get('birthday'),
                     payment_type=payment_type,
                     name=validated_data.get('name'),
                     phone=password,
@@ -319,6 +320,7 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
     working_hours = serializers.DecimalField(required=False, allow_null=True, decimal_places=2, max_digits=10)
     type = serializers.CharField(required=False, allow_blank=True)
     department_id = serializers.IntegerField(required=False, allow_null=True)
+    birthday = serializers.DateField(required=False, allow_null=True)
 
     class Meta:
         model = Employees
