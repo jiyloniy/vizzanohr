@@ -332,7 +332,8 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
             'address', 'passport_number', 'role', 'role_data', 'comment', 'branch_id',
             'start_date', 'end_date', 'starting_salary',
             'reserve_status', 'position', 'passport_code',
-            'hourly_rate', 'working_hours', 'department_id', 'group_id'
+            'hourly_rate', 'working_hours', 'department_id', 'group_id',
+            'birthday'
         ]
 
     def validate_phone(self, value):
