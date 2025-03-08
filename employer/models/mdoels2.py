@@ -221,6 +221,22 @@ class OrderSubModels(models.Model):
         verbose_name_plural = "Order Sub Models"
 
 
+class OrderSubmodelSpend(models.Model):
+    order_submodel = models.ForeignKey(
+        OrderSubModels, on_delete=models.PROTECT, related_name="spends"
+    )
+    seconds = models.FloatField(null=True, blank=True)
+    summa = models.FloatField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.order_submodel.order_model.order.name if self.order_submodel.order_model.order else "hechnoma"
+    class Meta:
+        db_table = "submodel_spends"
+
+
+
 class OrderRecip(models.Model):
     order = models.ForeignKey(
         Orders, on_delete=models.PROTECT, related_name="order_recipi"
@@ -287,7 +303,7 @@ class TypeWriter(models.Model):
 
 class Tarifications(models.Model):
     tarification_category = models.ForeignKey("TarificationCategories", on_delete=models.PROTECT,
-                                                related_name="tari_categori")
+                                              related_name="tari_categori")
     user = models.ForeignKey("Employees", on_delete=models.PROTECT, related_name="tari_employer")
     name = models.CharField(max_length=255)
     razryad = models.ForeignKey(Razryad, on_delete=models.PROTECT, related_name="tari_razryad")
@@ -341,4 +357,3 @@ class OrderGroup(models.Model):
 
     class Meta:
         db_table = "order_groups"
-

@@ -140,16 +140,16 @@ class AttendanceCreateValidator:
             })
 
         # Bugungi davomati mavjud xodimlarni tekshirish
-        already_attended = Attendance.objects.filter(
-            employee_id__in=self.employee_ids,
-            date=self.today
-        ).values_list('employee_id', flat=True)
-
-        if already_attended:
-            raise ValidationError({
-                'detail': "Quyidagi xodimlar uchun bugungi davomat mavjud",
-                'employee_ids': list(already_attended)
-            })
+        # already_attended = Attendance.objects.filter(
+        #     employee_id__in=self.employee_ids,
+        #     date=self.today
+        # ).values_list('employee_id', flat=True)
+        #
+        # if already_attended:
+        #     raise ValidationError({
+        #         'detail': "Quyidagi xodimlar uchun bugungi davomat mavjud",
+        #         'employee_ids': list(already_attended)
+        #     })
 
         self.employees = {emp.id: emp for emp in employees}
 
