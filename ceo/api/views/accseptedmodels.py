@@ -2,7 +2,7 @@ from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
 from rest_framework.views import APIView
-from employer.models.mdoels2 import OrderModels, Orders
+from employer.models.mdoels2 import OrderModels, OrderSubModels, Orders
 class ModelsCeo(APIView):
     authentication_classes = [PHPJWTAuthentication]
     permission_classes = [OnlyCeo]
@@ -22,9 +22,15 @@ class ModelsCeo(APIView):
                 'price':order.price if order.price else None,
                 'models': [
                     {
-                      'id' : model.id,
-                       'name':model.model.name,
-                        'rasxod':model.material
+                      'id' : model.pk if model.pk else None,
+                       'name':model.model.name if model.model.name else None,
+                        'rasxod':model.rasxod if model.rasxod else None,
+                        'status':model.status if model.status else None,
+                         'submodels':[
+                             {
+                                
+                             } for submodel in OrderSubModels.objects.filter(model_id = model.pk).all()
+                         ]
                     } for model in OrderModels.objects.filter(order_id = order.id).all()
                 ] 
             }
