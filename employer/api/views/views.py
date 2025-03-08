@@ -88,6 +88,7 @@ class EmployeeListCreateView(BaseEmployeeView):
                             json_build_object(
                                 'id', e.id,
                                 'name', e.name,
+                                'birthday',e.birthday,
                                 'phone', e.phone,
                                 'group', NULL,
                                 'department', d.name,
