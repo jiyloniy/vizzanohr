@@ -22,11 +22,9 @@ class ModelsCeo(APIView):
                 'price':order.price if order.price else None,
                 'models': [
                     {
-                        'model': model.model.id if model.model else None,
-                        'model_name': model.model.name if model.model else None,
-                        'rasxod': model.rasxod if model.rasxod else None,
-                        'status':model.status if model.status else None,
-                        
+                      'id' : model.id,
+                       'name':model.model.name,
+                        'rasxod':model.material
                     } for model in OrderModels.objects.filter(order_id = order.id).all()
                 ] 
             }

@@ -75,7 +75,7 @@ class AttendanceCreateValidator:
 
             date_obj = datetime.strptime(item['date'], '%Y-%m-%d').date()
 
-            if date_obj < datetime.now().date():
+            if date_obj > datetime.now().date():
                 raise ValidationError({
                     'detail': "faqat bugungi sanalarni tekshirish mumkin",
                     'employee': item.get('employee')
