@@ -52,11 +52,12 @@ class EmployeeListSerializer(serializers.ModelSerializer):
     department = serializers.CharField(source='department.name', allow_null=True)
     hiring_date = serializers.DateTimeField(read_only=True, format="%Y-%m-%d")
     birthday = serializers.DateField(read_only=True, format="%Y-%m-%d")
+
     class Meta:
         model = Employees
         fields = [
             'id', 'name', 'phone', 'group', 'department', 'branch', 'group_id', 'department_id',
-            'user', 'type', 'payment_type', 'hiring_date', 'status','birthday',
+            'user', 'type', 'payment_type', 'hiring_date', 'status', 'birthday',
             'img', 'address', 'passport_number', 'passport_code', 'comment', 'reserv_employees', 'simple_employees',
             'aup_employees'
         ]
@@ -526,16 +527,16 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
         elif old_type == 'aup' and new_type == 'aup':
             aup = AUPEmployee.objects.filter(employee=instance).first()
             aup.employee = instance
-            aup.position = validated_data.get('position')
-            aup.hourly_rate = validated_data.get('hourly_rate')
-            aup.working_hours = validated_data.get('working_hours')
+            aup.position = validated_data.get('position', aup.position)
+            aup.hourly_rate = validated_data.get('hourly_rate', aup.hourly_rate)
+            aup.working_hours = validated_data.get('working_hours', aup.working_hours)
             aup.save()
         elif old_type == 'simple' and new_type == 'simple':
             simple = SimpleEmployee.objects.filter(employee=instance).first()
             simple.employee = instance
-            simple.position = validated_data.get('position')
-            simple.hourly_rate = validated_data.get('hourly_rate')
-            simple.working_hours = validated_data.get('working_hours')
+            simple.position = validated_data.get('position', simple.position)
+            simple.hourly_rate = validated_data.get('hourly_rate', simple.hourly_rate)
+            simple.working_hours = validated_data.get('working_hours', simple.working_hours)
             simple.save()
 
     def _handle_status_change(self, instance, new_status, validated_data):
