@@ -151,7 +151,9 @@ class AttendanceListSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.name', read_only=True)
     employee_username = serializers.CharField(source='employee.user.username', read_only=True)
     department_name = serializers.CharField(source='employee.department.name', read_only=True)
-    group_name = serializers.CharField(source='employee.group.name', read_only=True )
+    group_name = serializers.CharField(source='employee.group.name', read_only=True)
+    employee_birthday = serializers.DateField(source='employee.birthday', read_only=True)
+
     class Meta:
         model = Attendance
         fields = [
@@ -162,6 +164,7 @@ class AttendanceListSerializer(serializers.ModelSerializer):
             'department_name',
             'group_name',
             'date',
+            'employee_birthday',
             'status',
             'check_in',
             'check_out',
