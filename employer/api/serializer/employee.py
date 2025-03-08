@@ -531,9 +531,8 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
             aup.hourly_rate = validated_data.get('hourly_rate', aup.hourly_rate)
             aup.working_hours = validated_data.get('working_hours', aup.working_hours)
             aup.save()
-        elif old_type == 'simple' and new_type == 'simple':
+        elif old_type == 'simple' and new_type == 'simple' and instance.payment_type == 'piece_work':
             simple = SimpleEmployee.objects.filter(employee=instance).first()
-            simple.employee = instance
             simple.position = validated_data.get('position', simple.position)
             simple.hourly_rate = validated_data.get('hourly_rate', simple.hourly_rate)
             simple.working_hours = validated_data.get('working_hours', simple.working_hours)

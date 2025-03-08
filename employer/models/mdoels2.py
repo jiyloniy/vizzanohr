@@ -56,6 +56,7 @@ class Orders(models.Model):
     branch = models.ForeignKey(
         Branch, on_delete=models.PROTECT, null=True, blank=True
     )
+    price = models.FloatField(blank=True, null=True)
 
     def __str__(self):
         return self.name
@@ -75,6 +76,8 @@ class OrderModels(models.Model):
     model = models.ForeignKey(Modell, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    rasxod = models.FloatField(blank=True, null=True)
+    status = models.BooleanField(default=False)
 
     def __str__(self):
         return self.order.name

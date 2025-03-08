@@ -55,7 +55,7 @@ class OrderListView(BaseEmployeeView):
 
             try:
                 # Asosiy queryset
-                orders = Orders.objects.select_related('branch').all()
+                orders = Orders.objects.filter(branch_id=branch_id).select_related('branch').all()
 
                 # Filtrlash
                 if branch_id:

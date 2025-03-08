@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     'employer',
     'oshxona',
     'user',
+    'ceo',
     'authenticate'
 ]
 
