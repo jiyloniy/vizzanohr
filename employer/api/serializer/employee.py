@@ -51,7 +51,7 @@ class EmployeeListSerializer(serializers.ModelSerializer):
     branch = serializers.CharField(source='branch.name', allow_null=True)
     department = serializers.CharField(source='department.name', allow_null=True)
     hiring_date = serializers.DateTimeField(read_only=True, format="%Y-%m-%d")
-    birthday = serializers.DateTimeField(read_only=True, format="%Y-%m-%d")
+    birthday = serializers.DateField(read_only=True, format="%Y-%m-%d")
     class Meta:
         model = Employees
         fields = [
