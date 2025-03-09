@@ -129,7 +129,7 @@ class CalendarView(CeoRule):
         try:
             branch_id = request.branch_id
             calendar = Calendar.objects.filter(branch_id=branch_id).get(pk=pk)
-            serializer = CalendarSerializer(instance=calendar, partial=True)
+            serializer = CalendarSerializer(calendar,data=request.data,partial=True)
             if serializer.is_valid():
                 serializer.save()
                 return ApiResponse.success(serializer.data)
