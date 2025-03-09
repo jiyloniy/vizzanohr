@@ -1,10 +1,8 @@
 from datetime import date
-
 from django.db import transaction
 from django.db.models import Sum
 from django.db.models.functions import ExtractYear
 from rest_framework.views import APIView
-
 from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
 from ceo.api.serializers.calendar import CalendarSerializer
@@ -117,7 +115,7 @@ class CalendarView(CeoRule):
             serializer = CalendarSerializer(data=data)
             if serializer.is_valid():
                 serializer.save()
-                return ApiResponse.success(serializer.data,status=201)
+                return ApiResponse.success(serializer.data, status=201)
             else:
                 return ApiResponse.error(message=str(serializer.errors), status=400)
 
@@ -129,7 +127,7 @@ class CalendarView(CeoRule):
         try:
             branch_id = request.branch_id
             calendar = Calendar.objects.filter(branch_id=branch_id).get(pk=pk)
-            serializer = CalendarSerializer(calendar,data=request.data,partial=True)
+            serializer = CalendarSerializer(calendar, data=request.data, partial=True)
             if serializer.is_valid():
                 serializer.save()
                 return ApiResponse.success(serializer.data)
