@@ -94,10 +94,10 @@ class TransportRole2(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple', 'ceo'],
-            'POST': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple', 'ceo'],
-            'PUT': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple', 'ceo'],
-            'PATCH': ['hr', 'superhr', 'simple', 'supplier', 'accountant_simple', 'ceo'],
+            'GET': ['hr', 'superhr', 'simple', 'supplier', 'accountantsimple', 'ceo'],
+            'POST': ['hr', 'superhr', 'simple', 'supplier', 'accountantsimple', 'ceo'],
+            'PUT': ['hr', 'superhr', 'simple', 'supplier', 'accountantsimple', 'ceo'],
+            'PATCH': ['hr', 'superhr', 'simple', 'supplier', 'accountantsimple', 'ceo'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
@@ -139,18 +139,14 @@ class Xujalik(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['supplier', 'inspector', 'accountant_simple','ceo'],
-            'POST': ['supplier', 'inspector', 'accountant_simple','ceo'],
-            'PUT': ['supplier', 'inspector', 'accountant_simple','ceo'],
-            'PATCH': ['supplier', 'inspector', 'accountant_simple''ceo'],
+            'GET': ['supplier', 'inspector', 'accountantsimple', 'ceo'],
+            'POST': ['supplier', 'inspector', 'accountantsimple', 'ceo'],
+            'PUT': ['supplier', 'inspector', 'accountantsimple', 'ceo'],
+            'PATCH': ['supplier', 'inspector', 'accountantsimple''ceo'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
         return request.user.role.name.lower() in allowed_roles.get(request.method, [])
-
-
-
-
 
 
 class OnlyCeo(BasePermission):
