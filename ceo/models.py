@@ -7,7 +7,7 @@ class Calendar(models.Model):
 
     branch = models.ForeignKey(Branch, on_delete=models.CASCADE)
     date = models.DateField()
-    name = models.CharField(max_length=300)
+    name = models.CharField(max_length=300,null=True,blank=True)
     is_notworkday = models.BooleanField(default=False)
     is_holiday = models.BooleanField(default=False)
     def __str__(self):

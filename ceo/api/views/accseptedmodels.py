@@ -1,8 +1,10 @@
 from datetime import date
+
 from django.db import transaction
 from django.db.models import Sum
 from django.db.models.functions import ExtractYear
 from rest_framework.views import APIView
+
 from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
 from ceo.api.serializers.calendar import CalendarSerializer
