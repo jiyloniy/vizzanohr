@@ -222,7 +222,7 @@ class OrderSubModels(models.Model):
 
 
 class OrderSubmodelSpend(models.Model):
-    order_submodel = models.ForeignKey(
+    submodel = models.ForeignKey(
         OrderSubModels, on_delete=models.PROTECT, related_name="spends"
     )
     seconds = models.FloatField(null=True, blank=True)
@@ -231,7 +231,7 @@ class OrderSubmodelSpend(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
-        return self.order_submodel.order_model.order.name if self.order_submodel.order_model.order else "hechnoma"
+        return self.submodel.order_model.order.name if self.submodel.order_model.order else "hechnoma"
     class Meta:
         db_table = "submodel_spends"
 

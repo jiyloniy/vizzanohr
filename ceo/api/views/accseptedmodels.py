@@ -10,6 +10,7 @@ from authenticate.utils import PHPJWTAuthentication
 from ceo.api.serializers.calendar import CalendarSerializer
 from ceo.models import Calendar
 from employer.api.response import ApiResponse
+from employer.api.serializer.order import OrderSerializer
 from employer.models.mdoels2 import Orders, OrderSubmodelSpend, Tarifications
 
 
@@ -23,14 +24,15 @@ class ModelsCeo(CeoRule):
     def get(self, request):
         try:
             branchd_id = request.branch_id
+
             orders = Orders.objects.filter(branch_id=branchd_id).select_related('branch').all()
             data_list = []
             for order in orders:
                 total_amount = \
-                    OrderSubmodelSpend.objects.filter(order_submodel__order_model__order=order).aggregate(Sum('summa'))[
+                    OrderSubmodelSpend.objects.filter(submodel__order_model__order=order).aggregate(Sum('summa'))[
                         'summa__sum']
                 total_second = \
-                    OrderSubmodelSpend.objects.filter(order_submodel__order_model__order=order).aggregate(
+                    OrderSubmodelSpend.objects.filter(submodel__order_model__order=order).aggregate(
                         Sum('seconds'))[
                         'seconds__sum']
 
@@ -49,7 +51,7 @@ class ModelsCeo(CeoRule):
                             'id': order_model.id,
                             'name': order_model.model.name if order_model.model.name else '',
                             'rasxod': order_model.rasxod if order_model.rasxod else 0.0,
-                            'status': order_model.status if order_model.status else None,
+                            'status': order_model.status if order_model.status else False,
                             'sub_models': [
                                 {
                                     'id': submodel.id,
@@ -59,7 +61,7 @@ class ModelsCeo(CeoRule):
                                             {
                                                 'id': spend.id,
                                                 'second': spend.seconds if spend.seconds else 0.0,
-                                                'date': spend.summa if spend.summa else '',
+                                                'summa': spend.summa if spend.summa else '',
                                             } for spend in
                                             OrderSubmodelSpend.objects.filter(submodel_id=submodel.id).all()
                                         ],
@@ -83,6 +85,22 @@ class ModelsCeo(CeoRule):
             return ApiResponse.success(data_list)
         except Exception as e:
             return ApiResponse.error(message=str(e), status=400)
+    @transaction.atomic
+    def patch(self, request, pk):
+        try:
+            order = Orders.objects.get(pk=pk)
+            data = []
+            for models in order.order_models.all():
+                models.status = not models.status
+                models.save()
+                data.append({
+                    'id': models.id,
+                    'name': models.model.name if models.model else '',
+                    'status': models.status if models.status else False,
+                })
+            return ApiResponse.success(data,status=200)
+        except Orders.DoesNotExist:
+            return ApiResponse.error(message="Order does not exist", status=404)
 
 
 class YearsView(CeoRule):

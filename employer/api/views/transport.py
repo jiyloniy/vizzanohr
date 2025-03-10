@@ -688,8 +688,8 @@ class TransportPaymentCreateView(BaseTransportView):
             # Haydovchi kelgan kunlar soni
             attendance_days = transport_monthly.get_attendance_days()
 
-            # Kelishilgan kunlik narx * kelgan kunlar soni = haydovchiga to'lanishi kerak summa
-            expected_total = attendance_days * transport_monthly.agreed_amount
+            # (Kelishilgan kunlik narx * kelgan kunlar soni) + benzin puli  = haydovchiga to'lanishi kerak summa
+            expected_total = (attendance_days * transport_monthly.agreed_amount) + transport_monthly.total_fuel
 
             # Yangi to'lov bilan umumiy summa
             new_total_payments = existing_payments_total + amount
@@ -772,8 +772,8 @@ class TransportPaymentCreateView(BaseTransportView):
                 # Haydovchi kelgan kunlar soni
                 attendance_days = payment.transport_monthly.get_attendance_days()
 
-                # Kelishilgan kunlik narx * kelgan kunlar soni = haydovchiga to'lanishi kerak summa
-                expected_total = attendance_days * payment.transport_monthly.agreed_amount
+                # Kelishilgan kunlik narx * kelgan kunlar soni + benzin puli  = haydovchiga to'lanishi kerak summa
+                expected_total = (attendance_days * payment.transport_monthly.agreed_amount) + payment.transport_monthly.total_fuel
 
                 # Yangi to'lov bilan umumiy summa
                 new_total_payments = existing_payments_total + new_amount
