@@ -250,7 +250,7 @@ class TransportPaymentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(f"Oy yopilgan, o'zgartirish mumkin emas")
 
         # To'lov summasi musbat bo'lishi kerak
-        if amount <= 0:
+        if amount < 0:
             raise serializers.ValidationError("To'lov summasi musbat bo'lishi kerak")
 
         return data
