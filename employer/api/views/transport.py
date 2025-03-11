@@ -708,9 +708,9 @@ class TransportPaymentCreateView(BaseTransportView):
                 payment_type=data['payment_type'],
             ).all()
             for payment in payments:
-                payment.delete()    
+                payment.delete()
 
-
+            
             serializer = TransportPaymentSerializer(data=data)
             if serializer.is_valid():
                 payment = serializer.save()
