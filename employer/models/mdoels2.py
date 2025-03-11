@@ -468,3 +468,22 @@ class QualityChecksDescriptions(models.Model):
 
     class Meta:
         db_table = "quality_checks_descriptions"
+
+
+class Time(models.Model):
+    """vaqt larni qushish uchun"""
+    time = models.TimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "times"
+
+
+class SewigOutputs(models.Model):
+    order_submodel = models.ForeignKey("OrderSubModels", on_delete=models.PROTECT)
+    quantity = models.IntegerField()
+    time = models.ForeignKey(Time, on_delete=models.PROTECT)
+    class Meta:
+        db_table = "sewing_outputs"
+
