@@ -682,6 +682,13 @@ class TransportPaymentCreateView(BaseTransportView):
             # Umumiy to'lovlar va harajatlar tekshirish
             amount = Decimal(data.get('amount', 0))
 
+            payments = TransportPayment.objects.filter(
+                transport_monthly=data['transport_monthly'],
+                payment_type=data['payment_type'],
+            ).all()
+            for payment in payments:
+                payment.delete()
+                transport_monthly.update_totals()
             # Mavjud to'lovlar summasi
             existing_payments_total = TransportPayment.objects.filter(
                 transport_monthly=transport_monthly
@@ -703,14 +710,9 @@ class TransportPaymentCreateView(BaseTransportView):
                     f"Maksimal qo'shish mumkin bo'lgan summa: {expected_total - existing_payments_total}",
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            payments = TransportPayment.objects.filter(
-                transport_monthly=data['transport_monthly'],
-                payment_type=data['payment_type'],
-            ).all()
-            for payment in payments:
-                payment.delete()
 
-            
+
+
             serializer = TransportPaymentSerializer(data=data)
             if serializer.is_valid():
                 payment = serializer.save()
