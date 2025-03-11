@@ -484,6 +484,8 @@ class SewigOutputs(models.Model):
     order_submodel = models.ForeignKey("OrderSubModels", on_delete=models.PROTECT)
     quantity = models.IntegerField()
     time = models.ForeignKey(Time, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
     class Meta:
         db_table = "sewing_outputs"
-
