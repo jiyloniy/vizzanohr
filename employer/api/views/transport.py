@@ -703,20 +703,14 @@ class TransportPaymentCreateView(BaseTransportView):
                     f"Maksimal qo'shish mumkin bo'lgan summa: {expected_total - existing_payments_total}",
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            payment = TransportPayment.objects.filter(
+            payments = TransportPayment.objects.filter(
                 transport_monthly=data['transport_monthly'],
                 payment_type=data['payment_type'],
-                payment_date=data['payment_date']
-            ).first()
-            if payment:
-                payment.amount=data['amount']
-                payment.notes = data['notes']
-                payment.paid_by_id = request.user.employee.id if hasattr(request.user, 'employee') else None
-                payment.save()
-                return ApiResponse.success(
-                    TransportPaymentSerializer(payment).data,
-                    message="To'lov muvaffaqiyatli qo'shildi"
-                )
+            ).all()
+            for payment in payments:
+                payment.delete()    
+
+
             serializer = TransportPaymentSerializer(data=data)
             if serializer.is_valid():
                 payment = serializer.save()
