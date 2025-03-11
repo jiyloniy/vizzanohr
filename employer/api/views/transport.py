@@ -53,10 +53,8 @@ class MonthCreateView(BaseTransportView):
     def get(self, request):
         """Yangi oy yaratish"""
         try:
-            months  = Month.objects.filter(branch_id=request.branch_id).all()
-            serializer = MonthSerializer(months,many=True)
-
-
+            months = Month.objects.filter(branch_id=request.branch_id).all()
+            serializer = MonthSerializer(months, many=True)
 
             return Response(serializer.data)
 
@@ -142,7 +140,7 @@ class ByYearDeteil(BaseTransportView):
 
                     # Davomat kunlari
                     attendance_count = len([a for a in transport.attendance_list if a.is_present])
-                    total_fuel_conunt  = len([a for a in transport.attendance_list if a.fuel_amount > 0])
+                    total_fuel_conunt = len([a for a in transport.attendance_list if a.fuel_amount > 0])
                     # Umumiy yig'ilishi kerak summa
                     total_earned = attendance_count * transport.agreed_amount
 
@@ -173,11 +171,11 @@ class ByYearDeteil(BaseTransportView):
                         'transport_code': transport.transport.state_number,
                         'driver_name': transport.transport.driver_name,
                         'agreed_amount': transport.agreed_amount,
-                            'total_paid': transport.total_paid,
+                        'total_paid': transport.total_paid,
                         'is_active': transport.is_active,
                         'total_fuel': transport.total_fuel,
                         'total_attandance': attendance_count,
-                        'fuel_days':total_fuel_conunt,
+                        'fuel_days': total_fuel_conunt,
                         'remain': transport.get_remaining_amount(),
                         'payments': payments_data,
                         'attandance': {
@@ -188,7 +186,8 @@ class ByYearDeteil(BaseTransportView):
                                 'total_advance': advance_sum,
                                 'total_payed': salary_sum,
                                 'other': other_sum,
-                                'total_remaing': (total_earned + transport.total_fuel) - (advance_sum + salary_sum + other_sum),
+                                'total_remaing': (total_earned + transport.total_fuel) - (
+                                        advance_sum + salary_sum + other_sum),
                             }
                         },
                     }
@@ -203,6 +202,7 @@ class ByYearDeteil(BaseTransportView):
             import traceback
             traceback.print_exc()
             return ApiResponse.error(str(e))
+
 
 class TransporConnectMonth(BaseTransportView):
     """Transport oylik ma'lumotlari ro'yxatini ko'rish va yaratish"""
@@ -499,7 +499,7 @@ class TransportCRUDView(APIView):
                             'present_days': present_days,
                             'absent_days': absent_days,
                             'total_days': present_days + absent_days,
-                            'total_earned':  Decimal(str(present_days)) * (tm.agreed_amount or Decimal('0')),
+                            'total_earned': Decimal(str(present_days)) * (tm.agreed_amount or Decimal('0')),
                             'total_fuel': total_fuel,
                         },
 
@@ -618,6 +618,7 @@ class BaseTransportView(APIView):
             return False
         return True
 
+
 class BaseTransportView2(APIView):
     """Barcha transport view'lari uchun umumiy class"""
     permission_classes = [TransportRole]
@@ -634,11 +635,12 @@ class BaseTransportView2(APIView):
             return False
         return True
 
+
 class TransportPaymentCreateView(BaseTransportView):
     """Transport uchun to'lov yaratish"""
 
     @transaction.atomic
-    def post(self, request):
+    def patch(self, request):
         """
         Transport uchun yangi to'lov yaratish.
         To'lov turlarini (ADVANCE, SALARY, OTHER) belgilash mumkin.
@@ -701,7 +703,20 @@ class TransportPaymentCreateView(BaseTransportView):
                     f"Maksimal qo'shish mumkin bo'lgan summa: {expected_total - existing_payments_total}",
                     status=status.HTTP_400_BAD_REQUEST
                 )
-
+            payment = TransportPayment.objects.filter(
+                transport_monthly=data['transport_monthly'],
+                payment_type=data['payment_type'],
+                payment_date=data['payment_date']
+            ).first()
+            if payment:
+                payment.amount=data['amount']
+                payment.notes = data['notes']
+                payment.paid_by_id = request.user.employee.id if hasattr(request.user, 'employee') else None
+                payment.save()
+                return ApiResponse.success(
+                    TransportPaymentSerializer(payment).data,
+                    message="To'lov muvaffaqiyatli qo'shildi"
+                )
             serializer = TransportPaymentSerializer(data=data)
             if serializer.is_valid():
                 payment = serializer.save()
@@ -719,140 +734,141 @@ class TransportPaymentCreateView(BaseTransportView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
-    @transaction.atomic
-    def patch(self, request, pk):
-        """
-        Transport to'lovini qisman yangilash.
-        Faqat quyidagi maydonlarni o'zgartirish mumkin:
-        - amount (summa)
-        - payment_type (to'lov turi)
-        - payment_date (to'lov sanasi)
-        - notes (izohlar)
-        """
-        try:
-            payment = get_object_or_404(TransportPayment, pk=pk)
-
-            # Filial tekshirish
-            if not self.check_branch_access(request, payment.transport_monthly.month.branch_id):
-                return ApiResponse.error(
-                    "Faqat o'z filialingiz ma'lumotlarini o'zgartirishingiz mumkin",
-                    status=status.HTTP_403_FORBIDDEN
-                )
-
-            # Oy yopilgan bo'lsa, yangilash mumkin emas
-            if payment.transport_monthly.month.is_closed:
-                return ApiResponse.error(
-                    "Yopilgan oyga tegishli to'lovlarni o'zgartirish mumkin emas",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-            data = request.data.copy()
-
-            # Faqat ruxsat etilgan maydonlarni olib qolish
-            allowed_fields = ['amount', 'payment_type', 'payment_date', 'notes']
-            data_to_update = {k: v for k, v in data.items() if k in allowed_fields}
-
-            # Agar bo'sh bo'lsa, xatolik qaytarish
-            if not data_to_update:
-                return ApiResponse.error(
-                    "O'zgartirish uchun to'g'ri maydonlarni kiriting (amount, payment_type, payment_date, notes)",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-            # Agar amount o'zgartirilayotgan bo'lsa
-            if 'amount' in data_to_update:
-                new_amount = Decimal(data_to_update['amount'])
-                old_amount = payment.amount
-
-                # Mavjud to'lovlar summasi (o'zgartirilayotgan to'lov summasi bundan mustasno)
-                existing_payments_total = TransportPayment.objects.filter(
-                    transport_monthly=payment.transport_monthly
-                ).exclude(pk=payment.pk).aggregate(total=Sum('amount'))['total'] or 0
-
-                # Haydovchi kelgan kunlar soni
-                attendance_days = payment.transport_monthly.get_attendance_days()
-
-                # Kelishilgan kunlik narx * kelgan kunlar soni + benzin puli  = haydovchiga to'lanishi kerak summa
-                expected_total = (attendance_days * payment.transport_monthly.agreed_amount) + payment.transport_monthly.total_fuel
-
-                # Yangi to'lov bilan umumiy summa
-                new_total_payments = existing_payments_total + new_amount
-
-                # Agar yangi to'lov bilan umumiy summa haydovchiga to'lanishi kerak summadan oshib ketsa
-                if new_total_payments > expected_total:
-                    return ApiResponse.error(
-                        f"Umumiy to'lovlar summasi ({new_total_payments}) oylik harajat summasidan ({expected_total}) oshib ketadi. "
-                        f"Maksimal qo'yish mumkin bo'lgan summa: {expected_total - existing_payments_total}",
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
-            serializer = TransportPaymentSerializer(payment, data=data_to_update, partial=True)
-
-            if serializer.is_valid():
-                updated_payment = serializer.save()
-
-                # To'lovchi (paid_by) ga joriy foydalanuvchini biriktirish
-                if hasattr(request.user, 'employee'):
-                    updated_payment.paid_by = request.user.employee
-                    updated_payment.save()
-
-                # Umumiy to'langanlar summasi yangilash
-                payment.transport_monthly.update_totals()
-
-                return ApiResponse.success(
-                    TransportPaymentSerializer(updated_payment).data,
-                    message="To'lov muvaffaqiyatli yangilandi"
-                )
-
-            return ApiResponse.error(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        except Exception as e:
-            return ApiResponse.error(str(e))
-
-    @transaction.atomic
-    def delete(self, request, pk):
-        """
-        Transport to'lovini o'chirish.
-        To'lov faqat unga tegishli oy yopilmagan bo'lsagina o'chirilishi mumkin.
-        """
-        try:
-            payment = get_object_or_404(TransportPayment, pk=pk)
-
-            # Filial tekshirish
-            if not self.check_branch_access(request, payment.transport_monthly.month.branch_id):
-                return ApiResponse.error(
-                    "Faqat o'z filialingiz ma'lumotlarini o'zgartirishingiz mumkin",
-                    status=status.HTTP_403_FORBIDDEN
-                )
-
-            # Oy yopilgan bo'lsa, o'chirish mumkin emas
-            if payment.transport_monthly.month.is_closed:
-                return ApiResponse.error(
-                    "Yopilgan oyga tegishli to'lovlarni o'chirish mumkin emas",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-            # Oxirgi o'zgartirilgan payment ma'lumotlarini saqlab qo'yish
-            transport_monthly = payment.transport_monthly
-            payment_data = TransportPaymentSerializer(payment).data
-
-            # To'lovni o'chirish
-            payment.delete()
-
-            # Umumiy to'langanlar summasini yangilash
-            transport_monthly.update_totals()
-
-            return ApiResponse.success(
-                {
-                    "deleted_payment": payment_data,
-                    "transport_monthly_id": transport_monthly.id,
-                    "remaining_payments_count": transport_monthly.transportpayment_set.count()
-                },
-                message="To'lov muvaffaqiyatli o'chirildi"
-            )
-
-        except Exception as e:
-            return ApiResponse.error(str(e))
+    # @transaction.atomic
+    # def patch(self, request, pk):
+    #     """
+    #     Transport to'lovini qisman yangilash.
+    #     Faqat quyidagi maydonlarni o'zgartirish mumkin:
+    #     - amount (summa)
+    #     - payment_type (to'lov turi)
+    #     - payment_date (to'lov sanasi)
+    #     - notes (izohlar)
+    #     """
+    #     try:
+    #         payment = get_object_or_404(TransportPayment, pk=pk)
+    #
+    #         # Filial tekshirish
+    #         if not self.check_branch_access(request, payment.transport_monthly.month.branch_id):
+    #             return ApiResponse.error(
+    #                 "Faqat o'z filialingiz ma'lumotlarini o'zgartirishingiz mumkin",
+    #                 status=status.HTTP_403_FORBIDDEN
+    #             )
+    #
+    #         # Oy yopilgan bo'lsa, yangilash mumkin emas
+    #         if payment.transport_monthly.month.is_closed:
+    #             return ApiResponse.error(
+    #                 "Yopilgan oyga tegishli to'lovlarni o'zgartirish mumkin emas",
+    #                 status=status.HTTP_400_BAD_REQUEST
+    #             )
+    #
+    #         data = request.data.copy()
+    #
+    #         # Faqat ruxsat etilgan maydonlarni olib qolish
+    #         allowed_fields = ['amount', 'payment_type', 'payment_date', 'notes']
+    #         data_to_update = {k: v for k, v in data.items() if k in allowed_fields}
+    #
+    #         # Agar bo'sh bo'lsa, xatolik qaytarish
+    #         if not data_to_update:
+    #             return ApiResponse.error(
+    #                 "O'zgartirish uchun to'g'ri maydonlarni kiriting (amount, payment_type, payment_date, notes)",
+    #                 status=status.HTTP_400_BAD_REQUEST
+    #             )
+    #
+    #         # Agar amount o'zgartirilayotgan bo'lsa
+    #         if 'amount' in data_to_update:
+    #             new_amount = Decimal(data_to_update['amount'])
+    #             old_amount = payment.amount
+    #
+    #             # Mavjud to'lovlar summasi (o'zgartirilayotgan to'lov summasi bundan mustasno)
+    #             existing_payments_total = TransportPayment.objects.filter(
+    #                 transport_monthly=payment.transport_monthly
+    #             ).exclude(pk=payment.pk).aggregate(total=Sum('amount'))['total'] or 0
+    #
+    #             # Haydovchi kelgan kunlar soni
+    #             attendance_days = payment.transport_monthly.get_attendance_days()
+    #
+    #             # Kelishilgan kunlik narx * kelgan kunlar soni + benzin puli  = haydovchiga to'lanishi kerak summa
+    #             expected_total = (
+    #                                      attendance_days * payment.transport_monthly.agreed_amount) + payment.transport_monthly.total_fuel
+    #
+    #             # Yangi to'lov bilan umumiy summa
+    #             new_total_payments = existing_payments_total + new_amount
+    #
+    #             # Agar yangi to'lov bilan umumiy summa haydovchiga to'lanishi kerak summadan oshib ketsa
+    #             if new_total_payments > expected_total:
+    #                 return ApiResponse.error(
+    #                     f"Umumiy to'lovlar summasi ({new_total_payments}) oylik harajat summasidan ({expected_total}) oshib ketadi. "
+    #                     f"Maksimal qo'yish mumkin bo'lgan summa: {expected_total - existing_payments_total}",
+    #                     status=status.HTTP_400_BAD_REQUEST
+    #                 )
+    #
+    #         serializer = TransportPaymentSerializer(payment, data=data_to_update, partial=True)
+    #
+    #         if serializer.is_valid():
+    #             updated_payment = serializer.save()
+    #
+    #             # To'lovchi (paid_by) ga joriy foydalanuvchini biriktirish
+    #             if hasattr(request.user, 'employee'):
+    #                 updated_payment.paid_by = request.user.employee
+    #                 updated_payment.save()
+    #
+    #             # Umumiy to'langanlar summasi yangilash
+    #             payment.transport_monthly.update_totals()
+    #
+    #             return ApiResponse.success(
+    #                 TransportPaymentSerializer(updated_payment).data,
+    #                 message="To'lov muvaffaqiyatli yangilandi"
+    #             )
+    #
+    #         return ApiResponse.error(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    #
+    #     except Exception as e:
+    #         return ApiResponse.error(str(e))
+    #
+    # @transaction.atomic
+    # def delete(self, request, pk):
+    #     """
+    #     Transport to'lovini o'chirish.
+    #     To'lov faqat unga tegishli oy yopilmagan bo'lsagina o'chirilishi mumkin.
+    #     """
+    #     try:
+    #         payment = get_object_or_404(TransportPayment, pk=pk)
+    #
+    #         # Filial tekshirish
+    #         if not self.check_branch_access(request, payment.transport_monthly.month.branch_id):
+    #             return ApiResponse.error(
+    #                 "Faqat o'z filialingiz ma'lumotlarini o'zgartirishingiz mumkin",
+    #                 status=status.HTTP_403_FORBIDDEN
+    #             )
+    #
+    #         # Oy yopilgan bo'lsa, o'chirish mumkin emas
+    #         if payment.transport_monthly.month.is_closed:
+    #             return ApiResponse.error(
+    #                 "Yopilgan oyga tegishli to'lovlarni o'chirish mumkin emas",
+    #                 status=status.HTTP_400_BAD_REQUEST
+    #             )
+    #
+    #         # Oxirgi o'zgartirilgan payment ma'lumotlarini saqlab qo'yish
+    #         transport_monthly = payment.transport_monthly
+    #         payment_data = TransportPaymentSerializer(payment).data
+    #
+    #         # To'lovni o'chirish
+    #         payment.delete()
+    #
+    #         # Umumiy to'langanlar summasini yangilash
+    #         transport_monthly.update_totals()
+    #
+    #         return ApiResponse.success(
+    #             {
+    #                 "deleted_payment": payment_data,
+    #                 "transport_monthly_id": transport_monthly.id,
+    #                 "remaining_payments_count": transport_monthly.transportpayment_set.count()
+    #             },
+    #             message="To'lov muvaffaqiyatli o'chirildi"
+    #         )
+    #
+    #     except Exception as e:
+    #         return ApiResponse.error(str(e))
 
 
 class MonthCloseView(BaseTransportView):
@@ -1124,7 +1140,7 @@ class TransportMonthlyStatisticsView(BaseTransportView2):
                     "total_attendance_days"] if total_stats["total_attendance_days"] > 0 else 0
                 total_stats["total_avg_per_transport"] = total_stats["total_paid_amount"] / transport_count
                 total_stats["total_attendance_percentage"] = (total_stats["total_attendance_days"] / (
-                            days_in_month * transport_count)) * 100 if days_in_month > 0 else 0
+                        days_in_month * transport_count)) * 100 if days_in_month > 0 else 0
                 total_stats["total_payment_completion"] = (total_stats["total_paid_amount"] / total_stats[
                     "total_driver_earnings"]) * 100 if total_stats["total_driver_earnings"] > 0 else 0
 
@@ -1331,7 +1347,7 @@ class TransportTrendsView(BaseTransportView2):
                     # O'rtacha o'sish
                     avg_growth = sum(
                         [recent_values[i] - recent_values[i - 1] for i in range(1, len(recent_values))]) / (
-                                             len(recent_values) - 1)
+                                         len(recent_values) - 1)
 
                     # Kelgusi oylar bashorati
                     last_value = recent_values[-1]

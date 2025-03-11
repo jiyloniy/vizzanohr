@@ -232,9 +232,9 @@ class OrderSubmodelSpend(models.Model):
 
     def __str__(self):
         return self.submodel.order_model.order.name if self.submodel.order_model.order else "hechnoma"
+
     class Meta:
         db_table = "submodel_spends"
-
 
 
 class OrderRecip(models.Model):
@@ -348,6 +348,7 @@ class DailyWork(models.Model):
 
 
 class OrderGroup(models.Model):
+    """TIkuv masteri"""
     order = models.ForeignKey('Orders', on_delete=models.PROTECT)
     submodel = models.ForeignKey('OrderSubModels', on_delete=models.PROTECT)
     group = models.ForeignKey(Group, on_delete=models.PROTECT)
@@ -357,3 +358,54 @@ class OrderGroup(models.Model):
 
     class Meta:
         db_table = "order_groups"
+
+
+class OrderPrintingTimes(models.Model):
+    """Konstruktor"""
+    order = models.ForeignKey('Orders', on_delete=models.PROTECT)
+    planned_time = models.DateTimeField()
+    actual_time = models.DateTimeField()
+    status = models.CharField(max_length=255)
+    comment = models.CharField(max_length=255)
+    user = models.ForeignKey('Employees', on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "order_printing_times"
+
+
+class SpecificationCategory(models.Model):
+    name = models.CharField(max_length=255)
+    submodel = models.ForeignKey("OrderSubModels", on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "specification_categories"
+
+
+class PartSpecifications(models.Model):
+    specification_category = models.ForeignKey("SpecificationCategory", on_delete=models.PROTECT)
+    code = models.CharField(max_length=255)
+    name = models.CharField(max_length=255)
+    quantity = models.IntegerField()
+    comment = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "part_specifications"
+
+
+class OrderCuts(models.Model):
+    order = models.ForeignKey('Orders', on_delete=models.PROTECT)
+    specification_category = models.ForeignKey(SpecificationCategory, on_delete=models.PROTECT)
+    user = models.ForeignKey('Employees', on_delete=models.PROTECT)
+    quantity = models.IntegerField()
+    status = models.BooleanField()
+    cut_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "order_cuts"
