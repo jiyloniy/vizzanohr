@@ -72,10 +72,10 @@ class TransportRole(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['hr', 'superhr', 'simple', 'supplier', 'ceo'],
-            'POST': ['hr', 'superhr', 'simple', 'supplier', 'ceo'],
-            'PUT': ['hr', 'superhr', 'simple', 'supplier', 'ceo'],
-            'PATCH': ['hr', 'superhr', 'simple', 'supplier', 'ceo'],
+            'GET': ['hr', 'superhr', 'simple', 'supplier', 'ceo','accountantsimple'],
+            'POST': ['hr', 'superhr', 'simple', 'supplier', 'ceo','accountantsimple'],
+            'PUT': ['hr', 'superhr', 'simple', 'supplier', 'ceo','accountantsimple'],
+            'PATCH': ['hr', 'superhr', 'simple', 'supplier', 'ceo','accountantsimple'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method

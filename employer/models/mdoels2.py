@@ -7,6 +7,7 @@ from django.db import models
 from django.utils.translation import gettext_lazy as _
 
 from employer.models.models import Branch, Group
+from user.models import User
 
 
 def validate_not_empty(value):
@@ -375,6 +376,7 @@ class OrderPrintingTimes(models.Model):
 
 
 class SpecificationCategory(models.Model):
+    "Spesifikatsiya kategoriyasi "
     name = models.CharField(max_length=255)
     submodel = models.ForeignKey("OrderSubModels", on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -385,6 +387,7 @@ class SpecificationCategory(models.Model):
 
 
 class PartSpecifications(models.Model):
+    "Texnolog uchun spesifikatsiya qurish jarayoni "
     specification_category = models.ForeignKey("SpecificationCategory", on_delete=models.PROTECT)
     code = models.CharField(max_length=255)
     name = models.CharField(max_length=255)
@@ -398,6 +401,7 @@ class PartSpecifications(models.Model):
 
 
 class OrderCuts(models.Model):
+    "croy masters"
     order = models.ForeignKey('Orders', on_delete=models.PROTECT)
     specification_category = models.ForeignKey(SpecificationCategory, on_delete=models.PROTECT)
     user = models.ForeignKey('Employees', on_delete=models.PROTECT)
@@ -409,3 +413,58 @@ class OrderCuts(models.Model):
 
     class Meta:
         db_table = "order_cuts"
+
+
+class PackageOutcome(models.Model):
+    order = models.ForeignKey('Orders', on_delete=models.PROTECT)
+    package_sie = models.IntegerField()
+    package_quantity = models.IntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "package_outcomes"
+
+
+class OtkOrderGroup(models.Model):
+    """SiFAT NAZORATI """
+    order_sub_model = models.ForeignKey("OrderSubModels", on_delete=models.PROTECT)
+    group = models.ForeignKey(Group, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "otk_order_groups"
+
+
+class QualityDescription(models.Model):
+    """QANDAY TURALRI"""
+    user = models.ForeignKey(User, on_delete=models.PROTECT)
+    description = models.TextField()
+
+    class Meta:
+        db_table = "quality_descriptions"
+
+
+class QualityCheck(models.Model):
+    """Bu quality check ni kiritiladi """
+    user = models.ForeignKey(User, on_delete=models.PROTECT)
+    order_sub_model = models.ForeignKey("OrderSubModels", on_delete=models.PROTECT)
+    status = models.BooleanField()
+    image = models.ImageField(upload_to="quality_images/")
+    comment = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "quality_checks"
+
+
+class QualityChecksDescriptions(models.Model):
+    quality_check = models.ForeignKey("QualityCheck", on_delete=models.PROTECT)
+    quality_description = models.ForeignKey(QualityDescription, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "quality_checks_descriptions"
