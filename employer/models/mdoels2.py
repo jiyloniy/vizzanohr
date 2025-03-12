@@ -387,7 +387,7 @@ class SpecificationCategory(models.Model):
 
 
 class PartSpecifications(models.Model):
-    "Texnolog uchun spesifikatsiya qurish jarayoni "
+    """Texnolog uchun spesifikatsiya qurish jarayoni """
     specification_category = models.ForeignKey("SpecificationCategory", on_delete=models.PROTECT)
     code = models.CharField(max_length=255)
     name = models.CharField(max_length=255)
@@ -417,7 +417,7 @@ class OrderCuts(models.Model):
 
 class PackageOutcome(models.Model):
     order = models.ForeignKey('Orders', on_delete=models.PROTECT)
-    package_sie = models.IntegerField()
+    package_size = models.IntegerField()
     package_quantity = models.IntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

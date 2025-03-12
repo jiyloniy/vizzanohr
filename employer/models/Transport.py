@@ -134,14 +134,15 @@ class TransportMonthly(models.Model):
 
     def get_remaining_amount(self):
         attendance_count = self.transportattendance_set.filter(is_present=True).count()
-        total_remain = self.agreed_amount * attendance_count + self.total_paid
+        total_remain = ((self.agreed_amount * attendance_count) + self.total_fuel) - self.total_paid
         """Qolgan to'lanishi kerak summa"""
         return total_remain
-
 
     def get_attendance_days(self):
         """Haydovchi kelgan kunlar soni"""
         return self.transportattendance_set.filter(is_present=True).count()
+
+
 
     def get_payment_count(self):
         """To'lovlar soni"""

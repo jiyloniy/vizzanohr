@@ -5,8 +5,10 @@ from employer.api.views.attandance import DepartmentVew2, AttendanceBulkCreateVi
 from employer.api.views.branchstatistik import AttendanceStatisticsView, GroupStatisticsView
 from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
 from employer.api.views.order_statistik import OrderAnalyticsView
+from employer.api.views.package import PackageOutcomeView, PackageTrendView
 from employer.api.views.pdf import PdfForEmployees
 from employer.api.views.qrcode import AttendancePatchQrcode
+from employer.api.views.texnolog import TexnologView
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, \
     EmployeeFilterView, DepartmentView, GroupView
 
@@ -21,7 +23,6 @@ urlpatterns = [
         GroupStatisticsView.as_view(),
         name='branch-statistics'
     ),
-
 
     path('pdf/', PdfForEmployees.as_view(), name='pdf'),
     path('order-models/<int:order_model_id>/employees/<int:employee_id>/', EmployeeOrderModelDetailView.as_view()),
@@ -39,5 +40,10 @@ urlpatterns = [
     path('attendance/<int:pk>/', AttendancePatch.as_view(), name='attendance'),
     path('modelanaltika/', OrderListView.as_view(), name='OrderListView'),
     path('modelanaltika/<int:order_id>/', OrderAnalyticsView.as_view(), name='OrderListView'),
-
+    # qadoqlash
+    path('packages/', PackageOutcomeView.as_view(), name='package-outcome'),
+    path('packages/<int:pk>/', PackageOutcomeView.as_view(), name='package-outcome'),
+    path('packages/trends/', PackageTrendView.as_view(), name='package-outcome-trends'),
+    path('texnolog/', TexnologView.as_view(), name='texnolog'),
+    path('texnolog/<int:pk>/', TexnologView.as_view(), name='texnolog-detail'),
 ]
