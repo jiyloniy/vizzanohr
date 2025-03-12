@@ -3,6 +3,7 @@ from django.urls import path
 from employer.api.views.analitika import OrderListView
 from employer.api.views.attandance import DepartmentVew2, AttendanceBulkCreateView, AttendancePatch
 from employer.api.views.branchstatistik import AttendanceStatisticsView, GroupStatisticsView
+from employer.api.views.employer_worked import EmployerWorkedWorksView
 from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
 from employer.api.views.order_statistik import OrderAnalyticsView
 from employer.api.views.package import PackageOutcomeView, PackageTrendView
@@ -46,4 +47,5 @@ urlpatterns = [
     path('packages/trends/', PackageTrendView.as_view(), name='package-outcome-trends'),
     path('texnolog/', TexnologView.as_view(), name='texnolog'),
     path('texnolog/<int:pk>/', TexnologView.as_view(), name='texnolog-detail'),
+    path('worked/<int:pk>/', EmployerWorkedWorksView.as_view(), name='worked'),
 ]
