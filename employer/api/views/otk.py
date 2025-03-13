@@ -197,9 +197,10 @@ class OtkView(BaseApiview):
 
                     # Prepare quality check details
                     checks_data = []
+                    print()
                     for check in submodel_checks:
                         check_descriptions = QualityChecksDescriptions.objects.filter(quality_check=check)
-
+                        print(2)
                         checks_data.append({
                             'id': check.id,
                             'status': check.status,
@@ -212,11 +213,10 @@ class OtkView(BaseApiview):
                                 {
                                     'id': desc.quality_description.id,
                                     'description': desc.quality_description.description,
-                                    'created_user': desc.quality_description.user.employee.name if desc.quality_description.user.employee else None
                                 } for desc in check_descriptions
                             ]
                         })
-
+                    print(1)
                     submodels_data.append({
                         'id': submodel.id,
                         'submodel_name': submodel.submodel.name,
@@ -240,17 +240,22 @@ class OtkView(BaseApiview):
                         ],
                         'quality_checks': checks_data
                     })
-
+                print(1)
+                print(total_passed,total_failed)
                 # Calculate overall order statistics
                 total_checks = total_passed + total_failed
+                print(total_checks)
+                print(2)
                 completion_percentage = (
                         total_checks / (order_quantity * len(submodels)) * 100) if order_quantity else 0
+                print(2)
                 pass_percentage = (total_passed / (order_quantity * len(submodels)) * 100) if order_quantity else 0
+                print(2)
                 fail_percentage = (total_failed / (order_quantity * len(submodels)) * 100) if order_quantity else 0
-
+                print(2)
                 # Get overall trends
                 all_checks = QualityCheck.objects.filter(order_sub_model__in=submodels)
-
+                print(1)
                 daily_trend = all_checks.annotate(
                     date=TruncDate('created_at')
                 ).values('date', 'status').annotate(
