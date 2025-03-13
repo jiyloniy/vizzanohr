@@ -4,8 +4,10 @@ from employer.api.views.analitika import OrderListView
 from employer.api.views.attandance import DepartmentVew2, AttendanceBulkCreateView, AttendancePatch
 from employer.api.views.branchstatistik import AttendanceStatisticsView, GroupStatisticsView
 from employer.api.views.employer_worked import EmployerWorkedWorksView
+from employer.api.views.kroy import CroyMasterView, CroyMasterTrendView
 from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
 from employer.api.views.order_statistik import OrderAnalyticsView
+from employer.api.views.otk import OtkView, OtkTrendView
 from employer.api.views.package import PackageOutcomeView, PackageTrendView
 from employer.api.views.pdf import PdfForEmployees
 from employer.api.views.qrcode import AttendancePatchQrcode
@@ -48,4 +50,10 @@ urlpatterns = [
     path('texnolog/', TexnologView.as_view(), name='texnolog'),
     path('texnolog/<int:pk>/', TexnologView.as_view(), name='texnolog-detail'),
     path('worked/<int:pk>/', EmployerWorkedWorksView.as_view(), name='worked'),
+    path('croy/', CroyMasterView.as_view(), name='kroy'),
+    path('croy/<int:pk>/', CroyMasterView.as_view(), name='kroy'),
+    path('croy/trend/', CroyMasterTrendView.as_view(), name='kroy'),
+    path('otk/', OtkView.as_view(), name='otk'),
+    path('otk/<int:pk>/', OtkView.as_view(), name='otk'),
+    path('otk/trend/', OtkTrendView.as_view(), name='otk'),
 ]

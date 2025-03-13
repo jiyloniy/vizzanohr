@@ -402,6 +402,7 @@ class PartSpecifications(models.Model):
 
 class OrderCuts(models.Model):
     "croy masters"
+
     order = models.ForeignKey('Orders', on_delete=models.PROTECT)
     specification_category = models.ForeignKey(SpecificationCategory, on_delete=models.PROTECT)
     user = models.ForeignKey('Employees', on_delete=models.PROTECT)
