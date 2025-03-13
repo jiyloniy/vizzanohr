@@ -161,7 +161,30 @@ class OtkView(BaseApiview):
 
                             # Return the URL for the cached file
                             relative_path = os.path.join('otk_cache', filename)
-                            return request.build_absolute_uri(settings.MEDIA_URL + relative_path)
+
+                            # Get the base URL first
+                            base_url = request.build_absolute_uri(settings.MEDIA_URL + relative_path)
+
+                            # Replace the port with 2028
+                            if ':' in base_url.split('//')[1]:
+                                # If URL already has a port, replace it
+                                parts = base_url.split(':')
+                                port_and_path = parts[2].split('/', 1)
+                                if len(port_and_path) > 1:
+                                    new_url = f"{parts[0]}:{parts[1]}:2028/{port_and_path[1]}"
+                                else:
+                                    new_url = f"{parts[0]}:{parts[1]}:2028"
+                            else:
+                                # If URL doesn't have a port, add it before the path
+                                url_parts = base_url.split('/')
+                                domain_part = url_parts[2]
+                                new_url = base_url.replace(domain_part, f"{domain_part}:2028")
+
+                            return new_url
+                        except Exception as e:
+                            print(f"Error caching image: {e}")
+                            # In case of any error, return the original URL
+                            return image_path
 
                         except requests.RequestException as e:
                             # Log the specific request error
