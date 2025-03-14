@@ -181,13 +181,13 @@ class DebtView(APIView):
         try:
             db = DebtKitchen.objects.get(id=pk)
             data = request.data.copy()
-            paid_usd = data.get('debt_usd', db.debt_usd)
-            paid_uzs = data.get('debt_uzs', db.debt_uzs)
+            paid_usd = data.get('paid_usd', db.debt_usd)
+            paid_uzs = data.get('paid_uzs', db.debt_uzs)
             if paid_usd <0 and paid_uzs <0:
                 return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
 
-            db.debt_usd = paid_usd
-            db.debt_uzs = paid_uzs
+            db.paid_usd = paid_usd
+            db.paid_uzs = paid_uzs
             db.save()
             return ApiResponse.success(db.id, status=status.HTTP_200_OK)
         except Exception as e:
