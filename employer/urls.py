@@ -3,7 +3,9 @@ from django.urls import path
 from employer.api.views.analitika import OrderListView
 from employer.api.views.attandance import DepartmentVew2, AttendanceBulkCreateView, AttendancePatch
 from employer.api.views.branchstatistik import AttendanceStatisticsView, GroupStatisticsView
+from employer.api.views.debt import MarketView, DebtView, WareHouseDebtView
 from employer.api.views.employer_worked import EmployerWorkedWorksView
+from employer.api.views.konstruktor import KostruktorView, KostruktorTrendView
 from employer.api.views.kroy import CroyMasterView, CroyMasterTrendView
 from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
 from employer.api.views.order_statistik import OrderAnalyticsView
@@ -56,4 +58,13 @@ urlpatterns = [
     path('otk/', OtkView.as_view(), name='otk'),
     path('otk/<int:pk>/', OtkView.as_view(), name='otk'),
     path('otk/trend/', OtkTrendView.as_view(), name='otk'),
-]
+    # Debt related URLs
+    path('markets/', MarketView.as_view(), name='market-list'),
+    path('markets/<int:pk>/', MarketView.as_view(), name='market-detail'),
+    path('debts/', DebtView.as_view(), name='debt-list'),
+    path('debts/<int:pk>/', DebtView.as_view(), name='debt-detail'),
+    path('warehouse-debts/', WareHouseDebtView.as_view(), name='warehouse-debt-list'),
+    path('warehouse-debts/<int:pk>/', WareHouseDebtView.as_view(), name='warehouse-debt-detail'),
+    path('konstruktor/', KostruktorView.as_view(), name='konstruktor'),
+    path('konstruktor/trend/', KostruktorTrendView.as_view(), name='konstruktor'),
+    ]

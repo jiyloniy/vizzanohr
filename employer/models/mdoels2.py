@@ -110,7 +110,6 @@ class Color(models.Model):
     name = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
     def __str__(self):
         return self.name
 
@@ -143,6 +142,19 @@ class ItemType(models.Model):
 
     class Meta:
         db_table = "item_types"
+
+class Markets(models.Model):
+    name = models.CharField(max_length=255)
+    description = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    contact = models.CharField(max_length=255)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = "markets"
 
 
 class Item(models.Model):
@@ -368,9 +380,9 @@ class OrderPrintingTimes(models.Model):
     actual_time = models.DateTimeField()
     status = models.CharField(max_length=255)
     comment = models.CharField(max_length=255)
-    user = models.ForeignKey('Employees', on_delete=models.PROTECT)
+    user = models.ForeignKey(User, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
-
+    updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         db_table = "order_printing_times"
 
