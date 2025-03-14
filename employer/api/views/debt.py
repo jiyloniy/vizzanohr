@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Sum, Count, Q
+from django.db.models import Sum
 from django.db.models.functions import TruncMonth, TruncYear, TruncDay
 from rest_framework import status
 from rest_framework.views import APIView
@@ -118,7 +118,8 @@ class DebtView(APIView):
                 'total_debt_uzs': float(total_stats['total_debt_uzs'] or 0),
                 'total_paid_usd': float(total_stats['total_paid_usd'] or 0),
                 'total_paid_uzs': float(total_stats['total_paid_uzs'] or 0),
-                'remaining_debt_usd': float((total_stats['total_debt_usd'] or 0) - (total_stats['total_paid_usd'] or 0)),
+                'remaining_debt_usd': float(
+                    (total_stats['total_debt_usd'] or 0) - (total_stats['total_paid_usd'] or 0)),
                 'remaining_debt_uzs': float((total_stats['total_debt_uzs'] or 0) - (total_stats['total_paid_uzs'] or 0))
             }
         }
@@ -182,10 +183,9 @@ class DebtView(APIView):
             data = request.data.copy()
             paid_usd = data.get('debt_usd', db.debt_usd)
             paid_uzs = data.get('debt_uzs', db.debt_uzs)
-            if paid_usd < 0 and paid_uzs < 0:
+            if paid_usd <0 and paid_uzs <0:
                 return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
-            if paid_usd > 0 or paid_uzs > 0:
-                return ApiResponse.error('Debt must be zero', status=status.HTTP_400_BAD_REQUEST)
+
             db.debt_usd = paid_usd
             db.debt_uzs = paid_uzs
             db.save()
@@ -267,7 +267,8 @@ class WareHouseDebtView(APIView):
                 'total_debt_uzs': float(total_stats['total_debt_uzs'] or 0),
                 'total_paid_usd': float(total_stats['total_paid_usd'] or 0),
                 'total_paid_uzs': float(total_stats['total_paid_uzs'] or 0),
-                'remaining_debt_usd': float((total_stats['total_debt_usd'] or 0) - (total_stats['total_paid_usd'] or 0)),
+                'remaining_debt_usd': float(
+                    (total_stats['total_debt_usd'] or 0) - (total_stats['total_paid_usd'] or 0)),
                 'remaining_debt_uzs': float((total_stats['total_debt_uzs'] or 0) - (total_stats['total_paid_uzs'] or 0))
             }
         }
@@ -344,7 +345,3 @@ class WareHouseDebtView(APIView):
             return ApiResponse.success('Debt deleted', status=status.HTTP_200_OK)
         except Exception as e:
             return ApiResponse.error(str(e))
-
-
-
-
