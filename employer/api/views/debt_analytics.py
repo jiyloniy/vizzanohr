@@ -14,7 +14,7 @@ class KitchenDebtAnalyticsView(APIView):
 
     def get(self, request):
         branch_id = request.branch_id
-        period = request.GET.get('period', 'month')
+        period_type = request.GET.get('period', 'month')
         start_date = request.GET.get('start_date')
         end_date = request.GET.get('end_date')
 
@@ -25,11 +25,12 @@ class KitchenDebtAnalyticsView(APIView):
         if end_date:
             queryset = queryset.filter(debt_date__lte=end_date)
 
-        if period == 'day':
+        # Annotate the period based on debt_date before using it in values
+        if period_type == 'day':
             queryset = queryset.annotate(period=TruncDay('debt_date'))
-        elif period == 'month':
+        elif period_type == 'month':
             queryset = queryset.annotate(period=TruncMonth('debt_date'))
-        elif period == 'year':
+        else:  # year
             queryset = queryset.annotate(period=TruncYear('debt_date'))
 
         period_stats = queryset.values('period').annotate(

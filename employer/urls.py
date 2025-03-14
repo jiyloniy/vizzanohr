@@ -70,9 +70,9 @@ urlpatterns = [
     path('konstruktor/', KostruktorView.as_view(), name='konstruktor'),
     path('konstruktor/trend/', KostruktorTrendView.as_view(), name='konstruktor'),
     # Warehouse Debt Analytics URLs
-    path('warehouse-debts/analytics/', WareHouseDebtAnalyticsView.as_view(), name='warehouse-debt-analytics'),
+    path('warehouse-debts/analytic/', WareHouseDebtAnalyticsView.as_view(), name='warehouse-debt-analytics'),
     path('warehouse-debts/market-analytics/', WareHouseMarketAnalyticsView.as_view(),
          name='warehouse-market-analytics'),
-    path('kitchen/analytics/', KitchenDebtAnalyticsView.as_view(), name='warehouse-debt-analytics'),
+    path('kitchen/analytic/', KitchenDebtAnalyticsView.as_view(), name='warehouse-debt-analytics'),
     path('kitchen/market-analytics/', KitchenMarketAnalyticsView.as_view(), name='warehouse-market-analytics'),
 ]
