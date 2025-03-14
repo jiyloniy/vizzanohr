@@ -4,6 +4,7 @@ from employer.api.views.analitika import OrderListView
 from employer.api.views.attandance import DepartmentVew2, AttendanceBulkCreateView, AttendancePatch
 from employer.api.views.branchstatistik import AttendanceStatisticsView, GroupStatisticsView
 from employer.api.views.debt import MarketView, DebtView, WareHouseDebtView
+from employer.api.views.debt_analytics import KitchenDebtAnalyticsView, KitchenMarketAnalyticsView
 from employer.api.views.employer_worked import EmployerWorkedWorksView
 from employer.api.views.konstruktor import KostruktorView, KostruktorTrendView
 from employer.api.views.kroy import CroyMasterView, CroyMasterTrendView
@@ -16,6 +17,7 @@ from employer.api.views.qrcode import AttendancePatchQrcode
 from employer.api.views.texnolog import TexnologView
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, \
     EmployeeFilterView, DepartmentView, GroupView
+from employer.api.views.warehouse_debt_analytics import WareHouseDebtAnalyticsView, WareHouseMarketAnalyticsView
 
 urlpatterns = [
     path(
@@ -67,4 +69,10 @@ urlpatterns = [
     path('warehouse-debts/<int:pk>/', WareHouseDebtView.as_view(), name='warehouse-debt-detail'),
     path('konstruktor/', KostruktorView.as_view(), name='konstruktor'),
     path('konstruktor/trend/', KostruktorTrendView.as_view(), name='konstruktor'),
-    ]
+    # Warehouse Debt Analytics URLs
+    path('warehouse-debts/analytics/', WareHouseDebtAnalyticsView.as_view(), name='warehouse-debt-analytics'),
+    path('warehouse-debts/market-analytics/', WareHouseMarketAnalyticsView.as_view(),
+         name='warehouse-market-analytics'),
+    path('kitchen/analytics/', KitchenDebtAnalyticsView.as_view(), name='warehouse-debt-analytics'),
+    path('kitchen/market-analytics/', KitchenMarketAnalyticsView.as_view(), name='warehouse-market-analytics'),
+]

@@ -1,4 +1,6 @@
 from django.db import transaction
+from django.db.models import Sum, Count, Q
+from django.db.models.functions import TruncMonth, TruncYear, TruncDay
 from rest_framework import status
 from rest_framework.views import APIView
 
@@ -57,9 +59,37 @@ class DebtView(APIView):
 
     def get(self, request):
         branch_id = request.branch_id
-        debts = DebtKitchen.objects.filter(branch_id=branch_id).all()
+        period = request.GET.get('period')
+        start_date = request.GET.get('start_date')
+        end_date = request.GET.get('end_date')
+        market_id = request.GET.get('market_id')
+
+        queryset = DebtKitchen.objects.filter(branch_id=branch_id)
+
+        if market_id:
+            queryset = queryset.filter(items__market_id=market_id)
+
+        if start_date:
+            queryset = queryset.filter(debt_date__gte=start_date)
+        if end_date:
+            queryset = queryset.filter(debt_date__lte=end_date)
+
+        if period == 'day':
+            queryset = queryset.annotate(period=TruncDay('debt_date'))
+        elif period == 'month':
+            queryset = queryset.annotate(period=TruncMonth('debt_date'))
+        elif period == 'year':
+            queryset = queryset.annotate(period=TruncYear('debt_date'))
+
+        total_stats = queryset.aggregate(
+            total_debt_usd=Sum('debt_usd'),
+            total_debt_uzs=Sum('debt_uzs'),
+            total_paid_usd=Sum('paid_usd'),
+            total_paid_uzs=Sum('paid_uzs')
+        )
+
         data = []
-        for debt in debts:
+        for debt in queryset:
             data.append({
                 'id': debt.id,
                 'name': debt.name,
@@ -71,17 +101,29 @@ class DebtView(APIView):
                 'paid_uzs': debt.paid_uzs,
                 'usd_rate': debt.usd_rate,
                 'debt_date': debt.debt_date,
-                'items': [
-                    {
-                        'id': item.id,
-                        'product_name': item.product.name,
-                        'market_name': item.market.name,
-                        'debt_usd': item.debt_usd,
-                        'debt_uzs': item.debt_uzs,
-                    } for item in debt.items.all()
-                ]
+                'items': [{
+                    'id': item.id,
+                    'product_name': item.product.name,
+                    'market_name': item.market.name,
+                    'market_id': item.market.id,
+                    'debt_usd': item.debt_usd,
+                    'debt_uzs': item.debt_uzs,
+                } for item in debt.items.all()]
             })
-        return ApiResponse.success(data)
+
+        response_data = {
+            'debts': data,
+            'total_stats': {
+                'total_debt_usd': float(total_stats['total_debt_usd'] or 0),
+                'total_debt_uzs': float(total_stats['total_debt_uzs'] or 0),
+                'total_paid_usd': float(total_stats['total_paid_usd'] or 0),
+                'total_paid_uzs': float(total_stats['total_paid_uzs'] or 0),
+                'remaining_debt_usd': float((total_stats['total_debt_usd'] or 0) - (total_stats['total_paid_usd'] or 0)),
+                'remaining_debt_uzs': float((total_stats['total_debt_uzs'] or 0) - (total_stats['total_paid_uzs'] or 0))
+            }
+        }
+
+        return ApiResponse.success(response_data)
 
     def post(self, request):
         try:
@@ -95,14 +137,13 @@ class DebtView(APIView):
                 created_by_id = request.user.employee.id
                 debt_usd = data.get('debt_usd', 0)
                 debt_uzs = data.get('debt_uzs', 0)
-                usd_rate = data.get('usd_rate')
+                usd_rate = data.get('usd_rate', 0)
                 debt_date = data.get('debt_date')
                 if description is None:
                     return ApiResponse.error('Description must be provided', status=status.HTTP_400_BAD_REQUEST)
                 if debt_date is None:
                     return ApiResponse.error('Debt date must be provided', status=status.HTTP_400_BAD_REQUEST)
-                if debt_usd > 0 or debt_uzs > 0:
-                    return ApiResponse.error('Debt must be zero', status=status.HTTP_400_BAD_REQUEST)
+
                 if debt_usd < 0 and debt_uzs < 0:
                     return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
                 if debt_usd > 0 and usd_rate <= 0:
@@ -116,15 +157,21 @@ class DebtView(APIView):
                     usd_rate=usd_rate,
                     debt_date=debt_date
                 )
+                debt.name = f"Oshxon qardozlik #{debt.id}"
                 for item in items:
                     DebtKitchenItem.objects.create(
-                        debt_id=debt.id,
+                        debt_kitchen_id=debt.id,
                         product_id=item['product_id'],
                         market_id=item['market_id'],
-                        debt_usd=item('debt_usd', 0),
-                        debt_uzs=item('debt_uzs', 0),
+                        debt_usd=item.get('debt_usd', 0),
+                        debt_uzs=item.get('debt_uzs', 0),
                     )
-                return ApiResponse.success(debt.id, status=status.HTTP_201_CREATED)
+                data = {
+                    'id': debt.id,
+                    'name': debt.name,
+                }
+                print(1)
+                return ApiResponse.success(data, status=status.HTTP_201_CREATED)
 
         except Exception as e:
             return ApiResponse.error(str(e))
@@ -161,9 +208,37 @@ class WareHouseDebtView(APIView):
 
     def get(self, request):
         branch_id = request.branch_id
-        debts = WareHouseDebt.objects.filter(branch_id=branch_id).all()
+        period = request.GET.get('period')
+        start_date = request.GET.get('start_date')
+        end_date = request.GET.get('end_date')
+        market_id = request.GET.get('market_id')
+
+        queryset = WareHouseDebt.objects.filter(branch_id=branch_id)
+
+        if market_id:
+            queryset = queryset.filter(items__market_id=market_id)
+
+        if start_date:
+            queryset = queryset.filter(debt_date__gte=start_date)
+        if end_date:
+            queryset = queryset.filter(debt_date__lte=end_date)
+
+        if period == 'day':
+            queryset = queryset.annotate(period=TruncDay('debt_date'))
+        elif period == 'month':
+            queryset = queryset.annotate(period=TruncMonth('debt_date'))
+        elif period == 'year':
+            queryset = queryset.annotate(period=TruncYear('debt_date'))
+
+        total_stats = queryset.aggregate(
+            total_debt_usd=Sum('debt_usd'),
+            total_debt_uzs=Sum('debt_uzs'),
+            total_paid_usd=Sum('paid_usd'),
+            total_paid_uzs=Sum('paid_uzs')
+        )
+
         data = []
-        for debt in debts:
+        for debt in queryset:
             data.append({
                 'id': debt.id,
                 'name': debt.name,
@@ -175,17 +250,29 @@ class WareHouseDebtView(APIView):
                 'paid_uzs': debt.paid_uzs,
                 'usd_rate': debt.usd_rate,
                 'debt_date': debt.debt_date,
-                'items': [
-                    {
-                        'id': item.id,
-                        'product_name': item.product.name,
-                        'market_name': item.market.name,
-                        'debt_usd': item.debt_usd,
-                        'debt_uzs': item.debt_uzs,
-                    } for item in debt.items.all()
-                ]
+                'items': [{
+                    'id': item.id,
+                    'product_name': item.product.name,
+                    'market_name': item.market.name,
+                    'market_id': item.market.id,
+                    'debt_usd': item.debt_usd,
+                    'debt_uzs': item.debt_uzs,
+                } for item in debt.items.all()]
             })
-        return ApiResponse.success(data)
+
+        response_data = {
+            'debts': data,
+            'total_stats': {
+                'total_debt_usd': float(total_stats['total_debt_usd'] or 0),
+                'total_debt_uzs': float(total_stats['total_debt_uzs'] or 0),
+                'total_paid_usd': float(total_stats['total_paid_usd'] or 0),
+                'total_paid_uzs': float(total_stats['total_paid_uzs'] or 0),
+                'remaining_debt_usd': float((total_stats['total_debt_usd'] or 0) - (total_stats['total_paid_usd'] or 0)),
+                'remaining_debt_uzs': float((total_stats['total_debt_uzs'] or 0) - (total_stats['total_paid_uzs'] or 0))
+            }
+        }
+
+        return ApiResponse.success(response_data)
 
     def post(self, request):
         try:
@@ -199,15 +286,14 @@ class WareHouseDebtView(APIView):
                 created_by_id = request.user.employee.id
                 debt_usd = data.get('debt_usd', 0)
                 debt_uzs = data.get('debt_uzs', 0)
-                usd_rate = data.get('usd_rate')
+                usd_rate = data.get('usd_rate', 0)
                 debt_date = data.get('debt_date')
                 if description is None:
                     return ApiResponse.error('Description must be provided', status=status.HTTP_400_BAD_REQUEST)
                 if debt_date is None:
                     return ApiResponse.error('Debt date must be provided', status=status.HTTP_400_BAD_REQUEST)
-                if debt_usd > 0 or debt_uzs > 0:
-                    return ApiResponse.error('Debt must be zero', status=status.HTTP_400_BAD_REQUEST)
-                if debt_usd < 0 and debt_uzs < 0:
+
+                if debt_usd < 0 or debt_uzs < 0:
                     return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
                 if debt_usd > 0 and usd_rate <= 0:
                     return ApiResponse.error('Usd rate must be provided', status=status.HTTP_400_BAD_REQUEST)
@@ -220,9 +306,11 @@ class WareHouseDebtView(APIView):
                     usd_rate=usd_rate,
                     debt_date=debt_date
                 )
+                debt.name = f"Ombor qarzdorlik {debt.id}"
+                debt.save()
                 for item in items:
                     WareHouseDebtItem.objects.create(
-                        debt_id=debt.id,
+                        debt_warehouse_id=debt.id,
                         product_id=item['product_id'],
                         market_id=item['market_id'],
                         debt_usd=item['debt_usd'],
@@ -241,8 +329,7 @@ class WareHouseDebtView(APIView):
             paid_uzs = data.get('debt_uzs', db.debt_uzs)
             if paid_usd < 0 and paid_uzs < 0:
                 return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
-            if paid_usd > 0 or paid_uzs > 0:
-                return ApiResponse.error('Debt must be zero', status=status.HTTP_400_BAD_REQUEST)
+
             db.debt_usd = paid_usd
             db.debt_uzs = paid_uzs
             db.save()
@@ -257,3 +344,7 @@ class WareHouseDebtView(APIView):
             return ApiResponse.success('Debt deleted', status=status.HTTP_200_OK)
         except Exception as e:
             return ApiResponse.error(str(e))
+
+
+
+

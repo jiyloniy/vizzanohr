@@ -142,7 +142,7 @@ class Xujalik(BasePermission):
             'GET': ['supplier', 'inspector', 'accountantsimple', 'ceo'],
             'POST': ['supplier', 'inspector', 'accountantsimple', 'ceo'],
             'PUT': ['supplier', 'inspector', 'accountantsimple', 'ceo'],
-            'PATCH': ['supplier', 'inspector', 'accountantsimple''ceo'],
+            'PATCH': ['supplier', 'inspector', 'accountantsimple','ceo'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method

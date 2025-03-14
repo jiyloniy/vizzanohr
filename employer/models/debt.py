@@ -99,10 +99,15 @@ class WareHouseDebt(models.Model):
         db_table = "ware_house_debts"
 
 
+class Shop(models.Model):
+    name = models.CharField(max_length=200)
+    class Meta:
+        db_table = "shop"
+
 class WareHouseDebtItem(models.Model):
     debt_warehouse = models.ForeignKey(WareHouseDebt, on_delete=models.CASCADE,related_name='items')
-    product = models.ForeignKey(Item, on_delete=models.CASCADE)
-    market = models.ForeignKey(Markets, on_delete=models.CASCADE)
+    product = models.ForeignKey(Item, on_delete=models.PROTECT)
+    market = models.ForeignKey(Shop, on_delete=models.PROTECT)
     debt_usd = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     debt_uzs = models.DecimalField(max_digits=10, decimal_places=2, default=0)
 
