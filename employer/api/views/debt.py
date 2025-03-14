@@ -153,12 +153,16 @@ class DebtView(APIView):
                     branch_id=branch_id,
                     description=description,
                     created_by_id=created_by_id,
-                    debt_usd=debt_usd,
-                    debt_uzs=debt_uzs,
+                    debt_usd=0,
+                    debt_uzs=0,
                     usd_rate=usd_rate,
                     debt_date=debt_date
                 )
+                debt.save()
                 debt.name = f"Oshxon qardozlik #{debt.id}"
+                debt.save()
+                debt_usd = 0
+                debt_uzs = 0
                 for item in items:
                     DebtKitchenItem.objects.create(
                         debt_kitchen_id=debt.id,
@@ -167,6 +171,12 @@ class DebtView(APIView):
                         debt_usd=item.get('debt_usd', 0),
                         debt_uzs=item.get('debt_uzs', 0),
                     )
+                    debt_usd += item['debt_usd']
+                    debt_uzs += item['debt_uzs']
+                debt.debt_usd = debt_usd
+                debt.debt_uzs = debt_uzs
+                debt.save()
+
                 data = {
                     'id': debt.id,
                     'name': debt.name,
@@ -302,13 +312,15 @@ class WareHouseDebtView(APIView):
                     branch_id=branch_id,
                     description=description,
                     created_by_id=created_by_id,
-                    debt_usd=debt_usd,
-                    debt_uzs=debt_uzs,
+                    debt_usd=0,
+                    debt_uzs=0,
                     usd_rate=usd_rate,
                     debt_date=debt_date
                 )
                 debt.name = f"Ombor qarzdorlik {debt.id}"
                 debt.save()
+                debt_usd = 0
+                debt_uzs = 0
                 for item in items:
                     WareHouseDebtItem.objects.create(
                         debt_warehouse_id=debt.id,
@@ -317,6 +329,11 @@ class WareHouseDebtView(APIView):
                         debt_usd=item['debt_usd'],
                         debt_uzs=item['debt_uzs']
                     )
+                    debt_usd += item['debt_usd']
+                    debt_uzs += item['debt_uzs']
+                debt.debt_usd = debt_usd
+                debt.debt_uzs = debt_uzs
+                debt.save()
                 return ApiResponse.success(debt.id, status=status.HTTP_201_CREATED)
 
         except Exception as e:
@@ -324,24 +341,26 @@ class WareHouseDebtView(APIView):
 
     def patch(self, request, pk):
         try:
-            db = WareHouseDebt.objects.get(id=pk)
-            data = request.data.copy()
-            paid_usd = data.get('debt_usd')
-            paid_uzs = data.get('debt_uzs')
-            if paid_usd < 0 and paid_uzs < 0:
-                return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
+            with transaction.atomic():
+                db = WareHouseDebt.objects.get(id=pk)
+                data = request.data.copy()
+                paid_usd = data.get('debt_usd')
+                paid_uzs = data.get('debt_uzs')
+                if paid_usd < 0 and paid_uzs < 0:
+                    return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
 
-            db.debt_usd = paid_usd
-            db.debt_uzs = paid_uzs
-            db.save()
-            return ApiResponse.success(db.id, status=status.HTTP_200_OK)
+                db.debt_usd = paid_usd
+                db.debt_uzs = paid_uzs
+                db.save()
+                return ApiResponse.success(db.id, status=status.HTTP_200_OK)
         except Exception as e:
             return ApiResponse.error(str(e))
 
     def delete(self, request, pk):
         try:
-            db = WareHouseDebt.objects.get(id=pk)
-            db.delete()
-            return ApiResponse.success('Debt deleted', status=status.HTTP_200_OK)
+            with transaction.atomic():
+                db = WareHouseDebt.objects.get(id=pk)
+                db.delete()
+                return ApiResponse.success('Debt deleted', status=status.HTTP_200_OK)
         except Exception as e:
             return ApiResponse.error(str(e))
