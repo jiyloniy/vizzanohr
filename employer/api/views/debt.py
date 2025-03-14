@@ -4,7 +4,7 @@ from django.db.models.functions import TruncMonth, TruncYear, TruncDay
 from rest_framework import status
 from rest_framework.views import APIView
 
-from authenticate.roles import Xujalik
+from authenticate.roles import Xujalik, Xujalik2
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
 from employer.models.debt import DebtKitchen, KitchenMarket, DebtKitchenItem, WareHouseDebt, WareHouseDebtItem
@@ -55,7 +55,7 @@ class MarketView(APIView):
 
 class DebtView(APIView):
     authentication_classes = [PHPJWTAuthentication]
-    permission_classes = [Xujalik]
+    permission_classes = [Xujalik2]
 
     def get(self, request):
         branch_id = request.branch_id
@@ -205,16 +205,17 @@ class DebtView(APIView):
 
     def delete(self, request, pk):
         try:
-            db = DebtKitchen.objects.get(id=pk)
-            db.delete()
-            return ApiResponse.success('Debt deleted', status=status.HTTP_200_OK)
+            with transaction.atomic():
+                db = DebtKitchen.objects.get(id=pk)
+                db.delete()
+                return ApiResponse.success('Debt deleted', status=status.HTTP_200_OK)
         except Exception as e:
             return ApiResponse.error(str(e))
 
 
 class WareHouseDebtView(APIView):
     authentication_classes = [PHPJWTAuthentication]
-    permission_classes = [Xujalik]
+    permission_classes = [Xujalik2]
 
     def get(self, request):
         branch_id = request.branch_id

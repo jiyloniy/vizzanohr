@@ -72,10 +72,10 @@ class TransportRole(BasePermission):
 
         # Define allowed roles for different actions
         allowed_roles = {
-            'GET': ['hr', 'superhr', 'simple', 'supplier', 'ceo','accountantsimple'],
-            'POST': ['hr', 'superhr', 'simple', 'supplier', 'ceo','accountantsimple'],
-            'PUT': ['hr', 'superhr', 'simple', 'supplier', 'ceo','accountantsimple'],
-            'PATCH': ['hr', 'superhr', 'simple', 'supplier', 'ceo','accountantsimple'],
+            'GET': ['hr', 'superhr', 'simple', 'supplier', 'ceo', 'accountantsimple'],
+            'POST': ['hr', 'superhr', 'simple', 'supplier', 'ceo', 'accountantsimple'],
+            'PUT': ['hr', 'superhr', 'simple', 'supplier', 'ceo', 'accountantsimple'],
+            'PATCH': ['hr', 'superhr', 'simple', 'supplier', 'ceo', 'accountantsimple'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
@@ -142,7 +142,8 @@ class Xujalik(BasePermission):
             'GET': ['supplier', 'inspector', 'accountantsimple', 'ceo'],
             'POST': ['supplier', 'inspector', 'accountantsimple', 'ceo'],
             'PUT': ['supplier', 'inspector', 'accountantsimple', 'ceo'],
-            'PATCH': ['supplier', 'inspector', 'accountantsimple','ceo'],
+            'PATCH': ['supplier', 'inspector', 'accountantsimple', 'ceo'],
+            'DELETE': ['supplier', 'inspector', 'accountantsimple', 'ceo'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
@@ -166,6 +167,29 @@ class OnlyCeo(BasePermission):
             'PUT': ['ceo'],
             'PATCH': ['ceo'],
             'DELETE': ['ceo'],
+        }
+
+        # Check if user's role is in allowed roles for the current HTTP method
+        return request.user.role.name.lower() in allowed_roles.get(request.method, [])
+
+
+class Xujalik2(BasePermission):
+
+    def has_permission(self, request, view):
+        # Check if user has appropriate role
+        # if not request.user or not request.user.is_authenticated:
+        #     return request.method == 'POST'
+
+        if not request.user or not request.user.role:
+            return False
+
+        # Define allowed roles for different actions
+        allowed_roles = {
+            'GET': ['supplier',  'accountantsimple', 'ceo'],
+            'POST': ['supplier', 'accountantsimple', 'ceo'],
+            'PUT': ['supplier',  'accountantsimple', 'ceo'],
+            'PATCH': ['supplier', 'accountantsimple', 'ceo'],
+            'DELETE': ['supplier','accountantsimple', 'ceo'],
         }
 
         # Check if user's role is in allowed roles for the current HTTP method
