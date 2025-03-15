@@ -1,11 +1,11 @@
-from django.db.models import Sum, Count, F, ExpressionWrapper, FloatField, Case, When
+from django.db.models import Sum, Count, F, ExpressionWrapper, FloatField
 from django.db.models.functions import TruncMonth, TruncYear, TruncDay
 from rest_framework.views import APIView
 
 from authenticate.roles import Xujalik
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
-from employer.models.debt import WareHouseDebt, WareHouseDebtItem, Shop
+from employer.models.debt import WareHouseDebt, WareHouseDebtItem, Markets
 
 
 class WareHouseDebtAnalyticsView(APIView):
@@ -93,13 +93,13 @@ class WareHouseMarketAnalyticsView(APIView):
         start_date = request.GET.get('start_date')
         end_date = request.GET.get('end_date')
 
-        markets = Shop.objects.all()
+        markets = Markets.objects.filter(branch_id=branch_id)
         market_stats = []
 
         for market in markets:
             debt_items = WareHouseDebtItem.objects.filter(
                 market=market,
-                debt_warehouse__branch_id=branch_id
+                debt__branch_id=branch_id
             )
 
             if start_date:
@@ -110,17 +110,7 @@ class WareHouseMarketAnalyticsView(APIView):
             stats = debt_items.aggregate(
                 total_debt_usd=Sum('debt_usd'),
                 total_debt_uzs=Sum('debt_uzs'),
-                total_paid_usd=Sum('debt_warehouse__paid_usd'),
-                total_paid_uzs=Sum('debt_warehouse__paid_uzs'),
                 transaction_count=Count('id')
-            )
-
-            remaining_debt_usd = float(stats['total_debt_usd'] or 0) - float(stats['total_paid_usd'] or 0)
-            remaining_debt_uzs = float(stats['total_debt_uzs'] or 0) - float(stats['total_paid_uzs'] or 0)
-            payment_percentage = (
-                (float(stats['total_paid_usd'] or 0) * 100.0 / float(stats['total_debt_usd'])) 
-                if stats['total_debt_usd'] and float(stats['total_debt_usd']) > 0 
-                else 0
             )
 
             product_stats = debt_items.values(
@@ -136,11 +126,6 @@ class WareHouseMarketAnalyticsView(APIView):
                 'market_name': market.name,
                 'total_debt_usd': float(stats['total_debt_usd'] or 0),
                 'total_debt_uzs': float(stats['total_debt_uzs'] or 0),
-                'total_paid_usd': float(stats['total_paid_usd'] or 0),
-                'total_paid_uzs': float(stats['total_paid_uzs'] or 0),
-                'remaining_debt_usd': remaining_debt_usd,
-                'remaining_debt_uzs': remaining_debt_uzs,
-                'payment_percentage': payment_percentage,
                 'transaction_count': stats['transaction_count'],
                 'top_products': [{
                     'product_name': product['product__name'],

@@ -50,7 +50,10 @@ class KitchenDebtAnalyticsView(APIView):
             payment_percentage=ExpressionWrapper(
                 Case(
                     When(total_debt_usd__gt=0,
-                         then=(F('total_paid_usd') * 100.0) / F('total_debt_usd')),
+                         then=ExpressionWrapper(
+                             (F('total_paid_usd') * 100.0) / F('total_debt_usd'),
+                             output_field=FloatField()
+                         )),
                     default=0,
                     output_field=FloatField()
                 ),
@@ -66,6 +69,10 @@ class KitchenDebtAnalyticsView(APIView):
             total_count=Count('id')
         )
 
+        # Convert Decimal to float for calculations
+        total_debt_usd = float(total_stats['total_debt_usd'] or 0)
+        total_paid_usd = float(total_stats['total_paid_usd'] or 0)
+
         response_data = {
             'period_stats': [{
                 'period': stat['period'],
@@ -79,14 +86,14 @@ class KitchenDebtAnalyticsView(APIView):
                 'payment_percentage': float(stat['payment_percentage'] or 0)
             } for stat in period_stats],
             'total_stats': {
-                'total_debt_usd': float(total_stats['total_debt_usd'] or 0),
+                'total_debt_usd': total_debt_usd,
                 'total_debt_uzs': float(total_stats['total_debt_uzs'] or 0),
-                'total_paid_usd': float(total_stats['total_paid_usd'] or 0),
+                'total_paid_usd': total_paid_usd,
                 'total_paid_uzs': float(total_stats['total_paid_uzs'] or 0),
                 'total_count': total_stats['total_count'],
-                'overall_payment_percentage': float(
-                    (float(total_stats['total_paid_usd'] or 0) * 100.0 / float(total_stats['total_debt_usd']))
-                    if total_stats['total_debt_usd'] and total_stats['total_debt_usd'] > 0
+                'overall_payment_percentage': (
+                    (total_paid_usd * 100.0 / total_debt_usd)
+                    if total_debt_usd > 0
                     else 0
                 )
             }
@@ -126,11 +133,15 @@ class KitchenMarketAnalyticsView(APIView):
                 transaction_count=Count('id')
             )
 
-            remaining_debt_usd = float(stats['total_debt_usd'] or 0) - float(stats['total_paid_usd'] or 0)
+            # Convert Decimal to float for calculations
+            total_debt_usd = float(stats['total_debt_usd'] or 0)
+            total_paid_usd = float(stats['total_paid_usd'] or 0)
+            
+            remaining_debt_usd = total_debt_usd - total_paid_usd
             remaining_debt_uzs = float(stats['total_debt_uzs'] or 0) - float(stats['total_paid_uzs'] or 0)
             payment_percentage = (
-                (float(stats['total_paid_usd'] or 0) * 100.0 / float(stats['total_debt_usd']))
-                if stats['total_debt_usd'] and float(stats['total_debt_usd']) > 0
+                (total_paid_usd * 100.0 / total_debt_usd)
+                if total_debt_usd > 0
                 else 0
             )
 
@@ -145,9 +156,9 @@ class KitchenMarketAnalyticsView(APIView):
             market_stats.append({
                 'market_id': market.id,
                 'market_name': market.name,
-                'total_debt_usd': float(stats['total_debt_usd'] or 0),
+                'total_debt_usd': total_debt_usd,
                 'total_debt_uzs': float(stats['total_debt_uzs'] or 0),
-                'total_paid_usd': float(stats['total_paid_usd'] or 0),
+                'total_paid_usd': total_paid_usd,
                 'total_paid_uzs': float(stats['total_paid_uzs'] or 0),
                 'remaining_debt_usd': remaining_debt_usd,
                 'remaining_debt_uzs': remaining_debt_uzs,

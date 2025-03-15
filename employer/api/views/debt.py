@@ -296,8 +296,7 @@ class WareHouseDebtView(APIView):
                 branch_id = request.branch_id
                 description = data.get('description')
                 created_by_id = request.user.employee.id
-                debt_usd = data.get('debt_usd', 0)
-                debt_uzs = data.get('debt_uzs', 0)
+                
                 usd_rate = data.get('usd_rate', 0)
                 debt_date = data.get('debt_date')
                 if description is None:
@@ -305,10 +304,7 @@ class WareHouseDebtView(APIView):
                 if debt_date is None:
                     return ApiResponse.error('Debt date must be provided', status=status.HTTP_400_BAD_REQUEST)
 
-                if debt_usd < 0 or debt_uzs < 0:
-                    return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
-                if debt_usd > 0 and usd_rate <= 0:
-                    return ApiResponse.error('Usd rate must be provided', status=status.HTTP_400_BAD_REQUEST)
+                
                 debt = WareHouseDebt.objects.create(
                     branch_id=branch_id,
                     description=description,
