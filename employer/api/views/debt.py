@@ -195,7 +195,10 @@ class DebtView(APIView):
             paid_uzs = data.get('paid_uzs')
             if paid_usd < 0 and paid_uzs < 0:
                 return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
-
+            if db.debt_uzs < paid_usd:
+                return ApiResponse.error("Qarz midori oshib ketishi mumkin emas")
+            if db.paid_uzs < paid_uzs:
+                return ApiResponse.error("Qarz midori oshib ketishi mumkin emas")
             db.paid_usd = paid_usd
             db.paid_uzs = paid_uzs
             db.save()
