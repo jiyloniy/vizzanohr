@@ -546,6 +546,15 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
             simple.hourly_rate = validated_data.get('hourly_rate', simple.hourly_rate)
             simple.working_hours = validated_data.get('working_hours', simple.working_hours)
             simple.save()
+        elif old_type =='simple' and new_type == 'simple' and validated_data.get('payment_type') == PymentType.HOURLY:
+            simple = SimpleEmployee.objects.create(
+                employee=instance,
+                position=validated_data.get('position'),
+                hourly_rate=validated_data.get('hourly_rate'),
+                working_hours=validated_data.get('working_hours'),
+
+            )
+            simple.save()
 
     def _handle_status_change(self, instance, new_status, validated_data):
         if new_status == 'reserv':
