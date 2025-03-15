@@ -562,17 +562,39 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
 
                 )
                 simple.save()
+        elif old_type == 'simple' and new_type == 'simple' and instance.payment_type == 'hourly' and validated_data.get(
+                'payment_type') == PymentType.HOURLY:
+            print('bu yerda', validated_data)
+            simple = SimpleEmployee.objects.filter(employee=instance).exists()
+            if simple:
+                simple = SimpleEmployee.objects.filter(employee=instance).first()
+                print('asd', simple.position)
+                simple.position = validated_data.get('position', 'Tikuvchi')
+                simple.save()
+                simple.hourly_rate = validated_data.get('hourly_rate', simple.hourly_rate)
+                simple.working_hours = validated_data.get('working_hours', simple.working_hours)
+                simple.save()
+                print('birnima')
+            else:
+                simple = SimpleEmployee.objects.create(
+                    employee=instance,
+                    position='Tikuvchi',
+                    hourly_rate=validated_data.get('hourly_rate'),
+                    working_hours=validated_data.get('working_hours'),
 
-        elif old_type == 'simple' and new_type == 'simple' and validated_data.get('payment_type') == PymentType.HOURLY:
-            print(1111)
-            simple = SimpleEmployee.objects.create(
-                employee=instance,
-                position='Tikuvchi',
-                hourly_rate=validated_data.get('hourly_rate'),
-                working_hours=validated_data.get('working_hours'),
+                )
+                simple.save()
 
-            )
-            simple.save()
+        # elif old_type == 'simple' and new_type == 'simple' and validated_data.get('payment_type') == PymentType.HOURLY:
+        #     print(1111)
+        #     simple = SimpleEmployee.objects.create(
+        #         employee=instance,
+        #         position='Tikuvchi',
+        #         hourly_rate=validated_data.get('hourly_rate'),
+        #         working_hours=validated_data.get('working_hours'),
+        #
+        #     )
+        #     simple.save()
 
     def _handle_status_change(self, instance, new_status, validated_data):
         if new_status == 'reserv':
