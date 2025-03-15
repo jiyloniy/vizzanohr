@@ -540,13 +540,31 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
             aup.hourly_rate = validated_data.get('hourly_rate', aup.hourly_rate)
             aup.working_hours = validated_data.get('working_hours', aup.working_hours)
             aup.save()
-        elif old_type == 'simple' and new_type == 'simple' and instance.payment_type != 'piece_work':
-            simple = SimpleEmployee.objects.filter(employee=instance).first()
-            simple.position = validated_data.get('position', simple.position)
-            simple.hourly_rate = validated_data.get('hourly_rate', simple.hourly_rate)
-            simple.working_hours = validated_data.get('working_hours', simple.working_hours)
-            simple.save()
-        elif old_type =='simple' and new_type == 'simple' and validated_data.get('payment_type') == PymentType.HOURLY:
+        elif old_type == 'simple' and new_type == 'simple' and instance.payment_type == 'piece_work' and validated_data.get(
+                'payment_type') == PymentType.HOURLY:
+            print('birnima', validated_data)
+            simple = SimpleEmployee.objects.filter(employee=instance).exists()
+            if simple:
+                simple = SimpleEmployee.objects.filter(employee=instance).first()
+                print('asd', simple.position)
+                simple.position = validated_data.get('position', 'Tikuvchi')
+                simple.save()
+                simple.hourly_rate = validated_data.get('hourly_rate', simple.hourly_rate)
+                simple.working_hours = validated_data.get('working_hours', simple.working_hours)
+                simple.save()
+                print('birnima')
+            else:
+                simple = SimpleEmployee.objects.create(
+                    employee=instance,
+                    position='Tikuvchi',
+                    hourly_rate=validated_data.get('hourly_rate'),
+                    working_hours=validated_data.get('working_hours'),
+
+                )
+                simple.save()
+
+        elif old_type == 'simple' and new_type == 'simple' and validated_data.get('payment_type') == PymentType.HOURLY:
+            print(1111)
             simple = SimpleEmployee.objects.create(
                 employee=instance,
                 position='Tikuvchi',
