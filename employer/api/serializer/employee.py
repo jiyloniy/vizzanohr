@@ -502,6 +502,8 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
                 instance.user.username = validated_data.pop('username')
             if 'password' in validated_data:
                 instance.user.password = hash_password(validated_data.pop('password'))
+            if 'phone' in validated_data:
+                instance.user.password = hash_password(validated_data.pop('phone'))
             if 'role' in validated_data:
                 instance.user.role_id = validated_data.pop('role')
             instance.user.save()
