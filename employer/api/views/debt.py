@@ -346,8 +346,8 @@ class WareHouseDebtView(APIView):
                 if paid_usd < 0 and paid_uzs < 0:
                     return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
 
-                db.debt_usd = paid_usd
-                db.debt_uzs = paid_uzs
+                db.paid_usd = paid_usd
+                db.paid_uzs = paid_uzs
                 db.save()
                 return ApiResponse.success(db.id, status=status.HTTP_200_OK)
         except Exception as e:
