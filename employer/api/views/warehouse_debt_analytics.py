@@ -74,7 +74,7 @@ class WareHouseDebtAnalyticsView(APIView):
                 'total_paid_uzs': float(total_stats['total_paid_uzs'] or 0),
                 'total_count': total_stats['total_count'],
                 'overall_payment_percentage': float(
-                    (total_stats['total_paid_usd'] * 100.0 / total_stats['total_debt_usd'])
+                    (float(total_stats['total_paid_usd'] or 0) * 100.0 / float(total_stats['total_debt_usd'] or 1))
                     if total_stats['total_debt_usd'] and total_stats['total_debt_usd'] > 0
                     else 0
                 )
