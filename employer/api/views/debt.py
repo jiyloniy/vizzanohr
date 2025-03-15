@@ -296,7 +296,7 @@ class WareHouseDebtView(APIView):
                 branch_id = request.branch_id
                 description = data.get('description')
                 created_by_id = request.user.employee.id
-                
+
                 usd_rate = data.get('usd_rate', 0)
                 debt_date = data.get('debt_date')
                 if description is None:
@@ -304,7 +304,6 @@ class WareHouseDebtView(APIView):
                 if debt_date is None:
                     return ApiResponse.error('Debt date must be provided', status=status.HTTP_400_BAD_REQUEST)
 
-                
                 debt = WareHouseDebt.objects.create(
                     branch_id=branch_id,
                     description=description,
@@ -341,11 +340,14 @@ class WareHouseDebtView(APIView):
             with transaction.atomic():
                 db = WareHouseDebt.objects.get(id=pk)
                 data = request.data.copy()
-                paid_usd = data.get('paid_usd',0)
-                paid_uzs = data.get('paid_uzs',0)
+                paid_usd = data.get('paid_usd', 0)
+                paid_uzs = data.get('paid_uzs', 0)
                 if paid_usd < 0 and paid_uzs < 0:
                     return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
-
+                if db.debt_usd < paid_usd:
+                    return ApiResponse.error('Jami qarzdan katta bo`lishi mumkin emas')
+                if db.debt_uzs < paid_uzs:
+                    return ApiResponse.error('Jami qarzdan katta bo`lishi mumkin emas')
                 db.paid_usd = paid_usd
                 db.paid_uzs = paid_uzs
                 db.save()
