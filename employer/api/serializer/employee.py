@@ -549,7 +549,7 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
         elif old_type =='simple' and new_type == 'simple' and validated_data.get('payment_type') == PymentType.HOURLY:
             simple = SimpleEmployee.objects.create(
                 employee=instance,
-                position=validated_data.get('position'),
+                position=validated_data.get('position','Tikuvchi'),
                 hourly_rate=validated_data.get('hourly_rate'),
                 working_hours=validated_data.get('working_hours'),
 
