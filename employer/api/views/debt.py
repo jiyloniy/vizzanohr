@@ -341,8 +341,8 @@ class WareHouseDebtView(APIView):
             with transaction.atomic():
                 db = WareHouseDebt.objects.get(id=pk)
                 data = request.data.copy()
-                paid_usd = data.get('debt_usd')
-                paid_uzs = data.get('debt_uzs')
+                paid_usd = data.get('paid_usd')
+                paid_uzs = data.get('paid_uzs')
                 if paid_usd < 0 and paid_uzs < 0:
                     return ApiResponse.error('Debt must be positive', status=status.HTTP_400_BAD_REQUEST)
 
