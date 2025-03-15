@@ -469,6 +469,8 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
                 new_type = validated_data.get('type', old_type)
                 new_status = validated_data.get('status')
                 group = validated_data.pop('group_id', None)
+                phone = validated_data.get('phone', None)
+                password = validated_data.get('password', None)
                 if any(key in validated_data for key in ['password', 'role']):
                     self._update_user(instance, validated_data)
 
@@ -490,6 +492,11 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
                     instance.group_id = group
                 else:
                     instance.group_id = None
+                if phone:
+                    instance.phone = phone
+                if password:
+                    instance.phone = password
+
                 instance.save()
                 return instance
 
@@ -503,7 +510,7 @@ class EmployeePartialUpdateSerializer(serializers.ModelSerializer):
             if 'password' in validated_data:
                 instance.user.password = hash_password(validated_data.pop('password'))
             if 'phone' in validated_data:
-                instance.user.password = hash_password(validated_data.pop('phone'))
+                instance.user.password = hash_password(validated_data.get('phone'))
             if 'role' in validated_data:
                 instance.user.role_id = validated_data.pop('role')
             instance.user.save()
