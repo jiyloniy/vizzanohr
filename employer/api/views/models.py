@@ -43,10 +43,20 @@ class OrderModelView(BaseEmployeeView):
                     ).all()
 
                     # Barcha ishchilar (biriktirilgan va bajaruvchilar)
-                    all_employees = set(
-                        [w.employee_id for w in all_completed_works if w.employee_id] +
-                        [t.employee_id for t in tarifications if hasattr(t, 'employee_id') and t.employee_id]
-                    )
+                    # Null qiymatlarni tekshirish
+                    employee_ids_from_works = [w.employee_id for w in all_completed_works if w.employee_id is not None]
+                    employee_ids_from_tarifs = []
+
+                    # Tarification.user null bo'lmaganligini tekshirish
+                    for t in tarifications:
+                        try:
+                            if t.user_id is not None:
+                                employee_ids_from_tarifs.append(t.user_id)
+                        except:
+                            # Agar user attributi mavjud bo'lmasa yoki boshqa xato bo'lsa, o'tkazib yuboramiz
+                            pass
+
+                    all_employees = set(employee_ids_from_works + employee_ids_from_tarifs)
 
                     employees_data = {}
                     tasks_list = []
@@ -64,12 +74,14 @@ class OrderModelView(BaseEmployeeView):
                             total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
                         ).get('total', 0.0) or 0.0
 
-                        # Get the assigned employee if the field exists
-                        assigned_employee = None
-                        if hasattr(tarif, 'employee'):
-                            assigned_employee = tarif.employee
-                        elif hasattr(tarif, 'assigned_to'):
-                            assigned_employee = tarif.assigned_to
+                        # User null bo'lmaganligini tekshiramiz
+                        assigned_to_data = None
+                        try:
+                            if tarif.user is not None:
+                                assigned_to_data = EmployeerSer(tarif.user).data
+                        except:
+                            # User mavjud bo'lmasa yoki null bo'lsa, None qiymatini ishlatamiz
+                            pass
 
                         tasks_list.append({
                             'id': tarif.id,
@@ -78,7 +90,7 @@ class OrderModelView(BaseEmployeeView):
                             'category': tarif.tarification_category.name if tarif.tarification_category else "",
                             'price': float(tarif.summa or 0),
                             'total_price': float(tarif.summa or 0) * float(total_size_quantity),
-                            'assigned_to': EmployeerSer(assigned_employee).data if assigned_employee else None,
+                            'assigned_to': assigned_to_data,
                             'total_quantity': float(total_size_quantity),
                             'done_quantity': float(tarif_completed),
                             'remaining_quantity': float(total_size_quantity - tarif_completed)
@@ -97,13 +109,17 @@ class OrderModelView(BaseEmployeeView):
                             # O'ziga biriktirilgan ishlar
                             assigned_works = []
 
-                            # Find all tarifs assigned to this employee
+                            # employee ga tegishli tarifikatsiyalarni olish, null qiymatlarni tekshirish bilan
                             employee_tarifs = []
                             for tarif in tarifications:
-                                if (hasattr(tarif, 'employee_id') and tarif.employee_id == emp_id) or \
-                                        (hasattr(tarif, 'assigned_to_id') and tarif.assigned_to_id == emp_id):
-                                    employee_tarifs.append(tarif)
+                                try:
+                                    if tarif.user_id is not None and tarif.user_id == emp_id:
+                                        employee_tarifs.append(tarif)
+                                except:
+                                    # user_id mavjud bo'lmasa yoki boshqa xato bo'lsa, o'tkazib yuboramiz
+                                    pass
 
+                            # Biriktirilgan tarifikatsiyalar bo'yicha ma'lumotlar
                             for tarif in employee_tarifs:
                                 if not tarif:
                                     continue
@@ -179,12 +195,14 @@ class OrderModelView(BaseEmployeeView):
                                 work_earned = (work.quantity or 0) * (work.tarification.summa or 0)
                                 helped_works_sum += work_earned
 
-                                # Get assigned employee for the tarification
-                                tarif_assigned = None
-                                if hasattr(work.tarification, 'employee'):
-                                    tarif_assigned = work.tarification.employee
-                                elif hasattr(work.tarification, 'assigned_to'):
-                                    tarif_assigned = work.tarification.assigned_to
+                                # Tarifga belgilangan user null bo'lmaganligini tekshiramiz
+                                assigned_to_data = None
+                                try:
+                                    if work.tarification.user is not None:
+                                        assigned_to_data = EmployeerSer(work.tarification.user).data
+                                except:
+                                    # User mavjud bo'lmasa yoki null bo'lsa, None qiymatini ishlatamiz
+                                    pass
 
                                 helped_works.append({
                                     'id': work.id,
@@ -196,7 +214,7 @@ class OrderModelView(BaseEmployeeView):
                                         'name': work.tarification.name or "",
                                         'code': work.tarification.code or "",
                                         'category': work.tarification.tarification_category.name if work.tarification.tarification_category else "",
-                                        'assigned_to': EmployeerSer(tarif_assigned).data if tarif_assigned else None,
+                                        'assigned_to': assigned_to_data,
                                         'price': float(work.tarification.summa or 0)
                                     }
                                 })
@@ -478,10 +496,30 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
 
             # 1. Ishchiga biriktirilgan ishlar
             my_tasks = []
-            my_tasks_tarifications = Tarifications.objects.filter(
-                tarification_category__submodel__order_model=order_model,
-                user=employee
-            ).select_related('tarification_category', 'user')
+
+            # Null user qiymatlarini tekshirish uchun select_related bilan birga ishlaymiz
+            # try/except bloklari bilan o'raymiz
+            try:
+                my_tasks_tarifications = Tarifications.objects.filter(
+                    tarification_category__submodel__order_model=order_model,
+                    user=employee
+                ).select_related('tarification_category', 'user')
+            except Exception:
+                # User field bilan bog'liq xatoliklarni boshqarish
+                # Agar user field mavjud bo'lmasa yoki boshqa muammo bo'lsa
+                # manual ravishda mos tariflarni topamiz
+                my_tasks_tarifications = []
+                all_tarifs = Tarifications.objects.filter(
+                    tarification_category__submodel__order_model=order_model
+                ).select_related('tarification_category')
+
+                for tarif in all_tarifs:
+                    try:
+                        if tarif.user and tarif.user.id == employee.id:
+                            my_tasks_tarifications.append(tarif)
+                    except Exception:
+                        # Agar user null bo'lsa yoki attribute error bo'lsa, davom etamiz
+                        continue
 
             for tarif in my_tasks_tarifications:
                 if not tarif:
@@ -597,6 +635,17 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
 
                 task_key = str(work.tarification.id)
                 if task_key not in helped_tasks:
+                    # User qiymatlarini tekshiramiz
+                    user_id = None
+                    user_name = ''
+                    try:
+                        if work.tarification.user:
+                            user_id = work.tarification.user.id
+                            user_name = work.tarification.user.name or ''
+                    except Exception:
+                        # User null bo'lsa yoki attribute error bo'lsa, default qiymatlar
+                        pass
+
                     helped_tasks[task_key] = {
                         'task': {
                             'id': work.tarification.id,
@@ -606,8 +655,8 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                             'price': float(work.tarification.summa or 0)
                         },
                         'owner': {
-                            'id': work.tarification.user.id if work.tarification.user else None,
-                            'name': work.tarification.user.name if work.tarification.user else ''
+                            'id': user_id,
+                            'name': user_name
                         },
                         'works_by_date': [],
                         'total_quantity': 0,
@@ -677,9 +726,20 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                         total_summary['own_works_earned'] += float(
                             (work.quantity or 0) * (work.tarification.summa or 0))
                     else:
+                        # User qiymatlarini tekshiramiz
+                        user_id = None
+                        user_name = ''
+                        try:
+                            if work.tarification.user:
+                                user_id = work.tarification.user.id
+                                user_name = work.tarification.user.name or ''
+                        except Exception:
+                            # User null bo'lsa yoki attribute error bo'lsa, default qiymatlar
+                            pass
+
                         work_data['owner'] = {
-                            'id': work.tarification.user.id if work.tarification.user else None,
-                            'name': work.tarification.user.name if work.tarification.user else ''
+                            'id': user_id,
+                            'name': user_name
                         }
                         helped_works.append(work_data)
                         total_summary['helped_works_quantity'] += (work.quantity or 0)
