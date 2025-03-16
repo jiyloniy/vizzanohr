@@ -45,7 +45,7 @@ class OrderModelView(BaseEmployeeView):
                     # Barcha ishchilar (biriktirilgan va bajaruvchilar)
                     all_employees = set(
                         [w.employee_id for w in all_completed_works if w.employee_id] +
-                        [t.user_id for t in tarifications if t.user_id]
+                        [t.employee_id for t in tarifications if hasattr(t, 'employee_id') and t.employee_id]
                     )
 
                     employees_data = {}
@@ -64,6 +64,13 @@ class OrderModelView(BaseEmployeeView):
                             total=Coalesce(Cast(Sum('quantity'), output_field=FloatField()), 0.0)
                         ).get('total', 0.0) or 0.0
 
+                        # Get the assigned employee if the field exists
+                        assigned_employee = None
+                        if hasattr(tarif, 'employee'):
+                            assigned_employee = tarif.employee
+                        elif hasattr(tarif, 'assigned_to'):
+                            assigned_employee = tarif.assigned_to
+
                         tasks_list.append({
                             'id': tarif.id,
                             'name': tarif.name or "",
@@ -71,7 +78,7 @@ class OrderModelView(BaseEmployeeView):
                             'category': tarif.tarification_category.name if tarif.tarification_category else "",
                             'price': float(tarif.summa or 0),
                             'total_price': float(tarif.summa or 0) * float(total_size_quantity),
-                            'assigned_to': EmployeerSer(tarif.user).data if tarif.user else None,
+                            'assigned_to': EmployeerSer(assigned_employee).data if assigned_employee else None,
                             'total_quantity': float(total_size_quantity),
                             'done_quantity': float(tarif_completed),
                             'remaining_quantity': float(total_size_quantity - tarif_completed)
@@ -89,7 +96,15 @@ class OrderModelView(BaseEmployeeView):
 
                             # O'ziga biriktirilgan ishlar
                             assigned_works = []
-                            for tarif in tarifications.filter(user=employee):
+
+                            # Find all tarifs assigned to this employee
+                            employee_tarifs = []
+                            for tarif in tarifications:
+                                if (hasattr(tarif, 'employee_id') and tarif.employee_id == emp_id) or \
+                                        (hasattr(tarif, 'assigned_to_id') and tarif.assigned_to_id == emp_id):
+                                    employee_tarifs.append(tarif)
+
+                            for tarif in employee_tarifs:
                                 if not tarif:
                                     continue
 
@@ -163,6 +178,14 @@ class OrderModelView(BaseEmployeeView):
 
                                 work_earned = (work.quantity or 0) * (work.tarification.summa or 0)
                                 helped_works_sum += work_earned
+
+                                # Get assigned employee for the tarification
+                                tarif_assigned = None
+                                if hasattr(work.tarification, 'employee'):
+                                    tarif_assigned = work.tarification.employee
+                                elif hasattr(work.tarification, 'assigned_to'):
+                                    tarif_assigned = work.tarification.assigned_to
+
                                 helped_works.append({
                                     'id': work.id,
                                     'date': work.date,
@@ -173,8 +196,7 @@ class OrderModelView(BaseEmployeeView):
                                         'name': work.tarification.name or "",
                                         'code': work.tarification.code or "",
                                         'category': work.tarification.tarification_category.name if work.tarification.tarification_category else "",
-                                        'assigned_to': EmployeerSer(
-                                            work.tarification.user).data if work.tarification.user else None,
+                                        'assigned_to': EmployeerSer(tarif_assigned).data if tarif_assigned else None,
                                         'price': float(work.tarification.summa or 0)
                                     }
                                 })
