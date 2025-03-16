@@ -503,7 +503,7 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                 my_tasks_tarifications = Tarifications.objects.filter(
                     tarification_category__submodel__order_model=order_model,
                     user=employee
-                ).select_related('tarification_category', 'user')
+                ).select_related('tarification_category')
             except Exception:
                 # User field bilan bog'liq xatoliklarni boshqarish
                 # Agar user field mavjud bo'lmasa yoki boshqa muammo bo'lsa
@@ -626,7 +626,6 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
             ).select_related(
                 'tarification',
                 'tarification__tarification_category',
-                'tarification__user'
             ).order_by('date')
 
             for work in helped_works:
