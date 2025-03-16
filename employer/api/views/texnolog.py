@@ -80,8 +80,8 @@ class TexnologView(BaseApiview):
                                             'tarification_name': tarificationcategory.name,
                                             'tarfications_category': [
                                                 {
-                                                    'employer_id': tarification.user.id if tarification.user else None,
-                                                    'employer_name': tarification.user.name if tarification.user else None,
+                                                    'employer_id': self._get_user_id(tarification),
+                                                    'employer_name': self._get_user_name(tarification),
                                                     'name': tarification.name if tarification.name else None,
                                                     'razryad_name': tarification.razryad.name if tarification.razryad and tarification.razryad.salary else None,
                                                     'razyad_salary': tarification.razryad.salary if tarification.razryad and tarification.razryad.salary else None,
@@ -132,6 +132,22 @@ class TexnologView(BaseApiview):
                     print(total_summa)
                     model_rasxod = order.order_models.aggregate(total=Sum('rasxod'))['total'] or 0
                     foiz = (float(total_summa) / float(model_rasxod)) * 100 if model_rasxod else 0
+
+                    # Fix aggregate query result handling for list view
+                    total_second_result = Tarifications.objects.filter(
+                        tarification_category__submodel__order_model__order=order).aggregate(
+                        total=Sum('second'),
+                    )
+                    total_second = total_second_result[
+                        'total'] if total_second_result and 'total' in total_second_result else 0
+
+                    total_summa_result = Tarifications.objects.filter(
+                        tarification_category__submodel__order_model__order=order).aggregate(
+                        total=Sum('summa'),
+                    )
+                    total_summa_texnolog = total_summa_result[
+                        'total'] if total_summa_result and 'total' in total_summa_result else 0
+
                     data_list = {
                         'id': order.id,
                         'name': order.name if order.name else None,
@@ -140,22 +156,14 @@ class TexnologView(BaseApiview):
                         'price': order.price if order.price else None,
                         'texnolog_spends_money_percentage': foiz,
                         'total_summa_office': model_rasxod,
-                        'total_second': Tarifications.objects.filter(
-                            tarification_category__submodel__order_model__order=order).aggregate(
-                            total=Sum('second'),
-                        ) or 0,
-                        'total_summa_texnolog': Tarifications.objects.filter(
-                            tarification_category__submodel__order_model__order=order).aggregate(
-                            total=Sum('summa'),
-                        ) or 0,
+                        'total_second': total_second,
+                        'total_summa_texnolog': total_summa_texnolog,
                         'models': [
                             {
                                 'id': model.pk,
-
                                 'model_name': model.model.name if model.model.name else None,
                                 'rasxod': model.rasxod if model.rasxod else None,
                                 'status': model.status if model.status else False,
-
                             } for model in OrderModels.objects.filter(order=order).all()
                         ]
                     }
@@ -165,3 +173,21 @@ class TexnologView(BaseApiview):
             return ApiResponse.error(str('Order nnoooooot found'), status.HTTP_404_NOT_FOUND)
         except Exception as e:
             return ApiResponse.error(str(e), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def _get_user_id(self, tarification):
+        """Tarification user id ni olish uchun yordamchi funksiya."""
+        try:
+            if hasattr(tarification, 'employees') and tarification.user is not None:
+                return tarification.user.id
+        except (AttributeError, TypeError):
+            pass
+        return None
+
+    def _get_user_name(self, tarification):
+        """Tarification user name ni olish uchun yordamchi funksiya."""
+        try:
+            if hasattr(tarification, 'employees') and tarification.user is not None:
+                return tarification.user.name
+        except (AttributeError, TypeError):
+            pass
+        return None
