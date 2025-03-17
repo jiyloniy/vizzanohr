@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, Any, Optional
 
 from django.core.exceptions import ValidationError
@@ -65,12 +65,12 @@ class AttendancePatchValidatorQrcode:
         """
         check_in = self._parse_datetime('check_in')
         print('1123')
-        if not check_in :
+        if not check_in:
             return
 
         current_time = datetime.now()
         attendance_date = self.attendance.date
-        print(check_in,  current_time, attendance_date)
+        print(check_in, current_time, attendance_date)
         # Kirish vaqti validatsiyasi
         if check_in:
             print('kirdi')
@@ -82,14 +82,13 @@ class AttendancePatchValidatorQrcode:
                 })
 
             # Kelajak vaqt tekshirish
-            print(check_in,current_time)
+            print(check_in, current_time)
             if check_in.date() > current_time.date():
                 self.errors.append({
                     'field': 'check_in',
                     'detail': "Kirish vaqti kelajak vaqt bo'lishi mumkin emas"
                 })
             print(check_in, current_time)
-
 
         # Chiqish vaqti validatsiyasi
 

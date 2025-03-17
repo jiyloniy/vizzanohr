@@ -50,14 +50,14 @@ class AttendancePatchQrcode(AttendanceView):
             # Combine date with department times
             combine_dep_start = datetime.combine(attendance_date, dep_start_time)
             combine_dep_end = datetime.combine(attendance_date, dep_end_time)
-            print(combine_dep_end, "\n" , combine_dep_start)
+            print(combine_dep_end, "\n", combine_dep_start)
             # Make department times timezone-aware
             combine_dep_start = make_aware(combine_dep_start)
             combine_dep_end = make_aware(combine_dep_end)
-            print(combine_dep_end, "\n" , combine_dep_start)
+            print(combine_dep_end, "\n", combine_dep_start)
             if combine_dep_start > check_in:
                 check_in = combine_dep_start
-            print("checkin",check_in, "\n")
+            print("checkin", check_in, "\n")
             attendance = Attendance.objects.select_related(
                 'employee',
                 'employee__department'
@@ -66,6 +66,10 @@ class AttendancePatchQrcode(AttendanceView):
                 date=attendance_date
             ).first()
             print(attendance)
+            if check_in > combine_dep_end:
+                return ApiResponse.error(
+                    'kirish vaqti chqish vaqtidan katta bo`lsihi mumkin emas'
+                )
             if not attendance:
                 attendance = Attendance.objects.create(
                     employee_id=employee.id,
@@ -81,14 +85,12 @@ class AttendancePatchQrcode(AttendanceView):
             validator.validate()
 
             # O'zgarishlarni saqlash
-            old_status = attendance.status
             old_work_hours = attendance.work_hours
             old_overtime_hours = attendance.overtime_hours
 
-
             check_in = request.data.get('check_in')
             check_out = request.data.get('check_out')
-            status = request.data.get('status',attendance.status)
+            status = request.data.get('status', attendance.status)
             if check_in:
                 print('kirdi12')
                 check_in = datetime.fromisoformat(check_in_str)
@@ -110,6 +112,10 @@ class AttendancePatchQrcode(AttendanceView):
                         status = 'LATE'
                 if not attendance.check_out:
                     attendance.check_out = combine_dep_end
+                if check_in > attendance.check_out:
+                    return ApiResponse.error(
+                        'Kirish vaqti chqish vaqtidan katta bo`lishi mumkin emas'
+                    )
                 # Apply the check-in time and status to attendance
                 attendance.check_in = check_in
                 attendance.status = status
@@ -172,7 +178,7 @@ class AttendancePatchQrcode(AttendanceView):
 
         except Employees.DoesNotExist:
             return ApiResponse.error(
-                {'detail': "Davomat topilmadi"},
+                {'detail': "Hodim  topilmadi"},
                 status=HTTP_404_NOT_FOUND
             )
         except ValidationError as e:
@@ -226,7 +232,7 @@ class AttendancePatchQrcode(AttendanceView):
             print(attendance.check_in)
             print(attendance.check_out)
             print(dept_end)
-            checkout  = make_naive(attendance.check_out) if attendance.check_out.tzinfo else attendance.check_out
+            checkout = make_naive(attendance.check_out) if attendance.check_out.tzinfo else attendance.check_out
             if checkout > dept_end:
                 # print('kirdi 1')
                 # print(dept_end)

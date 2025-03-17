@@ -1,12 +1,11 @@
 from datetime import datetime, timedelta
 
-import pytz
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
-from django.utils.timezone import make_naive, make_aware
+from django.utils.timezone import make_naive
 from rest_framework import status
-from rest_framework.exceptions import ValidationError, PermissionDenied
+from rest_framework.exceptions import ValidationError
 from rest_framework.status import HTTP_500_INTERNAL_SERVER_ERROR, HTTP_400_BAD_REQUEST, HTTP_404_NOT_FOUND
 
 from authenticate.roles import IsHr2
