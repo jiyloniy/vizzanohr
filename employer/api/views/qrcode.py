@@ -66,7 +66,7 @@ class AttendancePatchQrcode(AttendanceView):
                 date=attendance_date
             ).first()
             print(attendance)
-            if check_in > combine_dep_end:
+            if check_in.time() > combine_dep_end.time():
                 return ApiResponse.error(
                     'kirish vaqti chqish vaqtidan katta bo`lsihi mumkin emas'
                 )
