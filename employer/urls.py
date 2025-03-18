@@ -77,4 +77,5 @@ urlpatterns = [
     path('kitchen/analytic/', KitchenDebtAnalyticsView.as_view(), name='warehouse-debt-analytics'),
     path('kitchen/market-analytics/', KitchenMarketAnalyticsView.as_view(), name='warehouse-market-analytics'),
     path('finances/incomes/', IncomeCRUDView.as_view(), name='warehouse-market-analytics'),
+    path('finances/incomes/<int:pk>/', IncomeCRUDView.as_view(), name='warehouse-market-analytics'),
 ]

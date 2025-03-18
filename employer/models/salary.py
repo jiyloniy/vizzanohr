@@ -43,7 +43,7 @@ class Income(models.Model):
         ('DEBT_PAYMENT', 'Qarzlarni yopish'),  # Qarzlarni yopish
         ('KITCHEN_DEBT', 'Oshxona qarzi'),  # Oshxona qarzi
         ('WAREHOUSE_DEBT', 'Ombor qarzi'),  # Ombor qarzi
-        ('MODEL_MATERIALS', 'Model uchun materiallar'),  # Model materiallari
+        ('MODEL_MATERIALS', 'Material va mahsulotlar uchun'),  # Model materiallari
         ('OTHER', 'Boshqa'),  # Boshqa maqsadlar
     ]
 
