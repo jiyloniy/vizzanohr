@@ -246,49 +246,49 @@ class IncomeTracking(models.Model):
         ordering = ['-expense_date']
 
 
-class UpcomingIncome(models.Model):
-    """
-    Kutilayotgan kirimlar
-    """
-    INCOME_TYPES = Income.INCOME_TYPES
-    CURRENCY_CHOICES = Income.CURRENCY_CHOICES
-
-    income_type = models.CharField(max_length=30, choices=INCOME_TYPES, verbose_name="Kirim turi")
-    amount = models.DecimalField(max_digits=15, decimal_places=2, verbose_name="Miqdor")
-    currency = models.CharField(max_length=3, choices=CURRENCY_CHOICES, default='UZS', verbose_name="Valyuta")
-    expected_date = models.DateField(verbose_name="Kutilayotgan sana")
-
-    # Bog'lanishlar
-    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, verbose_name="Filial")
-    order = models.ForeignKey(OrderModels, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Buyurtma")
-
-    # Qo'shimcha ma'lumotlar
-    description = models.TextField(blank=True, null=True, verbose_name="Izoh")
-    is_received = models.BooleanField(default=False, verbose_name="Qabul qilingan")
-    actual_income = models.ForeignKey(Income, on_delete=models.SET_NULL, null=True, blank=True,
-                                      verbose_name="Haqiqiy kirim")
-
-    # Audit maydoni
-    created_by = models.ForeignKey(Employees, on_delete=models.PROTECT, verbose_name="Yaratgan")
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    def mark_as_received(self, income):
-        """Kirim qabul qilinganligi belgilanadi"""
-        self.is_received = True
-        self.actual_income = income
-        self.save()
-
-    def __str__(self):
-        income_type_display = dict(self.INCOME_TYPES).get(self.income_type)
-        received = "Qabul qilingan" if self.is_received else "Kutilmoqda"
-        return f"{income_type_display} - {self.amount} {self.currency} - {self.expected_date} - {received}"
-
-    class Meta:
-        db_table = 'upcoming_incomes'
-        verbose_name = 'Kutilayotgan kirim'
-        verbose_name_plural = 'Kutilayotgan kirimlar'
-        ordering = ['expected_date']
+# class UpcomingIncome(models.Model):
+#     """
+#     Kutilayotgan kirimlar
+#     """
+#     INCOME_TYPES = Income.INCOME_TYPES
+#     CURRENCY_CHOICES = Income.CURRENCY_CHOICES
+#
+#     income_type = models.CharField(max_length=30, choices=INCOME_TYPES, verbose_name="Kirim turi")
+#     amount = models.DecimalField(max_digits=15, decimal_places=2, verbose_name="Miqdor")
+#     currency = models.CharField(max_length=3, choices=CURRENCY_CHOICES, default='UZS', verbose_name="Valyuta")
+#     expected_date = models.DateField(verbose_name="Kutilayotgan sana")
+#
+#     # Bog'lanishlar
+#     branch = models.ForeignKey(Branch, on_delete=models.PROTECT, verbose_name="Filial")
+#     order = models.ForeignKey(OrderModels, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Buyurtma")
+#
+#     # Qo'shimcha ma'lumotlar
+#     description = models.TextField(blank=True, null=True, verbose_name="Izoh")
+#     is_received = models.BooleanField(default=False, verbose_name="Qabul qilingan")
+#     actual_income = models.ForeignKey(Income, on_delete=models.SET_NULL, null=True, blank=True,
+#                                       verbose_name="Haqiqiy kirim")
+#
+#     # Audit maydoni
+#     created_by = models.ForeignKey(Employees, on_delete=models.PROTECT, verbose_name="Yaratgan")
+#     created_at = models.DateTimeField(auto_now_add=True)
+#     updated_at = models.DateTimeField(auto_now=True)
+#
+#     def mark_as_received(self, income):
+#         """Kirim qabul qilinganligi belgilanadi"""
+#         self.is_received = True
+#         self.actual_income = income
+#         self.save()
+#
+#     def __str__(self):
+#         income_type_display = dict(self.INCOME_TYPES).get(self.income_type)
+#         received = "Qabul qilingan" if self.is_received else "Kutilmoqda"
+#         return f"{income_type_display} - {self.amount} {self.currency} - {self.expected_date} - {received}"
+#
+#     class Meta:
+#         db_table = 'upcoming_incomes'
+#         verbose_name = 'Kutilayotgan kirim'
+#         verbose_name_plural = 'Kutilayotgan kirimlar'
+#         ordering = ['expected_date']
 
 
 class Expense(models.Model):
