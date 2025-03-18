@@ -695,7 +695,6 @@ class EmployeeOrderModelDetailView(BaseEmployeeView):
                 ).select_related(
                     'tarification',
                     'tarification__tarification_category',
-                    'tarification__user'
                 )
 
                 own_works = []

@@ -6,6 +6,7 @@ from employer.api.views.branchstatistik import AttendanceStatisticsView, GroupSt
 from employer.api.views.debt import MarketView, DebtView, WareHouseDebtView
 from employer.api.views.debt_analytics import KitchenDebtAnalyticsView, KitchenMarketAnalyticsView
 from employer.api.views.employer_worked import EmployerWorkedWorksView
+from employer.api.views.incomemoney import IncomeCRUDView
 from employer.api.views.konstruktor import KostruktorView, KostruktorTrendView
 from employer.api.views.kroy import CroyMasterView, CroyMasterTrendView
 from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
@@ -75,4 +76,5 @@ urlpatterns = [
          name='warehouse-market-analytics'),
     path('kitchen/analytic/', KitchenDebtAnalyticsView.as_view(), name='warehouse-debt-analytics'),
     path('kitchen/market-analytics/', KitchenMarketAnalyticsView.as_view(), name='warehouse-market-analytics'),
+    path('finances/incomes/', IncomeCRUDView.as_view(), name='warehouse-market-analytics'),
 ]
