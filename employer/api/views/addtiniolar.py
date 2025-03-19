@@ -1,9 +1,6 @@
-from datetime import datetime
-
 from django.db import transaction
 from django.db.models import Sum
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -11,7 +8,7 @@ from rest_framework.views import APIView
 from authenticate.roles import TransportRole
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
-from employer.api.serializer.transport import MonthSerializer, TransportSerializer, TransportMonthlySerializer
+from employer.api.serializer.transport import MonthSerializer, TransportSerializer
 from employer.models.Transport import Transport, Month, TransportMonthly, TransportAttendance
 
 
@@ -21,6 +18,7 @@ class BaseTransportView(APIView):
     # Autentifikatsiya va ruxsat tekshirishlarini qo'shing
     permission_classes = [TransportRole]
     authentication_classes = [PHPJWTAuthentication]
+
 
 class MonthDetailView(BaseTransportView):
     """Oy ma'lumotlarini ko'rish, yangilash va o'chirish"""

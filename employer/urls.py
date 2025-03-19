@@ -7,7 +7,7 @@ from employer.api.views.debt import MarketView, DebtView, WareHouseDebtView
 from employer.api.views.debt_analytics import KitchenDebtAnalyticsView, KitchenMarketAnalyticsView
 from employer.api.views.employer_worked import EmployerWorkedWorksView
 from employer.api.views.incomemoney import IncomeCRUDView, AvailableFundsView, TransportExpenseView, UtilityPaymentView, \
-    ExpenseListView
+    ExpenseListView, FoodExpenseView, OfficeExpenseView, HygieneExpenseView, ITExpenseView, KitchenDebtExpenseView
 from employer.api.views.konstruktor import KostruktorView, KostruktorTrendView
 from employer.api.views.kroy import CroyMasterView, CroyMasterTrendView
 from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
@@ -83,6 +83,16 @@ urlpatterns = [
     path('trnasport/payment/', TransportExpenseView.as_view(), name='tranport-payment'),
     path('trnasport/payment/<int:pk>/', TransportExpenseView.as_view(), name='tranport-payment'),
     path('utilitypaymnt/', UtilityPaymentView.as_view(), name='tranport-payment'),
-    path('utilitypaymnt/<int:pk>/', UtilityPaymentView.as_view(), name='tranport-payment'),
+    path('foodpymnt/<int:pk>/', FoodExpenseView.as_view(), name='food-payment'),
+    path('foodpymnt/', FoodExpenseView.as_view(), name='food-payment'),
+    path('officepymnt/', OfficeExpenseView.as_view(), name='officepymnt'),
+    path('officepymnt/<int:pk>/', OfficeExpenseView.as_view(), name='officepymnt'),
+    path('hygienepymnt/', HygieneExpenseView.as_view(), name='hygienepymnt'),
+    path('hygienepymnt/<int:pk>/', HygieneExpenseView.as_view(), name='hygienepymnt'),
+    path('utilitypaymnt/<int:pk>/', UtilityPaymentView.as_view(), name='hygienepymnt'),
+    path('itpymnt/', ITExpenseView.as_view(), name='it-expenses'),
+    path('itpymnt/<int:pk>/', ITExpenseView.as_view(), name='it-expense-detail'),
+    path('expenses/kitchen-debt/', KitchenDebtExpenseView.as_view(), name='kitchen-debt-expenses'),
+    path('expenses/kitchen-debt/<int:pk>/', KitchenDebtExpenseView.as_view(), name='kitchen-debt-expense-detail'),
     path('expenses/', ExpenseListView.as_view(), name='expense-list'),
 ]

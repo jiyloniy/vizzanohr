@@ -298,15 +298,15 @@ class Expense(models.Model):
     EXPENSE_TYPES = [
         ('SALARY', 'Ish haqqi'),  # Ishchilar maoshi
         ('ADVANCE', 'Avans'),  # Avans to'lovi
-        ('TRANSPORT', 'Transport'),  # Transport harajatlari
+        ('TRANSPORT', 'Transport'),  # Transport harajatlari 1
         ('BONUS', 'Bonuslar'),  # Bonuslar
         ('BENEFITS', 'Imtiyozlar'),  # Imtiyozlar
         ('LOAN', 'Qarz berish'),  # Hodimga qarz berish
         ('LOAN_REPAYMENT', 'Qarz qaytarish'),  # Qarzni qaytarish
-        ('UTILITIES', 'Kommunal to\'lovlar'),  # Kommunal to'lovlar
-        ('FOOD', 'Oziq-ovqat'),  # Oziq-ovqat
-        ('OFFICE', 'Ofis harajatlari'),  # Ofis harajatlari
-        ('HYGIENE', 'Sanitar-gigiyenik vositalar'),  # Gigiyenik vositalar
+        ('UTILITIES', 'Kommunal to\'lovlar'),  # Kommunal to'lovlar 1
+        ('FOOD', 'Oziq-ovqat'),  # Oziq-ovqat 1
+        ('OFFICE', 'Ofis harajatlari'),  # Ofis harajatlari 1
+        ('HYGIENE', 'Sanitar-gigiyenik vositalar'),  # Gigiyenik vositalar 1
         ('IT', 'IT va internet'),  # IT va internet
         ('KITCHEN_DEBT', 'Oshxona qarzi'),  # Oshxona qarzi
         ('WAREHOUSE_DEBT', 'Ombor qarzi'),  # Ombor qarzi
