@@ -1,7 +1,8 @@
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Sum, Count
+from django.db.models.functions import TruncMonth
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -928,6 +929,110 @@ class UtilityPaymentView(APIView):
                 'deleted_expense': expense_data,
                 'message': 'Kommunal to\'lov muvaffaqiyatli o\'chirildi'
             })
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+
+class ExpenseListView(APIView):
+    """Chiqimlar ro'yxatini statistikalar bilan olish"""
+    permission_classes = [OnlyCeo]
+    authentication_classes = [PHPJWTAuthentication]
+
+    def get(self, request):
+        try:
+            branch_id = request.branch_id
+
+            # Filtrlash uchun so'rov parametrlarini olish
+            expense_type = request.query_params.get('expense_type', None)
+            from_date = request.query_params.get('from_date', None)
+            to_date = request.query_params.get('to_date', None)
+            recipient = request.query_params.get('recipient', None)
+
+            # Chiqimlar uchun asosiy so'rov
+            expenses_query = Expense.objects.filter(branch_id=branch_id)
+
+            # Agar parametrlar berilgan bo'lsa, filtrlash
+            if expense_type:
+                expenses_query = expenses_query.filter(expense_type=expense_type)
+            if from_date:
+                expenses_query = expenses_query.filter(expense_date__gte=from_date)
+            if to_date:
+                expenses_query = expenses_query.filter(expense_date__lte=to_date)
+            if recipient:
+                expenses_query = expenses_query.filter(
+                    recipient_employee__name__icontains=recipient) | expenses_query.filter(
+                    recipient__icontains=recipient)
+
+            # Barcha chiqimlarni olish
+            expenses = expenses_query.order_by('-expense_date')
+
+            # UZS va USD bo'yicha umumiy summani hisoblash
+            total_uzs = expenses_query.filter(currency='UZS').aggregate(Sum('amount'))['amount__sum'] or 0
+            total_usd = expenses_query.filter(currency='USD').aggregate(Sum('amount'))['amount__sum'] or 0
+
+            # Chiqimlar umumiy sonini hisoblash
+            total_expenses_count = expenses_query.count()
+
+            # Chiqim turlari bo'yicha taqsimlanishni olish
+            expense_types_stats = expenses_query.values('expense_type').annotate(
+                count=Count('id'),
+                total=Sum('uzs_equivalent')
+            ).order_by('-total')
+
+            # So'nggi 7 kundagi chiqimlarni olish
+            one_week_ago = timezone.now().date() - timezone.timedelta(days=7)
+            recent_expenses = expenses_query.filter(expense_date__gte=one_week_ago).aggregate(
+                count=Count('id'),
+                total=Sum('uzs_equivalent')
+            )
+
+            # Oylik statistikani olish
+            current_year = timezone.now().year
+            monthly_stats = expenses_query.filter(expense_date__year=current_year).annotate(
+                month=TruncMonth('expense_date')
+            ).values('month').annotate(
+                count=Count('id'),
+                total=Sum('uzs_equivalent')
+            ).order_by('month')
+
+            # Javob uchun chiqim ma'lumotlarini formatlash
+            expense_data = []
+            for expense in expenses:
+                recipient_name = expense.recipient_employee.name if expense.recipient_employee else expense.recipient
+                expense_data.append({
+                    "id": expense.id,
+                    "expense_type": expense.expense_type,
+                    "expense_type_display": dict(expense.EXPENSE_TYPES).get(expense.expense_type),
+                    "amount": expense.amount,
+                    "currency": expense.currency,
+                    "uzs_equivalent": expense.uzs_equivalent,
+                    "expense_date": expense.expense_date,
+                    "recipient": recipient_name,
+                    "description": expense.description,
+                    "reference_number": expense.reference_number,
+                    "created_at": expense.created_at,
+                    "created_by": expense.created_by.name,
+                })
+
+            # Javob ma'lumotlarini tuzish
+            data = {
+                "expenses": expense_data,
+                "statistics": {
+                    "total_uzs": total_uzs,
+                    "total_usd": total_usd,
+                    "total_uzs_equivalent": expenses_query.aggregate(Sum('uzs_equivalent'))['uzs_equivalent__sum'] or 0,
+                    "total_count": total_expenses_count,
+                    "expense_types": list(expense_types_stats),
+                    "recent_expenses": {
+                        "count": recent_expenses['count'] or 0,
+                        "total": recent_expenses['total'] or 0,
+                    },
+                    "monthly_statistics": list(monthly_stats),
+                }
+            }
+
+            return ApiResponse.success(data)
 
         except Exception as e:
             return ApiResponse.error(str(e))

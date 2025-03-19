@@ -6,7 +6,8 @@ from employer.api.views.branchstatistik import AttendanceStatisticsView, GroupSt
 from employer.api.views.debt import MarketView, DebtView, WareHouseDebtView
 from employer.api.views.debt_analytics import KitchenDebtAnalyticsView, KitchenMarketAnalyticsView
 from employer.api.views.employer_worked import EmployerWorkedWorksView
-from employer.api.views.incomemoney import IncomeCRUDView, AvailableFundsView, TransportExpenseView, UtilityPaymentView
+from employer.api.views.incomemoney import IncomeCRUDView, AvailableFundsView, TransportExpenseView, UtilityPaymentView, \
+    ExpenseListView
 from employer.api.views.konstruktor import KostruktorView, KostruktorTrendView
 from employer.api.views.kroy import CroyMasterView, CroyMasterTrendView
 from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
@@ -83,4 +84,5 @@ urlpatterns = [
     path('trnasport/payment/<int:pk>/', TransportExpenseView.as_view(), name='tranport-payment'),
     path('utilitypaymnt/', UtilityPaymentView.as_view(), name='tranport-payment'),
     path('utilitypaymnt/<int:pk>/', UtilityPaymentView.as_view(), name='tranport-payment'),
+    path('expenses/', ExpenseListView.as_view(), name='expense-list'),
 ]
