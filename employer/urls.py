@@ -7,7 +7,8 @@ from employer.api.views.debt import MarketView, DebtView, WareHouseDebtView
 from employer.api.views.debt_analytics import KitchenDebtAnalyticsView, KitchenMarketAnalyticsView
 from employer.api.views.employer_worked import EmployerWorkedWorksView
 from employer.api.views.incomemoney import IncomeCRUDView, AvailableFundsView, TransportExpenseView, UtilityPaymentView, \
-    ExpenseListView, FoodExpenseView, OfficeExpenseView, HygieneExpenseView, ITExpenseView, KitchenDebtExpenseView
+    ExpenseListView, FoodExpenseView, OfficeExpenseView, HygieneExpenseView, ITExpenseView, KitchenDebtExpenseView, \
+    WarehouseDebtExpenseView, ModelMaterialsExpenseView, UnexpectedExpenseView, OtherExpenseView
 from employer.api.views.konstruktor import KostruktorView, KostruktorTrendView
 from employer.api.views.kroy import CroyMasterView, CroyMasterTrendView
 from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
@@ -92,7 +93,17 @@ urlpatterns = [
     path('utilitypaymnt/<int:pk>/', UtilityPaymentView.as_view(), name='hygienepymnt'),
     path('itpymnt/', ITExpenseView.as_view(), name='it-expenses'),
     path('itpymnt/<int:pk>/', ITExpenseView.as_view(), name='it-expense-detail'),
-    path('expenses/kitchen-debt/', KitchenDebtExpenseView.as_view(), name='kitchen-debt-expenses'),
-    path('expenses/kitchen-debt/<int:pk>/', KitchenDebtExpenseView.as_view(), name='kitchen-debt-expense-detail'),
+    path('kitchenpymnt/', KitchenDebtExpenseView.as_view(), name='kitchen-debt-expenses'),
+    path('kitchenpymnt/<int:pk>/', KitchenDebtExpenseView.as_view(), name='kitchen-debt-expense-detail'),
+    path('warehouse-debtpymnt/', WarehouseDebtExpenseView.as_view(), name='warehouse-debt-expenses'),
+    path('warehouse-debtpymnt/<int:pk>/', WarehouseDebtExpenseView.as_view(), name='warehouse-debt-expense-detail'),
     path('expenses/', ExpenseListView.as_view(), name='expense-list'),
+
+    path('model-materialspymnt/', ModelMaterialsExpenseView.as_view(), name='model-materials-expenses'),
+    path('model-materialspymnt/<int:pk>/', ModelMaterialsExpenseView.as_view(),
+         name='model-materials-expense-detail'),
+    path('otherpymnt/', OtherExpenseView.as_view(), name='other-expenses'),
+    path('otherpymnt/<int:pk>/', OtherExpenseView.as_view(), name='other-expense-detail'),
+    path('unexpectedpymnt/', UnexpectedExpenseView.as_view(), name='unexpected-expenses'),
+    path('unexpectedpymnt/<int:pk>/', UnexpectedExpenseView.as_view(), name='unexpected-expense-detail'),
 ]

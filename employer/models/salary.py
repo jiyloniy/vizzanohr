@@ -84,8 +84,13 @@ class Income(models.Model):
     def save(self, *args, **kwargs):
         # Yangi kirim yaratilganda
         if not self.pk:
-            # Qolgan summa = kirim summasiga teng
-            self.remaining_amount = self.uzs_equivalent
+            # Valyutaga qarab remaining_amount ni to'g'ri o'rnatish
+            if self.currency == 'USD':
+                # Dollar kirim uchun qolgan summa dollar miqdori bilan bir xil
+                self.remaining_amount = self.amount
+            else:
+                # So'm kirim uchun qolgan summa so'm miqdori bilan bir xil
+                self.remaining_amount = self.amount
 
             # Reference number yaratish
             if not self.reference_number:
@@ -96,7 +101,6 @@ class Income(models.Model):
                 date_str = self.income_date.strftime('%Y%m%d')
 
                 # Shu kundagi ayni turdagi kirimlar sonini hisoblash
-
                 count = Income.objects.filter(
                     income_type=self.income_type,
                     income_date=self.income_date,
@@ -111,27 +115,60 @@ class Income(models.Model):
             if not self.exchange_rate:
                 raise ValueError("USD kirim uchun valyuta kursi kiritilishi shart")
             self.uzs_equivalent = self.amount * self.exchange_rate
-            # Qolgan summani ham yangilaymiz
-            if not self.pk:
-                self.remaining_amount = self.uzs_equivalent
 
         # Qolgan summa 0 bo'lsa, to'liq sarflangan deb belgilaymiz
         if self.remaining_amount <= 0:
             self.is_fully_spent = True
+        else:
+            self.is_fully_spent = False
 
         super().save(*args, **kwargs)
 
     def get_total_expenses(self):
         """Bu kirimdan qilingan barcha harajatlar summasi"""
-        return Expense.objects.filter(income_source=self).aggregate(total=Sum('uzs_equivalent'))['total'] or 0
+        # So'mdagi to'lovlar uchun
+        uzs_expenses = Expense.objects.filter(
+            income_source=self,
+            currency='UZS'
+        ).aggregate(total=Sum('uzs_equivalent'))['total'] or 0
+
+        # Dollar to'lovlar uchun dollar miqdorini hisoblash
+        usd_expenses = Expense.objects.filter(
+            income_source=self,
+            currency='USD'
+        ).aggregate(total=Sum('amount'))['total'] or 0
+
+        # Agar kirim dollarda bo'lsa, dollardagi xarajatlar miqdorini qaytaramiz
+        if self.currency == 'USD':
+            return usd_expenses
+
+        # Agar kirim so'mda bo'lsa, so'mdagi xarajatlar miqdorini qaytaramiz
+        return uzs_expenses
 
     def update_remaining_amount(self):
         """Qolgan summani yangilaydi"""
-        total_expenses = self.get_total_expenses()
-        self.remaining_amount = self.uzs_equivalent - total_expenses
+        # Kirim valyutasiga qarab qolgan summani hisoblash
+        if self.currency == 'USD':
+            # Dollar kirim uchun, dollar xarajatlarni hisoblaymiz
+            total_expenses_usd = Expense.objects.filter(
+                income_source=self,
+                currency='USD'
+            ).aggregate(total=Sum('amount'))['total'] or 0
+
+            self.remaining_amount = self.amount - total_expenses_usd
+        else:
+            # So'm kirim uchun, so'm xarajatlarni hisoblaymiz
+            total_expenses_uzs = Expense.objects.filter(
+                income_source=self,
+                currency='UZS'
+            ).aggregate(total=Sum('uzs_equivalent'))['total'] or 0
+
+            self.remaining_amount = self.amount - total_expenses_uzs
 
         if self.remaining_amount <= 0:
             self.is_fully_spent = True
+        else:
+            self.is_fully_spent = False
 
         self.save(update_fields=['remaining_amount', 'is_fully_spent'])
 
@@ -166,6 +203,7 @@ class AvailableFunds(models.Model):
 
     def update_funds(self):
         """Mavjud mablag'larni yangilaydi"""
+        # Valyuta bo'yicha kirim va chiqimlarni alohida hisoblash
         incomes_uzs = Income.objects.filter(branch=self.branch, currency='UZS')
         incomes_usd = Income.objects.filter(branch=self.branch, currency='USD')
 
@@ -173,13 +211,25 @@ class AvailableFunds(models.Model):
         self.total_income_uzs = incomes_uzs.aggregate(total=Sum('amount'))['total'] or 0
         self.total_income_usd = incomes_usd.aggregate(total=Sum('amount'))['total'] or 0
 
-        # Qolgan mablag'lar
-        self.remaining_uzs = incomes_uzs.aggregate(total=Sum('remaining_amount'))['total'] or 0
+        # Qolgan mablag'larni valyuta bo'yicha hisoblash
 
-        # USD uchun qolgan mablag'lar so'mda saqlanganligi uchun, valyuta kursi bo'yicha hisoblash kerak
-        for income in incomes_usd:
-            if income.exchange_rate and income.remaining_amount:
-                self.remaining_usd += income.remaining_amount
+        # UZS uchun qolgan mablag'lar - faqat UZS xarajatlarni hisobga olish
+        uzs_expenses = Expense.objects.filter(
+            branch=self.branch,
+            currency='UZS',
+            income_source__currency='UZS'
+        ).aggregate(total=Sum('amount'))['total'] or 0
+
+        self.remaining_uzs = self.total_income_uzs - uzs_expenses
+
+        # USD uchun qolgan mablag'lar - faqat USD xarajatlarni hisobga olish
+        usd_expenses = Expense.objects.filter(
+            branch=self.branch,
+            currency='USD',
+            income_source__currency='USD'
+        ).aggregate(total=Sum('amount'))['total'] or 0
+
+        self.remaining_usd = self.total_income_usd - usd_expenses
 
         self.save()
 
@@ -307,13 +357,13 @@ class Expense(models.Model):
         ('FOOD', 'Oziq-ovqat'),  # Oziq-ovqat 1
         ('OFFICE', 'Ofis harajatlari'),  # Ofis harajatlari 1
         ('HYGIENE', 'Sanitar-gigiyenik vositalar'),  # Gigiyenik vositalar 1
-        ('IT', 'IT va internet'),  # IT va internet
-        ('KITCHEN_DEBT', 'Oshxona qarzi'),  # Oshxona qarzi
-        ('WAREHOUSE_DEBT', 'Ombor qarzi'),  # Ombor qarzi
-        ('MODEL_MATERIALS', 'Model uchun materiallar'),  # Model materiallari
-        ('UNEXPECTED', 'Kutilmagan harajatlar'),  # Kutilmagan harajatlar
+        ('IT', 'IT va internet'),  # IT va internet 1
+        ('KITCHEN_DEBT', 'Oshxona qarzi'),  # Oshxona qarzi 1
+        ('WAREHOUSE_DEBT', 'Ombor qarzi'),  # Ombor qarzi   1
+        ('MODEL_MATERIALS', 'Model uchun materiallar'),  # Model materiallari 1
+        ('UNEXPECTED', 'Kutilmagan harajatlar'),  # Kutilmagan harajatlar 1
         ('TRANSFER', 'Boshqa shaxsga o\'tkazma'),  # Boshqa shaxsga o'tkazma
-        ('OTHER', 'Boshqa'),  # Boshqa
+        ('OTHER', 'Boshqa'),  # Boshqa 1
     ]
 
     CURRENCY_CHOICES = [
