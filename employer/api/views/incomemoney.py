@@ -11,7 +11,8 @@ from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
 from employer.api.serializer.salary import IncomeSerializer, IncomeDetailSerializer
-from employer.models.salary import Income, Expense, AvailableFunds
+from employer.api.serializer.tranpotchiqim import ExpenseSerializer, ExpenseDetailSerializer
+from employer.models.salary import Income, Expense, AvailableFunds, EmployeeTransportAllowance
 
 
 class IncomeCRUDView(APIView):
@@ -361,3 +362,572 @@ class IncomeCRUDView(APIView):
         except Exception as e:
             # Log error but don't raise it to prevent transaction failure
             print(f"Error updating available funds: {str(e)}")
+
+
+class AvailableFundsView(APIView):
+    """Income CRUD operations for financial management"""
+    permission_classes = [OnlyCeo]
+    authentication_classes = [PHPJWTAuthentication]
+
+    def get(self, request):
+        try:
+            branh_id = request.branch_id
+            all_income_count = Income.objects.filter(branch_id=branh_id).count()
+            all_expence_count = Expense.objects.filter(branch_id=branh_id).count()
+            funds = AvailableFunds.objects.get(branch_id=branh_id)
+            data = {
+                "total_income_uzs": funds.total_income_uzs,
+                "total_income_usd": funds.total_income_usd,
+                "remaining_uzs": funds.remaining_uzs,
+                "remaining_usd": funds.remaining_usd,
+                "last_updated": funds.last_updated,
+                "all_income_count": all_income_count,
+                "all_expence_count": all_expence_count,
+            }
+            return ApiResponse.success(data)
+        except AvailableFunds.DoesNotExist:
+            return ApiResponse.error(
+                message='Dasturchiga murjat qiling iltimos!'
+            )
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+
+class TransportExpenseView(APIView):
+    """Transport expense operations for external transport providers"""
+    permission_classes = [OnlyCeo]
+    authentication_classes = [PHPJWTAuthentication]
+
+    @transaction.atomic
+    def post(self, request):
+        """Create a general transport expense for external providers"""
+        try:
+            data = request.data.copy()
+            data['branch'] = request.branch_id
+            data['created_by'] = request.user.employee.id
+
+            # Validate required fields
+            required_fields = ['expense_type', 'income_source', 'amount', 'recipient', 'recipient_employee']
+            for field in required_fields:
+                if not data.get(field):
+                    return ApiResponse.error(f"{field} maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
+
+            # Validate income source exists and has enough funds
+            income_source_id = data.get('income_source')
+            income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
+
+            amount = Decimal(str(data.get('amount', 0)))
+            currency = data.get('currency', 'UZS')
+
+            # Calculate UZS equivalent if needed
+            if currency == 'USD':
+                if not data.get('exchange_rate'):
+                    return ApiResponse.error("USD chiqimi uchun valyuta kursi (exchange_rate) kiritilishi shart",
+                                             status=status.HTTP_400_BAD_REQUEST)
+
+                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                uzs_equivalent = amount * exchange_rate
+            else:
+                uzs_equivalent = amount
+
+            # Check if income source has enough funds
+            if income_source.remaining_amount < uzs_equivalent:
+                return ApiResponse.error(
+                    f"Kirim manbasida yetarli mablag' yo'q. Mavjud: {income_source.remaining_amount}, Kerak: {uzs_equivalent}",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Create expense data
+            expense_data = {
+                'expense_type': 'TRANSPORT',
+                'amount': amount,
+                'currency': currency,
+                'uzs_equivalent': uzs_equivalent,
+                'branch': request.branch_id,
+                'income_source': income_source_id,
+                'recipient_employee': data.get('recipient_employee', request.user.employee.id),
+                'recipient': data.get('recipient'),  # External transport provider name
+                'expense_date': data.get('expense_date', timezone.now().date()),  # Use current date if not provided
+                'description': data.get('description', f"Transport to'lovi: {data.get('recipient')}"),
+                'created_by': request.user.employee.id
+            }
+
+            # Add exchange rate if USD
+            if currency == 'USD':
+                expense_data['exchange_rate'] = exchange_rate
+
+            # Add reference number if provided
+            if data.get('reference_number'):
+                expense_data['reference_number'] = data.get('reference_number')
+
+            # Add order model if provided
+            if data.get('order_model'):
+                expense_data['order_model'] = data.get('order_model')
+
+            expense_serializer = ExpenseSerializer(data=expense_data)
+            if expense_serializer.is_valid():
+                expense = expense_serializer.save()
+
+                # Return the response with expense data
+                return ApiResponse.success({
+                    'expense': expense_serializer.data,
+                    'message': 'Transport to\'lovi muvaffaqiyatli yaratildi'
+                }, status=status.HTTP_201_CREATED)
+
+            return ApiResponse.error(expense_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+    @transaction.atomic
+    def patch(self, request, pk):
+        """Partially update a transport expense"""
+        try:
+            branch_id = request.branch_id
+            expense = get_object_or_404(Expense, pk=pk, branch_id=branch_id, expense_type='TRANSPORT')
+
+            # Check if this expense is linked to an EmployeeTransportAllowance
+            has_transport_allowance = EmployeeTransportAllowance.objects.filter(expense=expense).exists()
+            if has_transport_allowance:
+                return ApiResponse.error(
+                    "Bu transport to'lovi xodim transport to'loviga bog'langan va o'zgartirib bo'lmaydi.",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            data = request.data.copy()
+            data['updated_by'] = request.user.employee.id
+
+            # Validate that we're not trying to change expense_type
+            if data.get('expense_type') and data.get('expense_type') != 'TRANSPORT':
+                return ApiResponse.error(
+                    "Chiqim turini o'zgartirish mumkin emas",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # If updating amount or currency, need to check if income source still has enough funds
+            recalculate_uzs = False
+            old_uzs_equivalent = expense.uzs_equivalent
+            new_uzs_equivalent = old_uzs_equivalent
+
+            if 'amount' in data or 'currency' in data or 'exchange_rate' in data:
+                # Get current values, use new ones where provided
+                amount = Decimal(str(data.get('amount', expense.amount)))
+                currency = data.get('currency', expense.currency)
+
+                # If currency is USD, ensure exchange_rate is provided
+                if currency == 'USD':
+                    exchange_rate = None
+                    if 'exchange_rate' in data:
+                        exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                    elif expense.exchange_rate:
+                        exchange_rate = expense.exchange_rate
+                    else:
+                        return ApiResponse.error(
+                            "USD chiqimi uchun valyuta kursi (exchange_rate) kiritilishi shart",
+                            status=status.HTTP_400_BAD_REQUEST
+                        )
+
+                    new_uzs_equivalent = amount * exchange_rate
+                    data['uzs_equivalent'] = new_uzs_equivalent
+                    data['exchange_rate'] = exchange_rate
+                else:
+                    new_uzs_equivalent = amount
+                    data['uzs_equivalent'] = new_uzs_equivalent
+
+                # Calculate difference to check if income source still has enough
+                difference = new_uzs_equivalent - old_uzs_equivalent
+
+                # Only check if we're increasing the amount
+                if difference > 0:
+                    # Check if income source has enough available funds
+                    if expense.income_source.remaining_amount < difference:
+                        return ApiResponse.error(
+                            f"Kirim manbasida yetarli mablag' yo'q. Mavjud: {expense.income_source.remaining_amount}, Kerak: {difference}",
+                            status=status.HTTP_400_BAD_REQUEST
+                        )
+
+            # Handle changes to income_source
+            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                old_income_source = expense.income_source
+                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
+
+                # Check if new income source has enough funds
+                if new_income_source.remaining_amount < new_uzs_equivalent:
+                    return ApiResponse.error(
+                        f"Yangi kirim manbasida yetarli mablag' yo'q. Mavjud: {new_income_source.remaining_amount}, Kerak: {new_uzs_equivalent}",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            serializer = ExpenseSerializer(expense, data=data, partial=True)
+            if serializer.is_valid():
+                updated_expense = serializer.save()
+
+                # If we changed the amount or income source, we need to update the remaining amounts
+                if 'amount' in data or 'currency' in data or 'exchange_rate' in data or 'income_source' in data:
+                    # If income source changed, update both old and new
+                    if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                        # Return funds to old income source
+                        old_income_source.remaining_amount += old_uzs_equivalent
+                        if old_income_source.remaining_amount >= old_income_source.uzs_equivalent:
+                            old_income_source.is_fully_spent = False
+                        old_income_source.save()
+
+                        # Deduct from new income source
+                        new_income_source.remaining_amount -= new_uzs_equivalent
+                        if new_income_source.remaining_amount <= 0:
+                            new_income_source.is_fully_spent = True
+                        new_income_source.save()
+                    else:
+                        # Just update current income source
+                        income_source = updated_expense.income_source
+                        income_source.remaining_amount += old_uzs_equivalent - new_uzs_equivalent
+                        if income_source.remaining_amount <= 0:
+                            income_source.is_fully_spent = True
+                        elif income_source.remaining_amount >= income_source.uzs_equivalent:
+                            income_source.is_fully_spent = False
+                        income_source.save()
+
+                return ApiResponse.success({
+                    'expense': ExpenseDetailSerializer(updated_expense).data,
+                    'message': 'Transport to\'lovi muvaffaqiyatli yangilandi'
+                })
+
+            return ApiResponse.error(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+    @transaction.atomic
+    def delete(self, request, pk):
+        """Delete a transport expense"""
+        try:
+            branch_id = request.branch_id
+            expense = get_object_or_404(Expense, pk=pk, branch_id=branch_id, expense_type='TRANSPORT')
+
+            # Check if this expense is linked to an EmployeeTransportAllowance
+            transport_allowances = EmployeeTransportAllowance.objects.filter(expense=expense)
+            if transport_allowances.exists():
+                return ApiResponse.error(
+                    "Bu transport to'lovi xodim transport to'loviga bog'langan va o'chirib bo'lmaydi. "
+                    "Avval bog'langan xodim transport to'lovlarini o'chiring.",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Store data for the response and income source update
+            expense_data = ExpenseDetailSerializer(expense).data
+            income_source = expense.income_source
+            uzs_equivalent = expense.uzs_equivalent
+
+            # Delete the expense
+            expense.delete()
+
+            # Update income source remaining amount
+            income_source.remaining_amount += uzs_equivalent
+            if income_source.remaining_amount >= income_source.uzs_equivalent:
+                income_source.is_fully_spent = False
+            income_source.save()
+
+            return ApiResponse.success({
+                'deleted_expense': expense_data,
+                'message': 'Transport to\'lovi muvaffaqiyatli o\'chirildi'
+            })
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+
+class UtilityPaymentView(APIView):
+    """Utility payment operations (kommunal to'lovlar)"""
+    permission_classes = [OnlyCeo]
+    authentication_classes = [PHPJWTAuthentication]
+
+    @transaction.atomic
+    def post(self, request):
+        """Create a utility payment using expense_date for month tracking"""
+        try:
+            data = request.data.copy()
+            data['branch'] = request.branch_id
+            data['created_by'] = request.user.employee.id
+
+            # Validate required fields
+            required_fields = ['expense_type', 'income_source', 'amount', 'recipient', 'expense_date']
+            for field in required_fields:
+                if not data.get(field):
+                    return ApiResponse.error(f"{field} maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
+
+            # Validate income source exists and has enough funds
+            income_source_id = data.get('income_source')
+            income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
+
+            amount = Decimal(str(data.get('amount', 0)))
+            currency = data.get('currency', 'UZS')
+
+            # Calculate UZS equivalent
+            if currency == 'USD':
+                if not data.get('exchange_rate'):
+                    return ApiResponse.error("USD to'lovi uchun valyuta kursi kiritilishi shart",
+                                             status=status.HTTP_400_BAD_REQUEST)
+
+                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                uzs_equivalent = amount * exchange_rate
+            else:
+                uzs_equivalent = amount
+
+            # Check if income source has enough funds
+            if income_source.remaining_amount < uzs_equivalent:
+                return ApiResponse.error(
+                    f"Kirim manbasida yetarli mablag' yo'q. Mavjud: {income_source.remaining_amount}, Kerak: {uzs_equivalent}",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Get month and year from expense_date
+            try:
+                expense_date = data.get('expense_date')
+                from datetime import datetime
+                date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
+                payment_month = date_obj.month
+                payment_year = date_obj.year
+
+                # Get month name in Uzbek
+                month_names = {
+                    1: "Yanvar", 2: "Fevral", 3: "Mart", 4: "Aprel",
+                    5: "May", 6: "Iyun", 7: "Iyul", 8: "Avgust",
+                    9: "Sentyabr", 10: "Oktyabr", 11: "Noyabr", 12: "Dekabr"
+                }
+                month_name = month_names.get(payment_month)
+
+            except (ValueError, TypeError):
+                return ApiResponse.error("To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
+                                         status=status.HTTP_400_BAD_REQUEST)
+
+            # Create expense
+            expense_data = {
+                'expense_type': 'UTILITIES',
+                'amount': amount,
+                'currency': currency,
+                'uzs_equivalent': uzs_equivalent,
+                'branch': request.branch_id,
+                'income_source': income_source_id,
+                'recipient': data.get('recipient'),
+                'recipient_employee': data.get('recipient_employee', None),
+                'expense_date': expense_date,
+                'description': data.get('description') or f"Kommunal to'lov - {month_name} {payment_year}",
+                'created_by': request.user.employee.id
+            }
+
+            # Add exchange rate if USD
+            if currency == 'USD':
+                expense_data['exchange_rate'] = exchange_rate
+
+            # Add reference number if provided
+            if data.get('reference_number'):
+                expense_data['reference_number'] = data.get('reference_number')
+
+            expense_serializer = ExpenseSerializer(data=expense_data)
+            if expense_serializer.is_valid():
+                expense = expense_serializer.save()
+
+                # Prepare response data with payment month info
+                response_data = expense_serializer.data
+                response_data['payment_info'] = {
+                    'payment_month': payment_month,
+                    'payment_month_name': month_name,
+                    'payment_year': payment_year
+                }
+
+                return ApiResponse.success({
+                    'expense': response_data,
+                    'message': 'Kommunal to\'lov muvaffaqiyatli yaratildi'
+                }, status=status.HTTP_201_CREATED)
+
+            return ApiResponse.error(expense_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+    @transaction.atomic
+    def patch(self, request, pk):
+        """Update a utility payment"""
+        try:
+            branch_id = request.branch_id
+            expense = get_object_or_404(Expense, pk=pk, branch_id=branch_id, expense_type='UTILITIES')
+
+            data = request.data.copy()
+            data['updated_by'] = request.user.employee.id
+
+            # Validate that we're not trying to change expense_type
+            if data.get('expense_type') and data.get('expense_type') != 'UTILITIES':
+                return ApiResponse.error(
+                    "Chiqim turini o'zgartirish mumkin emas",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # If updating amount or currency, need to check if income source still has enough funds
+            recalculate_uzs = False
+            old_uzs_equivalent = expense.uzs_equivalent
+            new_uzs_equivalent = old_uzs_equivalent
+
+            if 'amount' in data or 'currency' in data or 'exchange_rate' in data:
+                # Get current values, use new ones where provided
+                amount = Decimal(str(data.get('amount', expense.amount)))
+                currency = data.get('currency', expense.currency)
+
+                # If currency is USD, ensure exchange_rate is provided
+                if currency == 'USD':
+                    exchange_rate = None
+                    if 'exchange_rate' in data:
+                        exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                    elif expense.exchange_rate:
+                        exchange_rate = expense.exchange_rate
+                    else:
+                        return ApiResponse.error(
+                            "USD chiqimi uchun valyuta kursi (exchange_rate) kiritilishi shart",
+                            status=status.HTTP_400_BAD_REQUEST
+                        )
+
+                    new_uzs_equivalent = amount * exchange_rate
+                    data['uzs_equivalent'] = new_uzs_equivalent
+                    data['exchange_rate'] = exchange_rate
+                else:
+                    new_uzs_equivalent = amount
+                    data['uzs_equivalent'] = new_uzs_equivalent
+
+                # Calculate difference to check if income source still has enough
+                difference = new_uzs_equivalent - old_uzs_equivalent
+
+                # Only check if we're increasing the amount
+                if difference > 0:
+                    # Check if income source has enough available funds
+                    if expense.income_source.remaining_amount < difference:
+                        return ApiResponse.error(
+                            f"Kirim manbasida yetarli mablag' yo'q. Mavjud: {expense.income_source.remaining_amount}, Kerak: {difference}",
+                            status=status.HTTP_400_BAD_REQUEST
+                        )
+
+            # Handle changes to income_source
+            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                old_income_source = expense.income_source
+                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
+
+                # Check if new income source has enough funds
+                if new_income_source.remaining_amount < new_uzs_equivalent:
+                    return ApiResponse.error(
+                        f"Yangi kirim manbasida yetarli mablag' yo'q. Mavjud: {new_income_source.remaining_amount}, Kerak: {new_uzs_equivalent}",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Update description if expense_date changes
+            if 'expense_date' in data:
+                try:
+                    expense_date = data.get('expense_date')
+                    from datetime import datetime
+                    date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
+                    payment_month = date_obj.month
+                    payment_year = date_obj.year
+
+                    # Get month name in Uzbek
+                    month_names = {
+                        1: "Yanvar", 2: "Fevral", 3: "Mart", 4: "Aprel",
+                        5: "May", 6: "Iyun", 7: "Iyul", 8: "Avgust",
+                        9: "Sentyabr", 10: "Oktyabr", 11: "Noyabr", 12: "Dekabr"
+                    }
+                    month_name = month_names.get(payment_month)
+
+                    # Update description with new date information if it matches the pattern
+                    if expense.description and 'Kommunal to\'lov - ' in expense.description:
+                        data['description'] = f"Kommunal to'lov - {month_name} {payment_year}"
+                except (ValueError, TypeError):
+                    pass
+
+            serializer = ExpenseSerializer(expense, data=data, partial=True)
+            if serializer.is_valid():
+                updated_expense = serializer.save()
+
+                # If we changed the amount or income source, we need to update the remaining amounts
+                if 'amount' in data or 'currency' in data or 'exchange_rate' in data or 'income_source' in data:
+                    # If income source changed, update both old and new
+                    if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                        # Return funds to old income source
+                        old_income_source.remaining_amount += old_uzs_equivalent
+                        if old_income_source.remaining_amount >= old_income_source.uzs_equivalent:
+                            old_income_source.is_fully_spent = False
+                        old_income_source.save()
+
+                        # Deduct from new income source
+                        new_income_source.remaining_amount -= new_uzs_equivalent
+                        if new_income_source.remaining_amount <= 0:
+                            new_income_source.is_fully_spent = True
+                        new_income_source.save()
+                    else:
+                        # Just update current income source
+                        income_source = updated_expense.income_source
+                        income_source.remaining_amount += old_uzs_equivalent - new_uzs_equivalent
+                        if income_source.remaining_amount <= 0:
+                            income_source.is_fully_spent = True
+                        elif income_source.remaining_amount >= income_source.uzs_equivalent:
+                            income_source.is_fully_spent = False
+                        income_source.save()
+
+                # Extract payment month information
+                try:
+                    expense_date = updated_expense.expense_date
+                    payment_month = expense_date.month
+                    payment_year = expense_date.year
+
+                    # Get month name in Uzbek
+                    month_names = {
+                        1: "Yanvar", 2: "Fevral", 3: "Mart", 4: "Aprel",
+                        5: "May", 6: "Iyun", 7: "Iyul", 8: "Avgust",
+                        9: "Sentyabr", 10: "Oktyabr", 11: "Noyabr", 12: "Dekabr"
+                    }
+                    month_name = month_names.get(payment_month)
+
+                    payment_info = {
+                        'payment_month': payment_month,
+                        'payment_month_name': month_name,
+                        'payment_year': payment_year
+                    }
+                except:
+                    payment_info = None
+
+                response_data = ExpenseDetailSerializer(updated_expense).data
+                response_data['payment_info'] = payment_info
+
+                return ApiResponse.success({
+                    'expense': response_data,
+                    'message': 'Kommunal to\'lov muvaffaqiyatli yangilandi'
+                })
+
+            return ApiResponse.error(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+    @transaction.atomic
+    def delete(self, request, pk):
+        """Delete a utility payment"""
+        try:
+            branch_id = request.branch_id
+            expense = get_object_or_404(Expense, pk=pk, branch_id=branch_id, expense_type='UTILITIES')
+
+            # Store data for the response and income source update
+            expense_data = ExpenseDetailSerializer(expense).data
+            income_source = expense.income_source
+            uzs_equivalent = expense.uzs_equivalent
+
+            # Delete the expense
+            expense.delete()
+
+            # Update income source remaining amount
+            income_source.remaining_amount += uzs_equivalent
+            if income_source.remaining_amount >= income_source.uzs_equivalent:
+                income_source.is_fully_spent = False
+            income_source.save()
+
+            return ApiResponse.success({
+                'deleted_expense': expense_data,
+                'message': 'Kommunal to\'lov muvaffaqiyatli o\'chirildi'
+            })
+
+        except Exception as e:
+            return ApiResponse.error(str(e))

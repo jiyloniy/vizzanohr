@@ -219,7 +219,7 @@ class IncomeTracking(models.Model):
     income = models.ForeignKey(Income, on_delete=models.CASCADE, related_name='tracking', verbose_name="Kirim")
     expense_type = models.CharField(max_length=30, choices=EXPENSE_TYPES, verbose_name="Chiqim turi")
     amount = models.DecimalField(max_digits=15, decimal_places=2, verbose_name="Miqdor")
-    expense_date = models.DateTimeField(verbose_name="Chiqim sanasi")
+    expense_date = models.DateField(verbose_name="Chiqim sanasi")
 
     # Qo'shimcha ma'lumotlar
     expense = models.ForeignKey('Expense', on_delete=models.CASCADE, related_name='income_tracks', null=True,
@@ -308,7 +308,6 @@ class Expense(models.Model):
         ('OFFICE', 'Ofis harajatlari'),  # Ofis harajatlari
         ('HYGIENE', 'Sanitar-gigiyenik vositalar'),  # Gigiyenik vositalar
         ('IT', 'IT va internet'),  # IT va internet
-        ('DEBT_PAYMENT', 'Qarzlarni yopish'),  # Qarzlarni yopish
         ('KITCHEN_DEBT', 'Oshxona qarzi'),  # Oshxona qarzi
         ('WAREHOUSE_DEBT', 'Ombor qarzi'),  # Ombor qarzi
         ('MODEL_MATERIALS', 'Model uchun materiallar'),  # Model materiallari
@@ -340,7 +339,7 @@ class Expense(models.Model):
                                            related_name='received_expenses', verbose_name="Oluvchi xodim")
 
     # Qo'shimcha ma'lumotlar
-    expense_date = models.DateTimeField(default=timezone.now, verbose_name="Chiqim sanasi")
+    expense_date = models.DateField(verbose_name="Chiqim sanasi")
     recipient = models.CharField(max_length=200, blank=True, null=True, verbose_name="Oluvchi (xodim bo'lmasa)")
     description = models.TextField(blank=True, null=True, verbose_name="Izoh")
     reference_number = models.CharField(max_length=100, blank=True, null=True, verbose_name="Hujjat raqami")
@@ -372,7 +371,23 @@ class Expense(models.Model):
         # Order model hisobidan chiqim qilinsa
         # if self.order_model and (self.expense_type in ['SALARY', 'ADVANCE', 'TRANSPORT', 'BONUS']):
         #     self.order_model.deduct_payment(self.uzs_equivalent)
+        if not self.reference_number:
+            # Kirim turidan prefix olish
+            income_type_prefix = self.expense_type[:3].upper()
 
+            # Sanadan foydalanib reference number yaratish
+            date_str = self.expense_date.strftime('%Y%m%d')
+
+            # Shu kundagi ayni turdagi kirimlar sonini hisoblash
+
+            count = Income.objects.filter(
+                branch_id=self.branch_id,
+                income_type=self.expense_type,
+                income_date=self.expense_date,
+            ).count() + 1
+
+            # Reference number formati: [TUR_PREFIX]-[SANA]-[TARTIB]
+            self.reference_number = f"{income_type_prefix}-{date_str}-{count:04d}"
         # Avval saqlaymiz
         super().save(*args, **kwargs)
 
