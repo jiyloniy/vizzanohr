@@ -24,12 +24,6 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.views import APIView
 
-from .models import Income, Expense, AvailableFunds
-from .serializers import IncomeSerializer, IncomeDetailSerializer
-from .utils import ApiResponse
-from .authentication import PHPJWTAuthentication
-from .permissions import OnlyCeo
-
 
 class IncomeCRUDView(APIView):
     """Income CRUD operations for financial management"""
