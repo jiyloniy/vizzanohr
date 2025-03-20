@@ -11,8 +11,7 @@ from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
 from employer.models.models import Employees
-from employer.models.salary import EmployeeTransportAllowance, EmployeeLoan, EmployeeAdvance, Salary
-from oshxona.models import Income
+from employer.models.salary import EmployeeTransportAllowance, EmployeeLoan, EmployeeAdvance, Salary, Income
 
 
 class EmployeeSalaryReportView(APIView):
