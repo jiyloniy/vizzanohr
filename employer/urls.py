@@ -18,7 +18,8 @@ from employer.api.views.otk import OtkView, OtkTrendView
 from employer.api.views.package import PackageOutcomeView, PackageTrendView
 from employer.api.views.pdf import PdfForEmployees
 from employer.api.views.qrcode import AttendancePatchQrcode
-from employer.api.views.salarypayment import EmployeeSalaryReportView, EmployeePaymentSimpleView
+from employer.api.views.salarypayment import EmployeeSalaryReportView, EmployeePaymentSimpleView, \
+    EmployeeFinancialDashboardView
 from employer.api.views.texnolog import TexnologView
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, \
     EmployeeFilterView, DepartmentView, GroupView
@@ -111,5 +112,5 @@ urlpatterns = [
     path('unexpectedpymnt/<int:pk>/', UnexpectedExpenseView.as_view(), name='unexpected-expense-detail'),
     path('employees/salary-report/', EmployeeSalaryReportView.as_view(), name='employee-salary-report'),
     path('employees/salary/', EmployeePaymentSimpleView.as_view(), name='employee-salary'),
-    path('salary/dashboard/', EmployeePaymentSimpleView.as_view(), name='employee-salary'),
+    path('salary/dashboard/', EmployeeFinancialDashboardView.as_view(), name='employee-salary'),
 ]
