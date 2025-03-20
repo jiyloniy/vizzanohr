@@ -15,7 +15,7 @@ class EmployerList(APIView):
         try:
             branch_id = request.branch_id
             employees = Employees.objects.filter(branch_id=branch_id).all()
-            data = EmployeerSer2(data=employees, many=True).data
+            data = EmployeerSer2(employees, many=True).data
             return ApiResponse.success(data=data)
         except Exception as e:
             return ApiResponse.error(e)
