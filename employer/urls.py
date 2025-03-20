@@ -5,6 +5,7 @@ from employer.api.views.attandance import DepartmentVew2, AttendanceBulkCreateVi
 from employer.api.views.branchstatistik import AttendanceStatisticsView, GroupStatisticsView
 from employer.api.views.debt import MarketView, DebtView, WareHouseDebtView
 from employer.api.views.debt_analytics import KitchenDebtAnalyticsView, KitchenMarketAnalyticsView
+from employer.api.views.employeeslist import EmployerList
 from employer.api.views.employer_worked import EmployerWorkedWorksView
 from employer.api.views.incomemoney import IncomeCRUDView, AvailableFundsView, TransportExpenseView, UtilityPaymentView, \
     ExpenseListView, FoodExpenseView, OfficeExpenseView, HygieneExpenseView, ITExpenseView, KitchenDebtExpenseView, \
@@ -40,6 +41,7 @@ urlpatterns = [
     path('models/<int:pk>/', OrderModelView.as_view(), name='models-deteils'),
     path('models/<int:order_model_id>/unassigned/', UnassignedEmployeesView.as_view(), name='unassigned'),
     path('employer/', EmployeeListCreateView.as_view(), name='employer'),
+    path('employerlist/', EmployerList.as_view(), name='list'),
     path('department/', DepartmentView.as_view(), name='department'),
     path('department/<int:pk>/attendance/', DepartmentVew2.as_view(), name='employer'),
     path('department/<int:pk>/', GroupView.as_view(), name='employer'),
