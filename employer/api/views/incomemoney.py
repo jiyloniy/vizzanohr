@@ -2,7 +2,8 @@ from datetime import datetime
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Count, Sum, Q
+from django.db.models import Count, Q
+from django.db.models import Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -15,14 +16,6 @@ from employer.api.serializer.salary import IncomeSerializer, IncomeDetailSeriali
 from employer.api.serializer.tranpotchiqim import ExpenseSerializer, ExpenseDetailSerializer
 from employer.models.mdoels2 import OrderModels
 from employer.models.salary import Income, Expense, AvailableFunds, EmployeeTransportAllowance, EmployeeLoan
-
-from decimal import Decimal
-from django.db import transaction
-from django.db.models import Sum
-from django.shortcuts import get_object_or_404
-from django.utils import timezone
-from rest_framework import status
-from rest_framework.views import APIView
 
 
 class IncomeCRUDView(APIView):
@@ -443,7 +436,11 @@ class TransportExpenseView(APIView):
             #     )
 
             # Valyuta bo'yicha UZS ekvivalentini hisoblash
-            if income_currency == 'USD':
+            if  income_currency != request_currency:
+                return ApiResponse.error(
+                    'kirim va chiqim turlari bir hil bulishi kerak'
+                )
+            if request_currency == 'USD':
                 if not data.get('exchange_rate'):
                     return ApiResponse.error("USD chiqimi uchun valyuta kursi (exchange_rate) kiritilishi shart",
                                              status=status.HTTP_400_BAD_REQUEST)
