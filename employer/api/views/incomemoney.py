@@ -380,7 +380,11 @@ class AvailableFundsView(APIView):
         try:
             branh_id = request.branch_id
             all_income_count = Income.objects.filter(branch_id=branh_id).count()
+            all_income_count_usd = Income.objects.filter(branch_id=branh_id, currency='USD').count()
+            all_income_count_uzs = Income.objects.filter(branch_id=branh_id, currency='UZS').count()
             all_expence_count = Expense.objects.filter(branch_id=branh_id).count()
+            all_expence_count_usd = Expense.objects.filter(branch_id=branh_id, currency='USD').count()
+            all_expence_count_uzs = Expense.objects.filter(branch_id=branh_id, currency='UZS').count()
             funds = AvailableFunds.objects.get(branch_id=branh_id)
             data = {
                 "total_income_uzs": funds.total_income_uzs,
@@ -390,6 +394,10 @@ class AvailableFundsView(APIView):
                 "last_updated": funds.last_updated,
                 "all_income_count": all_income_count,
                 "all_expence_count": all_expence_count,
+                "all_income_count_usd": all_income_count_usd,
+                "all_income_count_uzs": all_income_count_uzs,
+                "all_expence_count_usd": all_expence_count_usd,
+                "all_expence_count_uzs": all_expence_count_uzs,
             }
             return ApiResponse.success(data)
         except AvailableFunds.DoesNotExist:
@@ -436,7 +444,7 @@ class TransportExpenseView(APIView):
             #     )
 
             # Valyuta bo'yicha UZS ekvivalentini hisoblash
-            if  income_currency != request_currency:
+            if income_currency != request_currency:
                 return ApiResponse.error(
                     'kirim va chiqim turlari bir hil bulishi kerak'
                 )
