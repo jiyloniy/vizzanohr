@@ -382,3 +382,254 @@ class EmployeeSalaryReportView(APIView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
+
+from datetime import datetime
+from decimal import Decimal
+
+from django.db.models import Sum, Q, Value, DecimalField
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+from rest_framework.views import APIView
+
+from authenticate.roles import OnlyCeo
+from authenticate.utils import PHPJWTAuthentication
+from employer.api.response import ApiResponse
+from employer.models.models import Employees
+from employer.models.salary import Salary, EmployeeAdvance, EmployeeTransportAllowance, EmployeeLoan
+from oshxona.models import Income
+
+
+class EmployeePaymentInfoView(APIView):
+    """
+    CEO uchun ishchilar moliyaviy ma'lumotlarini ko'rish.
+
+    Hodimlar haqida quyidagi ma'lumotlarni ko'rsatadi:
+    - To'lanmagan maoshlar
+    - Berilgan avanslar
+    - Transport to'lovlari
+    - Qarzlar
+    - Mavjud mablag'lar
+    """
+    permission_classes = [OnlyCeo]
+    authentication_classes = [PHPJWTAuthentication]
+
+    def get(self, request):
+        """
+        Ishchilar moliyaviy ma'lumotlarini ko'rish
+
+        Query Parametrlari:
+            - employee_id: Bitta ishchini tanlash (ixtiyoriy)
+            - department_id: Ma'lum bo'lim ishchilarini tanlash (ixtiyoriy)
+            - month: Oy raqami (1-12)
+            - year: Yil
+        """
+        try:
+            branch_id = request.branch_id
+
+            # Asosiy parametrlarni olish
+            employee_id = request.query_params.get('employee_id')
+            department_id = request.query_params.get('department_id')
+            month = int(request.query_params.get('month', timezone.now().month))
+            year = int(request.query_params.get('year', timezone.now().year))
+
+            # Sana oralig'ini aniqlash
+            start_date = datetime(year, month, 1).date()
+            if month == 12:
+                end_date = datetime(year + 1, 1, 1).date()
+            else:
+                end_date = datetime(year, month + 1, 1).date()
+
+            # Ishchilarni filtrlash
+            employee_filters = {'branch_id': branch_id, 'status': 'working'}
+
+            if employee_id:
+                employee_filters['id'] = employee_id
+
+            if department_id:
+                employee_filters['department_id'] = department_id
+
+            employees = Employees.objects.filter(**employee_filters)
+
+            # Natija uchun konteyner
+            result = []
+
+            # Jami summalar
+            total_unpaid_salary = Decimal('0')
+            total_advance = Decimal('0')
+            total_transport = Decimal('0')
+            total_loans = Decimal('0')
+            total_debt = Decimal('0')
+
+            for employee in employees:
+                # Maoshlar
+                salaries = Salary.objects.filter(
+                    employee=employee,
+                    date__gte=start_date,
+                    date__lt=end_date,
+                    paid=False
+                )
+
+                salary_total = salaries.aggregate(
+                    total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+                )['total']
+
+                # Avanslar
+                advances = EmployeeAdvance.objects.filter(
+                    employee=employee,
+                    advance_date__gte=start_date,
+                    advance_date__lt=end_date
+                )
+
+                advance_total = advances.aggregate(
+                    total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+                )['total']
+
+                # Transport to'lovlari
+                transports = EmployeeTransportAllowance.objects.filter(
+                    employee=employee,
+                    date__gte=start_date,
+                    date__lt=end_date,
+                    is_paid=False
+                )
+
+                transport_total = transports.aggregate(
+                    total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+                )['total']
+
+                # Qarzlar
+                loans = EmployeeLoan.objects.filter(
+                    employee=employee,
+                    status__in=['ACTIVE', 'PARTIALLY_PAID']
+                )
+
+                loan_total = loans.aggregate(
+                    total=Coalesce(Sum('remaining_amount'), Value(0, output_field=DecimalField()))
+                )['total']
+
+                # Jami to'lanishi kerak summa (avans ayrilgan maosh + transport)
+                net_salary = salary_total - advance_total
+                total_to_pay = net_salary + transport_total
+
+                # Xodim ma'lumotlari
+                employee_data = {
+                    'id': employee.id,
+                    'name': employee.name,
+                    'department': getattr(employee.department, 'name', '') if hasattr(employee, 'department') else '',
+                    'group': getattr(employee.group, 'name', '') if hasattr(employee, 'group') else '',
+                    'payment_type': employee.payment_type,
+                    'salary': {
+                        'total': float(salary_total),
+                        'items': [
+                            {
+                                'id': s.id,
+                                'date': s.date.strftime('%Y-%m-%d'),
+                                'amount': float(s.amount)
+                            } for s in salaries
+                        ]
+                    },
+                    'advance': {
+                        'total': float(advance_total),
+                        'items': [
+                            {
+                                'id': a.id,
+                                'date': a.advance_date.strftime('%Y-%m-%d'),
+                                'amount': float(a.amount),
+                                'description': a.description
+                            } for a in advances
+                        ]
+                    },
+                    'transport': {
+                        'total': float(transport_total),
+                        'items': [
+                            {
+                                'id': t.id,
+                                'date': t.date.strftime('%Y-%m-%d'),
+                                'amount': float(t.amount),
+                                'route': t.route
+                            } for t in transports
+                        ]
+                    },
+                    'loans': {
+                        'total': float(loan_total),
+                        'items': [
+                            {
+                                'id': l.id,
+                                'date': l.loan_date.strftime('%Y-%m-%d'),
+                                'amount': float(l.amount),
+                                'remaining': float(l.remaining_amount),
+                                'due_date': l.due_date.strftime('%Y-%m-%d') if l.due_date else None,
+                                'status': l.status
+                            } for l in loans
+                        ]
+                    },
+                    'summary': {
+                        'salary': float(salary_total),
+                        'advance': float(advance_total),
+                        'net_salary': float(net_salary),
+                        'transport': float(transport_total),
+                        'loans': float(loan_total),
+                        'total_to_pay': float(total_to_pay)
+                    }
+                }
+
+                result.append(employee_data)
+
+                # Umumiy summalarga qo'shish
+                total_unpaid_salary += salary_total
+                total_advance += advance_total
+                total_transport += transport_total
+                total_loans += loan_total
+                total_debt += total_to_pay
+
+            # Mavjud mablag'lar
+            available_incomes = Income.objects.filter(
+                branch_id=branch_id,
+                is_fully_spent=False
+            ).order_by('-income_date')
+
+            available_funds = available_incomes.aggregate(
+                total=Coalesce(Sum('remaining_amount'), Value(0, output_field=DecimalField()))
+            )['total']
+
+            # Kirish manbalari
+            income_sources = []
+            for income in available_incomes:
+                income_sources.append({
+                    'id': income.id,
+                    'reference_number': income.reference_number,
+                    'income_type': income.income_type,
+                    'amount': float(income.amount),
+                    'remaining_amount': float(income.remaining_amount),
+                    'currency': income.currency,
+                    'income_date': income.income_date.strftime('%Y-%m-%d')
+                })
+
+            return ApiResponse.success({
+                'period': {
+                    'month': month,
+                    'year': year,
+                    'start_date': start_date.strftime('%Y-%m-%d'),
+                    'end_date': end_date.strftime('%Y-%m-%d')
+                },
+                'employees': result,
+                'summary': {
+                    'total_employees': len(employees),
+                    'total_salary': float(total_unpaid_salary),
+                    'total_advance': float(total_advance),
+                    'total_transport': float(total_transport),
+                    'total_loans': float(total_loans),
+                    'total_debt': float(total_debt),
+                    'available_funds': float(available_funds),
+                    'remaining_after_payments': float(available_funds - total_debt),
+                    'funds_status': (
+                        'Yetarli' if available_funds >= total_debt else
+                        'Yetarli emas' if available_funds > 0 else
+                        'Mablag\' mavjud emas'
+                    )
+                },
+                'income_sources': income_sources
+            })
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
