@@ -668,13 +668,20 @@ class EmployeeLoan(models.Model):
         ('CANCELLED', 'Bekor qilingan')
     ]
 
+    REPAYMENT_METHODS = [
+        ('SALARY_DEDUCTION', 'Oylikdan ushlab qolish'),
+        ('CASH_PAYMENT', 'Kassaga to\'g\'ridan-to\'g\'ri to\'lash')
+    ]
+
     # Asosiy ma'lumotlar
-    employee = models.ForeignKey(Employees, on_delete=models.PROTECT, verbose_name="Xodim")
+    employee = models.ForeignKey('Employees', on_delete=models.PROTECT, verbose_name="Xodim")
     amount = models.DecimalField(max_digits=15, decimal_places=2, verbose_name="Miqdor")
     status = models.CharField(max_length=20, choices=LOAN_STATUS, default='ACTIVE', verbose_name="Holati")
+    repayment_method = models.CharField(max_length=30, choices=REPAYMENT_METHODS, default='CASH_PAYMENT',
+                                        verbose_name="Qaytarish usuli")
 
     # Bog'lanishlar
-    expense = models.OneToOneField(Expense, on_delete=models.CASCADE, related_name='employee_loan',
+    expense = models.OneToOneField('Expense', on_delete=models.CASCADE, related_name='employee_loan',
                                    verbose_name="Chiqim")
 
     # Qo'shimcha ma'lumotlar
@@ -685,7 +692,7 @@ class EmployeeLoan(models.Model):
     remaining_amount = models.DecimalField(max_digits=15, decimal_places=2, verbose_name="Qolgan miqdor")
 
     # Audit maydoni
-    created_by = models.ForeignKey(Employees, on_delete=models.PROTECT, related_name='created_loans',
+    created_by = models.ForeignKey('Employees', on_delete=models.PROTECT, related_name='created_loans',
                                    verbose_name="Yaratgan")
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -726,6 +733,15 @@ class EmployeeLoan(models.Model):
 
         return payment
 
+    def get_status_display(self):
+        status_map = {
+            'ACTIVE': 'Faol',
+            'PARTIALLY_PAID': 'Qisman to\'langan',
+            'PAID': 'To\'langan',
+            'CANCELLED': 'Bekor qilingan'
+        }
+        return status_map.get(self.status, self.status)
+
     def __str__(self):
         status_display = dict(self.LOAN_STATUS).get(self.status)
         return f"{self.employee.name} - Qarz - {self.amount} so'm - {self.paid_amount} to'langan - {status_display}"
@@ -741,9 +757,15 @@ class LoanRepayment(models.Model):
     """
     Qarz to'lovlari - xodim qarzini qaytarish uchun
     """
+    PAYMENT_TYPES = [
+        ('CASH_PAYMENT', 'Kassaga to\'g\'ridan-to\'g\'ri to\'lash'),
+        ('SALARY_DEDUCTION', 'Oylikdan ushlab qolish')
+    ]
     # Asosiy ma'lumotlar
     loan = models.ForeignKey(EmployeeLoan, on_delete=models.CASCADE, related_name='repayments', verbose_name="Qarz")
     amount = models.DecimalField(max_digits=15, decimal_places=2, verbose_name="Miqdor")
+    payment_type = models.CharField(max_length=30, choices=PAYMENT_TYPES, default='CASH_PAYMENT',
+                                    verbose_name="To'lov usuli")
 
     # Qo'shimcha ma'lumotlar
     payment_date = models.DateTimeField(verbose_name="To'lov sanasi")

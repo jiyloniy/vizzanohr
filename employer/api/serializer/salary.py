@@ -2,8 +2,9 @@ from django.db.models import Sum
 from django.utils import timezone
 from rest_framework import serializers
 
+from employer.api.serializer.employee import EmployeerSer2
 from employer.models.salary import Income, Expense, SalaryPayment, EmployeeAdvance, TransferToEmployee, \
-    TransferDistribution
+    TransferDistribution, EmployeeLoan
 
 
 class IncomeSerializer(serializers.ModelSerializer):
@@ -475,3 +476,35 @@ class TransferDistributionSerializer(serializers.ModelSerializer):
                 )
 
         return data
+
+
+class EmployeeLoanSerializer(serializers.ModelSerializer):
+    employee_details = EmployeerSer2(source='employee', read_only=True)
+    created_by_details = EmployeerSer2(source='created_by', read_only=True)
+    due_date_formatted = serializers.SerializerMethodField()
+    loan_date_formatted = serializers.SerializerMethodField()
+    status_display = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EmployeeLoan
+        fields = '__all__'
+        read_only_fields = ('paid_amount', 'remaining_amount', 'status')
+
+    def get_due_date_formatted(self, obj):
+        if obj.due_date:
+            return obj.due_date.strftime('%d.%m.%Y')
+        return None
+
+    def get_loan_date_formatted(self, obj):
+        if obj.loan_date:
+            return obj.loan_date.strftime('%d.%m.%Y')
+        return None
+
+    def get_status_display(self, obj):
+        status_map = {
+            'ACTIVE': 'Faol',
+            'PARTIALLY_PAID': 'Qisman to\'langan',
+            'PAID': 'To\'langan',
+            'CANCELLED': 'Bekor qilingan'
+        }
+        return status_map.get(obj.status, obj.status)
