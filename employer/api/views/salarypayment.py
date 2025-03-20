@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta
+from datetime import datetime
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db.models import Sum, Q, Value, DecimalField
@@ -11,7 +12,8 @@ from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
 from employer.models.models import Employees
-from employer.models.salary import EmployeeTransportAllowance, EmployeeLoan, EmployeeAdvance, Salary, Income
+from employer.models.salary import Income
+from employer.models.salary import Salary, EmployeeAdvance, EmployeeTransportAllowance, EmployeeLoan
 
 
 class EmployeeSalaryReportView(APIView):
@@ -382,22 +384,6 @@ class EmployeeSalaryReportView(APIView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
-
-
-from datetime import datetime
-from decimal import Decimal
-
-from django.db.models import Sum, Q, Value, DecimalField
-from django.db.models.functions import Coalesce
-from django.utils import timezone
-from rest_framework.views import APIView
-
-from authenticate.roles import OnlyCeo
-from authenticate.utils import PHPJWTAuthentication
-from employer.api.response import ApiResponse
-from employer.models.models import Employees
-from employer.models.salary import Salary, EmployeeAdvance, EmployeeTransportAllowance, EmployeeLoan
-from oshxona.models import Income
 
 
 class EmployeePaymentInfoView(APIView):
