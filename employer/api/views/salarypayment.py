@@ -569,3 +569,220 @@ class EmployeePaymentSimpleView(APIView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
+
+class EmployeeFinancialDashboardView(APIView):
+    """
+    CEO uchun umumiy moliyaviy statistika dashboardi
+
+    Bu view quyidagi ma'lumotlarni taqdim etadi:
+    - Tanlangan davr ichida to'langan maoshlar summasi
+    - To'lanmagan maoshlar (qarzdorlik)
+    - Berilgan avanslar
+    - Transport to'lovlari
+    - Xodimlar qarzlari
+    - Oyma-oy statistika
+    """
+    permission_classes = [OnlyCeo]
+    authentication_classes = [PHPJWTAuthentication]
+
+    def get(self, request):
+        """
+        CEO dashboardi uchun moliyaviy ma'lumotlarni olish
+
+        Query Parametrlari:
+            - year: Yil (default: joriy yil)
+            - start_month: Boshlanish oyi (1-12)
+            - end_month: Tugash oyi (1-12)
+            - department_id: Bo'lim bo'yicha filtrlash
+            - employee_status: Xodim holati (working, kicked, reserv, all)
+            - payment_type: To'lov turi (hourly, piece_work, all)
+        """
+        try:
+            branch_id = request.branch_id
+
+            # Parametrlarni olish
+            year = int(request.query_params.get('year', timezone.now().year))
+            start_month = int(request.query_params.get('start_month', 1))
+            end_month = int(request.query_params.get('end_month', 12))
+            department_id = request.query_params.get('department_id')
+            employee_status = request.query_params.get('employee_status', 'all')
+            payment_type = request.query_params.get('payment_type', 'all')
+
+            # Sana oralig'ini aniqlash
+            start_date = datetime(year, start_month, 1).date()
+            if end_month == 12:
+                end_date = datetime(year + 1, 1, 1).date()
+            else:
+                end_date = datetime(year, end_month + 1, 1).date()
+
+            # Xodimlarni filtrlash
+            employee_filters = {'branch_id': branch_id}
+
+            if department_id:
+                employee_filters['department_id'] = department_id
+
+            if employee_status != 'all':
+                employee_filters['status'] = employee_status
+
+            if payment_type != 'all':
+                employee_filters['payment_type'] = payment_type
+
+            employee_ids = Employees.objects.filter(**employee_filters).values_list('id', flat=True)
+
+            # 1. To'langan maoshlar
+            paid_salaries = SalaryPayment.objects.filter(
+                employee_id__in=employee_ids,
+                payment_date__gte=start_date,
+                payment_date__lt=end_date
+            )
+
+            total_paid_salary = paid_salaries.aggregate(
+                total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+            )['total']
+
+            # 2. To'lanmagan maoshlar (qarzdorlik)
+            unpaid_salaries = Salary.objects.filter(
+                employee_id__in=employee_ids,
+                date__lt=end_date,
+                paid=False
+            )
+
+            total_unpaid_salary = unpaid_salaries.aggregate(
+                total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+            )['total']
+
+            # 3. Berilgan avanslar
+            advances = EmployeeAdvance.objects.filter(
+                employee_id__in=employee_ids,
+                advance_date__gte=start_date,
+                advance_date__lt=end_date
+            )
+
+            total_advance = advances.aggregate(
+                total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+            )['total']
+
+            # 4. Transport to'lovlari
+            transports = EmployeeTransportAllowance.objects.filter(
+                employee_id__in=employee_ids,
+                date__gte=start_date,
+                date__lt=end_date
+            )
+
+            total_transport = transports.aggregate(
+                total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+            )['total']
+
+            # 5. Xodimlar qarzlari
+            loans = EmployeeLoan.objects.filter(
+                employee_id__in=employee_ids,
+                loan_date__gte=start_date,
+                loan_date__lt=end_date
+            )
+
+            total_loan = loans.aggregate(
+                total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+            )['total']
+
+            # 6. Qarz qoldiqlari
+            active_loans = EmployeeLoan.objects.filter(
+                employee_id__in=employee_ids,
+                status__in=['ACTIVE', 'PARTIALLY_PAID']
+            )
+
+            remaining_loan = active_loans.aggregate(
+                total=Coalesce(Sum('remaining_amount'), Value(0, output_field=DecimalField()))
+            )['total']
+
+            # 7. Oyma-oy statistika
+            monthly_stats = []
+
+            for month in range(start_month, end_month + 1):
+                month_start = datetime(year, month, 1).date()
+                if month == 12:
+                    month_end = datetime(year + 1, 1, 1).date()
+                else:
+                    month_end = datetime(year, month + 1, 1).date()
+
+                # Oylik to'langan maoshlar
+                month_paid = SalaryPayment.objects.filter(
+                    employee_id__in=employee_ids,
+                    payment_date__gte=month_start,
+                    payment_date__lt=month_end
+                ).aggregate(
+                    total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+                )['total']
+
+                # Oylik avanslar
+                month_advance = EmployeeAdvance.objects.filter(
+                    employee_id__in=employee_ids,
+                    advance_date__gte=month_start,
+                    advance_date__lt=month_end
+                ).aggregate(
+                    total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+                )['total']
+
+                # Oylik transport to'lovlari
+                month_transport = EmployeeTransportAllowance.objects.filter(
+                    employee_id__in=employee_ids,
+                    date__gte=month_start,
+                    date__lt=month_end
+                ).aggregate(
+                    total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+                )['total']
+
+                # Oylik qarzlar
+                month_loan = EmployeeLoan.objects.filter(
+                    employee_id__in=employee_ids,
+                    loan_date__gte=month_start,
+                    loan_date__lt=month_end
+                ).aggregate(
+                    total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+                )['total']
+
+                monthly_stats.append({
+                    'month': month,
+                    'month_name': month_start.strftime('%B'),
+                    'paid_salary': float(month_paid),
+                    'advance': float(month_advance),
+                    'transport': float(month_transport),
+                    'loan': float(month_loan),
+                    'total_expense': float(month_paid + month_advance + month_transport)
+                })
+
+            # 8. Xodimlar soni statistikasi
+            total_employees = len(employee_ids)
+            active_employees = Employees.objects.filter(
+                id__in=employee_ids,
+                status='working'
+            ).count()
+
+            # Natijani qaytarish
+            return ApiResponse.success({
+                'period': {
+                    'year': year,
+                    'start_month': start_month,
+                    'end_month': end_month,
+                    'start_date': start_date.strftime('%Y-%m-%d'),
+                    'end_date': (end_date - timezone.timedelta(days=1)).strftime('%Y-%m-%d')
+                },
+                'employees': {
+                    'total': total_employees,
+                    'active': active_employees,
+                    'inactive': total_employees - active_employees
+                },
+                'financial_summary': {
+                    'total_paid_salary': float(total_paid_salary),
+                    'total_unpaid_salary': float(total_unpaid_salary),
+                    'total_advance': float(total_advance),
+                    'total_transport': float(total_transport),
+                    'total_loan': float(total_loan),
+                    'remaining_loan': float(remaining_loan),
+                    'total_expenses': float(total_paid_salary + total_advance + total_transport)
+                },
+                'monthly_stats': monthly_stats
+            })
+
+        except Exception as e:
+            return ApiResponse.error(str(e))

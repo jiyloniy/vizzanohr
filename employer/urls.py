@@ -111,4 +111,5 @@ urlpatterns = [
     path('unexpectedpymnt/<int:pk>/', UnexpectedExpenseView.as_view(), name='unexpected-expense-detail'),
     path('employees/salary-report/', EmployeeSalaryReportView.as_view(), name='employee-salary-report'),
     path('employees/salary/', EmployeePaymentSimpleView.as_view(), name='employee-salary'),
+    path('salary/dashboard/', EmployeePaymentSimpleView.as_view(), name='employee-salary'),
 ]
