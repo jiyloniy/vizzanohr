@@ -512,6 +512,7 @@ class EmployeePaymentSimpleView(APIView):
                 employee_data = {
                     'id': employee.id,
                     'name': employee.name,
+                    'username': getattr(employee.user, 'username', '') if hasattr(employee, 'user') else '',
                     'status': employee.status,
                     'payment_type': employee.payment_type,
                     'department': getattr(employee.department, 'name', '') if hasattr(employee, 'department') else '',
