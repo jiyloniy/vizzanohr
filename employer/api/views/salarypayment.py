@@ -386,27 +386,45 @@ class EmployeeSalaryReportView(APIView):
             return ApiResponse.error(str(e))
 
 
-class EmployeePaymentInfoView(APIView):
-    """
-    CEO uchun ishchilar moliyaviy ma'lumotlarini ko'rish.
+from datetime import datetime
+from decimal import Decimal
 
-    Hodimlar haqida quyidagi ma'lumotlarni ko'rsatadi:
-    - To'lanmagan maoshlar
-    - Berilgan avanslar
-    - Transport to'lovlari
-    - Qarzlar
-    - Mavjud mablag'lar
+from django.db.models import Sum, Q, Value, DecimalField, Count, F
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+from rest_framework.views import APIView
+
+from authenticate.roles import OnlyCeo
+from authenticate.utils import PHPJWTAuthentication
+from employer.api.response import ApiResponse
+from employer.models.models import Employees
+from employer.models.salary import (
+    Salary, EmployeeAdvance, EmployeeTransportAllowance, Income,
+    SalaryPayment, SalaryPaymentDetail
+)
+
+
+class EmployeePaymentSimpleView(APIView):
+    """
+    CEO uchun xodimlar moliyaviy ma'lumotlarini oddiy ko'rinishda ko'rish.
+
+    Har bir xodim uchun:
+    - To'lanmagan kunlik maoshlar summasi
+    - Berilgan avans summasi
+    - Transport harajatlari
+    - To'lash kerak bo'lgan summa
     """
     permission_classes = [OnlyCeo]
     authentication_classes = [PHPJWTAuthentication]
 
     def get(self, request):
         """
-        Ishchilar moliyaviy ma'lumotlarini ko'rish
+        Xodimlar moliyaviy ma'lumotlarini ko'rish
 
         Query Parametrlari:
-            - employee_id: Bitta ishchini tanlash (ixtiyoriy)
-            - department_id: Ma'lum bo'lim ishchilarini tanlash (ixtiyoriy)
+            - department_id: Bo'lim bo'yicha filtrlash
+            - employee_status: Xodim holati (working, kicked, reserv, all)
+            - payment_type: To'lov turi (hourly, piece_work, all)
             - month: Oy raqami (1-12)
             - year: Yil
         """
@@ -414,8 +432,9 @@ class EmployeePaymentInfoView(APIView):
             branch_id = request.branch_id
 
             # Asosiy parametrlarni olish
-            employee_id = request.query_params.get('employee_id')
             department_id = request.query_params.get('department_id')
+            employee_status = request.query_params.get('employee_status', 'all')  # working, kicked, reserv, all
+            payment_type = request.query_params.get('payment_type', 'all')  # hourly, piece_work, all
             month = int(request.query_params.get('month', timezone.now().month))
             year = int(request.query_params.get('year', timezone.now().year))
 
@@ -426,37 +445,51 @@ class EmployeePaymentInfoView(APIView):
             else:
                 end_date = datetime(year, month + 1, 1).date()
 
-            # Ishchilarni filtrlash
-            employee_filters = {'branch_id': branch_id, 'status': 'working'}
-
-            if employee_id:
-                employee_filters['id'] = employee_id
+            # Xodimlarni filtrlash
+            employee_filters = {'branch_id': branch_id}
 
             if department_id:
                 employee_filters['department_id'] = department_id
 
+            if employee_status != 'all':
+                employee_filters['status'] = employee_status
+
+            if payment_type != 'all':
+                employee_filters['payment_type'] = payment_type
+
             employees = Employees.objects.filter(**employee_filters)
 
             # Natija uchun konteyner
-            result = []
+            employee_list = []
 
             # Jami summalar
-            total_unpaid_salary = Decimal('0')
+            total_salary = Decimal('0')
+            total_paid = Decimal('0')
             total_advance = Decimal('0')
             total_transport = Decimal('0')
-            total_loans = Decimal('0')
-            total_debt = Decimal('0')
+            total_to_pay = Decimal('0')
 
             for employee in employees:
-                # Maoshlar
-                salaries = Salary.objects.filter(
+                # Kunlik maoshlar jami summasi
+                daily_salaries = Salary.objects.filter(
                     employee=employee,
                     date__gte=start_date,
-                    date__lt=end_date,
-                    paid=False
+                    date__lt=end_date
                 )
 
-                salary_total = salaries.aggregate(
+                total_daily_salary = daily_salaries.aggregate(
+                    total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
+                )['total']
+
+                # To'langan maoshlar (SalaryPayment orqali)
+                paid_salaries = SalaryPayment.objects.filter(
+                    employee=employee,
+                    payment_type='SALARY',
+                    payment_date__gte=start_date,
+                    payment_date__lt=end_date
+                )
+
+                total_paid_salary = paid_salaries.aggregate(
                     total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
                 )['total']
 
@@ -472,144 +505,83 @@ class EmployeePaymentInfoView(APIView):
                 )['total']
 
                 # Transport to'lovlari
-                transports = EmployeeTransportAllowance.objects.filter(
+                transport_allowances = EmployeeTransportAllowance.objects.filter(
                     employee=employee,
                     date__gte=start_date,
                     date__lt=end_date,
                     is_paid=False
                 )
 
-                transport_total = transports.aggregate(
+                transport_total = transport_allowances.aggregate(
                     total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
                 )['total']
 
-                # Qarzlar
-                loans = EmployeeLoan.objects.filter(
-                    employee=employee,
-                    status__in=['ACTIVE', 'PARTIALLY_PAID']
-                )
-
-                loan_total = loans.aggregate(
-                    total=Coalesce(Sum('remaining_amount'), Value(0, output_field=DecimalField()))
-                )['total']
-
-                # Jami to'lanishi kerak summa (avans ayrilgan maosh + transport)
-                net_salary = salary_total - advance_total
-                total_to_pay = net_salary + transport_total
+                # To'lanishi kerak summa hisobi
+                unpaid_salary = total_daily_salary - total_paid_salary
+                net_salary = unpaid_salary - advance_total
+                payment_due = net_salary + transport_total
 
                 # Xodim ma'lumotlari
                 employee_data = {
                     'id': employee.id,
                     'name': employee.name,
-                    'department': getattr(employee.department, 'name', '') if hasattr(employee, 'department') else '',
-                    'group': getattr(employee.group, 'name', '') if hasattr(employee, 'group') else '',
+                    'status': employee.status,
                     'payment_type': employee.payment_type,
-                    'salary': {
-                        'total': float(salary_total),
-                        'items': [
-                            {
-                                'id': s.id,
-                                'date': s.date.strftime('%Y-%m-%d'),
-                                'amount': float(s.amount)
-                            } for s in salaries
-                        ]
-                    },
-                    'advance': {
-                        'total': float(advance_total),
-                        'items': [
-                            {
-                                'id': a.id,
-                                'date': a.advance_date.strftime('%Y-%m-%d'),
-                                'amount': float(a.amount),
-                                'description': a.description
-                            } for a in advances
-                        ]
-                    },
-                    'transport': {
-                        'total': float(transport_total),
-                        'items': [
-                            {
-                                'id': t.id,
-                                'date': t.date.strftime('%Y-%m-%d'),
-                                'amount': float(t.amount),
-                                'route': t.route
-                            } for t in transports
-                        ]
-                    },
-                    'loans': {
-                        'total': float(loan_total),
-                        'items': [
-                            {
-                                'id': l.id,
-                                'date': l.loan_date.strftime('%Y-%m-%d'),
-                                'amount': float(l.amount),
-                                'remaining': float(l.remaining_amount),
-                                'due_date': l.due_date.strftime('%Y-%m-%d') if l.due_date else None,
-                                'status': l.status
-                            } for l in loans
-                        ]
-                    },
-                    'summary': {
-                        'salary': float(salary_total),
-                        'advance': float(advance_total),
-                        'net_salary': float(net_salary),
-                        'transport': float(transport_total),
-                        'loans': float(loan_total),
-                        'total_to_pay': float(total_to_pay)
-                    }
+                    'department': getattr(employee.department, 'name', '') if hasattr(employee, 'department') else '',
+                    'daily_salary_total': float(total_daily_salary),
+                    'paid_salary': float(total_paid_salary),
+                    'unpaid_salary': float(unpaid_salary),
+                    'advance': float(advance_total),
+                    'transport': float(transport_total),
+                    'payment_due': float(payment_due)
                 }
 
-                result.append(employee_data)
+                employee_list.append(employee_data)
 
-                # Umumiy summalarga qo'shish
-                total_unpaid_salary += salary_total
+                # Jami summalarga qo'shish
+                total_salary += total_daily_salary
+                total_paid += total_paid_salary
                 total_advance += advance_total
                 total_transport += transport_total
-                total_loans += loan_total
-                total_debt += total_to_pay
+                total_to_pay += payment_due
 
             # Mavjud mablag'lar
             available_incomes = Income.objects.filter(
                 branch_id=branch_id,
-                is_fully_spent=False
+                remaining_amount__gt=0
             ).order_by('-income_date')
 
             available_funds = available_incomes.aggregate(
                 total=Coalesce(Sum('remaining_amount'), Value(0, output_field=DecimalField()))
             )['total']
 
-            # Kirish manbalari
+            # Mavjud mablag'lar ro'yxati (soddalashtirilgan)
             income_sources = []
             for income in available_incomes:
                 income_sources.append({
                     'id': income.id,
-                    'reference_number': income.reference_number,
-                    'income_type': income.income_type,
-                    'amount': float(income.amount),
-                    'remaining_amount': float(income.remaining_amount),
-                    'currency': income.currency,
-                    'income_date': income.income_date.strftime('%Y-%m-%d')
+                    'description': f"{getattr(income, 'reference_number', f'№{income.id}')} - {income.income_date.strftime('%d.%m.%Y')}",
+                    'amount': float(income.remaining_amount)
                 })
 
             return ApiResponse.success({
                 'period': {
                     'month': month,
                     'year': year,
-                    'start_date': start_date.strftime('%Y-%m-%d'),
-                    'end_date': end_date.strftime('%Y-%m-%d')
+                    'date_range': f"{start_date.strftime('%d.%m.%Y')} - {(end_date - timezone.timedelta(days=1)).strftime('%d.%m.%Y')}"
                 },
-                'employees': result,
+                'employees': employee_list,
                 'summary': {
-                    'total_employees': len(employees),
-                    'total_salary': float(total_unpaid_salary),
+                    'total_employees': len(employee_list),
+                    'total_daily_salary': float(total_salary),
+                    'total_paid_salary': float(total_paid),
+                    'total_unpaid_salary': float(total_salary - total_paid),
                     'total_advance': float(total_advance),
                     'total_transport': float(total_transport),
-                    'total_loans': float(total_loans),
-                    'total_debt': float(total_debt),
+                    'total_to_pay': float(total_to_pay),
                     'available_funds': float(available_funds),
-                    'remaining_after_payments': float(available_funds - total_debt),
                     'funds_status': (
-                        'Yetarli' if available_funds >= total_debt else
+                        'Yetarli' if available_funds >= total_to_pay else
                         'Yetarli emas' if available_funds > 0 else
                         'Mablag\' mavjud emas'
                     )
