@@ -629,7 +629,9 @@ class EmployeerSer(serializers.ModelSerializer):
 
 
 class EmployeerSer2(serializers.ModelSerializer):
+    username = serializers.CharField(source='user.username', read_only=True, allow_null=True)
+
     class Meta:
         model = Employees
         depth = 1
-        fields = ['id', 'name', 'user']
+        fields = ['id', 'name', 'username']
