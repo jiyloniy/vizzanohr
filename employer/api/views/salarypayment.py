@@ -1,11 +1,22 @@
+from datetime import datetime
 from datetime import timedelta
+from decimal import Decimal
 
+from django.db.models import Sum, Q, Value, DecimalField
+from django.db.models.functions import Coalesce
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.views import APIView
 
 from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
+from employer.api.response import ApiResponse
+from employer.models.models import Employees
 from employer.models.salary import EmployeeLoan
+from employer.models.salary import (
+    Salary, EmployeeAdvance, EmployeeTransportAllowance, Income,
+    SalaryPayment
+)
 
 
 class EmployeeSalaryReportView(APIView):
@@ -378,30 +389,14 @@ class EmployeeSalaryReportView(APIView):
             return ApiResponse.error(str(e))
 
 
-from datetime import datetime
-from decimal import Decimal
-
-from django.db.models import Sum, Q, Value, DecimalField
-from django.db.models.functions import Coalesce
-from django.utils import timezone
-from rest_framework.views import APIView
-
-from authenticate.roles import OnlyCeo
-from authenticate.utils import PHPJWTAuthentication
-from employer.api.response import ApiResponse
-from employer.models.models import Employees
-from employer.models.salary import (
-    Salary, EmployeeAdvance, EmployeeTransportAllowance, Income,
-    SalaryPayment
-)
-
-
 class EmployeePaymentSimpleView(APIView):
     """
     CEO uchun xodimlar moliyaviy ma'lumotlarini oddiy ko'rinishda ko'rish.
 
     Har bir xodim uchun:
-    - To'lanmagan kunlik maoshlar summasi
+    - Kunlik maoshlar summasi
+    - To'langan maosh summasi
+    - To'lanmagan maosh
     - Berilgan avans summasi
     - Transport harajatlari
     - To'lash kerak bo'lgan summa
@@ -425,8 +420,8 @@ class EmployeePaymentSimpleView(APIView):
 
             # Asosiy parametrlarni olish
             department_id = request.query_params.get('department_id')
-            employee_status = request.query_params.get('employee_status', 'all')  # working, kicked, reserv, all
-            payment_type = request.query_params.get('payment_type', 'all')  # hourly, piece_work, all
+            employee_status = request.query_params.get('employee_status', 'all')
+            payment_type = request.query_params.get('payment_type', 'all')
             month = int(request.query_params.get('month', timezone.now().month))
             year = int(request.query_params.get('year', timezone.now().year))
 
@@ -462,7 +457,7 @@ class EmployeePaymentSimpleView(APIView):
             total_to_pay = Decimal('0')
 
             for employee in employees:
-                # Kunlik maoshlar jami summasi
+                # Kunlik maoshlar jami summasi (so'mda)
                 daily_salaries = Salary.objects.filter(
                     employee=employee,
                     date__gte=start_date,
@@ -473,7 +468,7 @@ class EmployeePaymentSimpleView(APIView):
                     total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
                 )['total']
 
-                # To'langan maoshlar (SalaryPayment orqali)
+                # To'langan maoshlar (so'mda)
                 paid_salaries = SalaryPayment.objects.filter(
                     employee=employee,
                     payment_type='SALARY',
@@ -485,7 +480,7 @@ class EmployeePaymentSimpleView(APIView):
                     total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
                 )['total']
 
-                # Avanslar
+                # Avanslar (so'mda)
                 advances = EmployeeAdvance.objects.filter(
                     employee=employee,
                     advance_date__gte=start_date,
@@ -496,7 +491,7 @@ class EmployeePaymentSimpleView(APIView):
                     total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
                 )['total']
 
-                # Transport to'lovlari
+                # Transport to'lovlari (so'mda)
                 transport_allowances = EmployeeTransportAllowance.objects.filter(
                     employee=employee,
                     date__gte=start_date,
@@ -508,7 +503,7 @@ class EmployeePaymentSimpleView(APIView):
                     total=Coalesce(Sum('amount'), Value(0, output_field=DecimalField()))
                 )['total']
 
-                # To'lanishi kerak summa hisobi
+                # To'lanishi kerak summa hisobi (so'mda)
                 unpaid_salary = total_daily_salary - total_paid_salary
                 net_salary = unpaid_salary - advance_total
                 payment_due = net_salary + transport_total
@@ -537,24 +532,13 @@ class EmployeePaymentSimpleView(APIView):
                 total_transport += transport_total
                 total_to_pay += payment_due
 
-            # Mavjud mablag'lar
-            available_incomes = Income.objects.filter(
+            # Mavjud mablag'lar (so'mda)
+            available_funds = Income.objects.filter(
                 branch_id=branch_id,
                 remaining_amount__gt=0
-            ).order_by('-income_date')
-
-            available_funds = available_incomes.aggregate(
+            ).aggregate(
                 total=Coalesce(Sum('remaining_amount'), Value(0, output_field=DecimalField()))
             )['total']
-
-            # Mavjud mablag'lar ro'yxati (soddalashtirilgan)
-            income_sources = []
-            for income in available_incomes:
-                income_sources.append({
-                    'id': income.id,
-                    'description': f"{getattr(income, 'reference_number', f'№{income.id}')} - {income.income_date.strftime('%d.%m.%Y')}",
-                    'amount': float(income.remaining_amount)
-                })
 
             return ApiResponse.success({
                 'period': {
@@ -577,8 +561,7 @@ class EmployeePaymentSimpleView(APIView):
                         'Yetarli emas' if available_funds > 0 else
                         'Mablag\' mavjud emas'
                     )
-                },
-                'income_sources': income_sources
+                }
             })
 
         except Exception as e:
