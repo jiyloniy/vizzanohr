@@ -17,6 +17,7 @@ from employer.models.salary import (
     Salary, EmployeeAdvance, EmployeeTransportAllowance, Income,
     SalaryPayment
 )
+from user.models import User
 
 
 class EmployeeSalaryReportView(APIView):
@@ -455,7 +456,7 @@ class EmployeePaymentSimpleView(APIView):
             total_advance = Decimal('0')
             total_transport = Decimal('0')
             total_to_pay = Decimal('0')
-
+            users_list = User.objects.all().values_list('id', flat=True)
             for employee in employees:
                 # Kunlik maoshlar jami summasi (so'mda)
                 daily_salaries = Salary.objects.filter(
@@ -512,7 +513,8 @@ class EmployeePaymentSimpleView(APIView):
                 employee_data = {
                     'id': employee.id,
                     'name': employee.name,
-                    'username': getattr(employee.user, 'username', '') if hasattr(employee, 'user') else '',
+                    'username': employee.user.username if employee.user_id in users_list else '',
+
                     'status': employee.status,
                     'payment_type': employee.payment_type,
                     'department': getattr(employee.department, 'name', '') if hasattr(employee, 'department') else '',
