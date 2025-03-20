@@ -1,19 +1,11 @@
-from datetime import datetime
 from datetime import timedelta
-from decimal import Decimal
 
-from django.db.models import Sum, Q, Value, DecimalField
-from django.db.models.functions import Coalesce
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.views import APIView
 
 from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
-from employer.api.response import ApiResponse
-from employer.models.models import Employees
-from employer.models.salary import Income
-from employer.models.salary import Salary, EmployeeAdvance, EmployeeTransportAllowance, EmployeeLoan
+from employer.models.salary import EmployeeLoan
 
 
 class EmployeeSalaryReportView(APIView):
@@ -389,7 +381,7 @@ class EmployeeSalaryReportView(APIView):
 from datetime import datetime
 from decimal import Decimal
 
-from django.db.models import Sum, Q, Value, DecimalField, Count, F
+from django.db.models import Sum, Q, Value, DecimalField
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.views import APIView
@@ -400,7 +392,7 @@ from employer.api.response import ApiResponse
 from employer.models.models import Employees
 from employer.models.salary import (
     Salary, EmployeeAdvance, EmployeeTransportAllowance, Income,
-    SalaryPayment, SalaryPaymentDetail
+    SalaryPayment
 )
 
 
