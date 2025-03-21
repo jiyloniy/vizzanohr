@@ -2,7 +2,8 @@ from django.urls import path
 
 from employer.api.views.transport import YearsListView, MonthCreateView, ByYearDeteil, TransporConnectMonth, \
     TransportAttendanceView, TransportAttendanceDetailView, TransportCRUDView, TransportPaymentCreateView, \
-    MonthCloseView, TransportAnnualStatisticsView, TransportMonthlyStatisticsView, TransportTrendsView
+    MonthCloseView, TransportAnnualStatisticsView, TransportMonthlyStatisticsView, TransportTrendsView, \
+    TransportQRCodeAttendanceView
 
 urlpatterns = [
     path('years/', YearsListView.as_view(), name='employer-years-list'),
@@ -15,8 +16,6 @@ urlpatterns = [
     path('transport/', TransportCRUDView.as_view(), name='transport-list-create'),
     path('transport/<int:pk>/', TransportCRUDView.as_view(), name='transport-detail'),
     path('transport/payment/create/', TransportPaymentCreateView.as_view(), name='transport-payment-create'),
-    # path('transport/payment/{id}/update/', TransportPaymentCreateView.as_view(), name='transport-payment-create'),
-    # path('transport/payment/{id}/delete/', TransportPaymentCreateView.as_view(), name='transport-payment-create'),
 
     # Oy boshqarish API
     path('month/<int:pk>/toggle-close/', MonthCloseView.as_view(), name='month-toggle-close'),
@@ -28,5 +27,6 @@ urlpatterns = [
     path('transport/statistics/monthly/<int:month_id>/', TransportMonthlyStatisticsView.as_view(),
          name='transport-monthly-statistics'),
     path('transport/statistics/trends/', TransportTrendsView.as_view(), name='transport-trends'),
+    path('transport/attendance/qrcode/', TransportQRCodeAttendanceView.as_view())
 
 ]

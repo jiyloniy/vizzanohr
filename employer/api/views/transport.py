@@ -711,8 +711,6 @@ class TransportPaymentCreateView(BaseTransportView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
-
-
             serializer = TransportPaymentSerializer(data=data)
             if serializer.is_valid():
                 payment = serializer.save()
@@ -729,7 +727,6 @@ class TransportPaymentCreateView(BaseTransportView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
-
 
 
 class MonthCloseView(BaseTransportView):
@@ -1359,4 +1356,162 @@ class TransportTrendsView(BaseTransportView2):
             return ApiResponse.success(result)
 
         except Exception as e:
+            return ApiResponse.error(str(e))
+
+
+class TransportQRCodeAttendanceView(APIView):
+    """
+    Transport haydovchilari uchun QR kod orqali davomat qilish.
+    Haydovchi QR kodni skanerlasa, usha kunga davomat qilib qo'yiladi.
+    """
+    permission_classes = [TransportRole]
+    authentication_classes = [PHPJWTAuthentication]
+
+    @transaction.atomic
+    def patch(self, request):
+        """
+        QR kod orqali davomat qilish.
+
+        Kerakli ma'lumotlar:
+        - transport_id: Transport ID raqami
+        - date: Sana (agar yuborilmasa joriy kun olinadi)
+        """
+        try:
+            # Ma'lumotlarni olish
+            data = request.data.copy()
+            transport_id = data.get('transport_id')
+
+            if not transport_id:
+                return ApiResponse.error(
+                    "Transport ID raqami talab qilinadi",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Transportni tekshirish
+            transport = get_object_or_404(Transport, pk=transport_id)
+
+            # Filial tekshirish
+            if transport.branch_id != request.branch_id:
+                return ApiResponse.error(
+                    "Bu transport sizning filialingizga tegishli emas",
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            # Aktiv ekanligini tekshirish
+            if not transport.is_active:
+                return ApiResponse.error(
+                    "Bu transport aktiv emas",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Sanani olish (agar yuborilmasa bugungi sana)
+            attendance_date = data.get('date')
+            if attendance_date:
+                try:
+                    attendance_date = timezone.datetime.strptime(attendance_date, '%Y-%m-%d').date()
+                except ValueError:
+                    return ApiResponse.error(
+                        "Noto'g'ri sana formati. YYYY-MM-DD formatida kiriting",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+            else:
+                attendance_date = timezone.now().date()
+
+            # Joriy oyni olish
+            current_month = attendance_date.month
+            current_year = attendance_date.year
+
+            # Ushbu transport uchun joriy oy ma'lumotlarini olish
+            try:
+                month = Month.objects.get(
+                    year=current_year,
+                    month=current_month,
+                    branch=transport.branch
+                )
+            except Month.DoesNotExist:
+                # Agar oy yaratilmagan bo'lsa, xato qaytarish
+                return ApiResponse.error(
+                    f"{current_year} yil {current_month}-oyi uchun ma'lumotlar mavjud emas",
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            # Agar oy yopilgan bo'lsa, davomat qilib bo'lmaydi
+            if month.is_closed:
+                return ApiResponse.error(
+                    "Yopilgan oyga davomat qilib bo'lmaydi",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Transport uchun joriy oy ma'lumotlarini olish
+            try:
+                transport_monthly = TransportMonthly.objects.get(
+                    transport=transport,
+                    month=month
+                )
+            except TransportMonthly.DoesNotExist:
+                # Agar transport bu oyga biriktirilmagan bo'lsa, xato qaytarish
+                return ApiResponse.error(
+                    f"Bu transport ({transport.driver_name}) {current_year} yil {current_month}-oyiga biriktirilmagan",
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            # Agar transport bu oyda aktiv bo'lmasa
+            if not transport_monthly.is_active:
+                return ApiResponse.error(
+                    f"Bu transport ({transport.driver_name}) {current_year} yil {current_month}-oyida aktiv emas",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Mavjud davomatni tekshirish
+            try:
+                attendance = TransportAttendance.objects.get(
+                    transport_monthly=transport_monthly,
+                    date=attendance_date
+                )
+
+                # Agar davomat allaqachon mavjud bo'lsa, haydovchini keldi deb belgilash
+                if not attendance.is_present:
+                    attendance.is_present = True
+                    attendance.checked_by = request.user.employee if hasattr(request.user, 'employee') else None
+                    attendance.save()
+                    transport_monthly.update_totals()
+
+                message = "Davomat muvaffaqiyatli yangilandi"
+                status_code = status.HTTP_200_OK
+            except TransportAttendance.DoesNotExist:
+                # Agar davomat mavjud bo'lmasa, yangi davomat yaratish
+                attendance = TransportAttendance.objects.create(
+                    transport_monthly=transport_monthly,
+                    date=attendance_date,
+                    is_present=True,
+                    fuel_amount=0,  # Benzin miqdorini 0 qilib boshlash
+                    checked_by=request.user.employee if hasattr(request.user, 'employee') else None
+                )
+                transport_monthly.update_totals()
+
+                message = "Yangi davomat muvaffaqiyatli yaratildi"
+                status_code = status.HTTP_201_CREATED
+
+            # Natijani qaytarish
+            result = {
+                "id": attendance.id,
+                "driver_name": transport.driver_name,
+                "date": attendance_date,
+                "is_present": attendance.is_present,
+                "fuel_amount": attendance.fuel_amount,
+                "month": {
+                    "id": month.id,
+                    "year": month.year,
+                    "month": month.month,
+                    "month_name": dict(Month.MONTH_CHOICES).get(month.month),
+                }
+            }
+
+            return ApiResponse.success(result, message=message, status=status_code)
+
+        except ValueError as e:
+            return ApiResponse.error(str(e), status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
             return ApiResponse.error(str(e))
