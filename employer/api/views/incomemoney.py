@@ -872,7 +872,7 @@ class UtilityPaymentView(APIView):
             expense_serializer = ExpenseSerializer(data=expense_data)
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
-
+                income_source.update_remaining_amount()
                 # Prepare response data with payment month info
                 response_data = expense_serializer.data
                 response_data['payment_info'] = {
@@ -1241,7 +1241,7 @@ class FoodExpenseView(APIView):
             expense_serializer = ExpenseSerializer(data=expense_data)
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
-
+                income_source.update_remaining_amount()
                 # Prepare response data with payment month info
                 response_data = expense_serializer.data
                 response_data['payment_info'] = {
@@ -1591,7 +1591,7 @@ class OfficeExpenseView(APIView):
             expense_serializer = ExpenseSerializer(data=expense_data)
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
-
+                income_source.update_remaining_amount()
                 # Prepare response data with payment month info
                 response_data = expense_serializer.data
                 response_data['payment_info'] = {
