@@ -231,12 +231,12 @@ class AttendanceCreateValidator:
 
                 print(check_in_dt)
                 # Kelajik vaqtni tekshirish
-                if check_in_dt > current_time:
-                    raise ValidationError({
-                        'detail': "Kelajik vaqt uchun davomat kiritib bo'lmaydi",
-                        'employee': item['employee'],
-                        'check_in': item['check_in']
-                    })
+                # if check_in_dt > current_time:
+                #     raise ValidationError({
+                #         'detail': "Kelajik vaqt uchun davomat kiritib bo'lmaydi",
+                #         'employee': item['employee'],
+                #         'check_in': item['check_in']
+                #     })
 
                 # Check out vaqtini tekshirish
 
