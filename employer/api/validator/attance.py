@@ -411,11 +411,11 @@ class AttendancePatchValidator:
                 })
 
             # Kelajak vaqt tekshirish
-            if check_in.date() > current_time:
-                self.errors.append({
-                    'field': 'check_in',
-                    'detail': "Kirish vaqti kelajak vaqt bo'lishi mumkin emas"
-                })
+            # if check_in.date() > current_time:
+            #     self.errors.append({
+            #         'field': 'check_in',
+            #         'detail': "Kirish vaqti kelajak vaqt bo'lishi mumkin emas"
+            #     })
 
             dept_start_time = datetime.combine(attendance_date, self.department.start_time)
             if check_in < dept_start_time:

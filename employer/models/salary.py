@@ -891,14 +891,6 @@ class ExpensecHistory(models.Model):
         ordering = ['-action_date']
 
 
-from django.db import models
-from django.db.models import Sum
-from django.utils import timezone
-
-from employer.models.mdoels2 import OrderModels
-from employer.models.models import Branch, Employees
-
-
 class OrderModelBalance(models.Model):
     """
     OrderModel uchun balans hisobi - har bir model bo'yicha ajratilgan pul va qolgan mablag'

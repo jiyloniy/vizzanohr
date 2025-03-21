@@ -47,8 +47,8 @@ class IncomeSerializer(serializers.ModelSerializer):
         """
         # Kirim sanasi kelajakda bo'lmasligi kerak
         print(data['income_date'])
-        if 'income_date' in data and data['income_date'] > timezone.now().date():
-            raise serializers.ValidationError("Kirim sanasi kelajakda bo'lishi mumkin emas.")
+        # if 'income_date' in data and data['income_date'] > timezone.now().date():
+        #     raise serializers.ValidationError("Kirim sanasi kelajakda bo'lishi mumkin emas.")
         print('birnima')
         # Manfiy summa bo'lmasligi kerak
         if 'amount' in data and data['amount'] <= 0:

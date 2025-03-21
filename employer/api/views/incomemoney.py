@@ -1931,6 +1931,7 @@ class OfficeExpenseView(APIView):
         # Return available amount
         return income_source.amount - total_expenses
 
+
 class HygieneExpenseView(APIView):
     """Hygiene expense operations (sanitar-gigiyenik vositalar uchun harajatlar)"""
     permission_classes = [OnlyCeo]
@@ -4629,6 +4630,8 @@ class OtherExpenseView(APIView):
 
         # Return available amount
         return income_source.amount - total_expenses
+
+
 class ExpenseListView(APIView):
     """Chiqimlar ro'yxatini statistikalar bilan olish"""
     permission_classes = [OnlyCeo]
