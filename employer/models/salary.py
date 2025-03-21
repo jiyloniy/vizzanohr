@@ -889,3 +889,136 @@ class ExpensecHistory(models.Model):
         verbose_name = 'Chiqim tarixi'
         verbose_name_plural = 'Chiqim tarixi'
         ordering = ['-action_date']
+
+
+from django.db import models
+from django.db.models import Sum
+from django.utils import timezone
+
+from employer.models.mdoels2 import OrderModels
+from employer.models.models import Branch, Employees
+
+
+class OrderModelBalance(models.Model):
+    """
+    OrderModel uchun balans hisobi - har bir model bo'yicha ajratilgan pul va qolgan mablag'
+    """
+    order_model = models.OneToOneField(OrderModels, on_delete=models.CASCADE, related_name='balance',
+                                       verbose_name="Buyurtma modeli")
+    initial_budget = models.DecimalField(max_digits=15, decimal_places=2, verbose_name="Boshlang'ich budjet")
+    remaining_balance = models.DecimalField(max_digits=15, decimal_places=2, verbose_name="Qolgan balans")
+    last_updated = models.DateTimeField(auto_now=True, verbose_name="Oxirgi yangilanish")
+
+    def __str__(self):
+        return f"{self.order_model} - Qolgan: {self.remaining_balance} so'm"
+
+    def save(self, *args, **kwargs):
+        # Yangi yozuv uchun
+        if not self.pk:
+            # OrderModel rasxodidan boshlang'ich budjetni hisoblaymiz
+            self.initial_budget = self.order_model.rasxod * self.order_model.order.quantity
+            self.remaining_balance = self.initial_budget
+
+        super().save(*args, **kwargs)
+
+    def update_balance(self):
+        """Balansni yangilash - barcha xarajatlarni hisobga olgan holda"""
+        total_expenses = OrderModelSalaryPayment.objects.filter(
+            order_model=self.order_model
+        ).aggregate(total=Sum('amount'))['total'] or 0
+
+        self.remaining_balance = self.initial_budget - total_expenses
+        self.save(update_fields=['remaining_balance'])
+
+    class Meta:
+        db_table = 'order_model_balances'
+        verbose_name = 'Buyurtma model balansi'
+        verbose_name_plural = 'Buyurtma model balanslari'
+
+
+class OrderModelSalaryPayment(models.Model):
+    """
+    OrderModel hisobidan maosh va avans to'lovlari
+    """
+    PAYMENT_TYPES = [
+        ('SALARY', 'Maosh'),
+        ('ADVANCE', 'Avans'),
+    ]
+
+    order_model = models.ForeignKey(OrderModels, on_delete=models.CASCADE, related_name='salary_payments',
+                                    verbose_name="Buyurtma modeli")
+    payment_type = models.CharField(max_length=20, choices=PAYMENT_TYPES, verbose_name="To'lov turi")
+    amount = models.DecimalField(max_digits=15, decimal_places=2, verbose_name="Miqdor")
+    payment_date = models.DateField(verbose_name="To'lov sanasi")
+
+    # Bog'lanishlar
+    expense = models.ForeignKey('Expense', on_delete=models.CASCADE, related_name='model_salary_payments',
+                                verbose_name="Asosiy xarajat")
+    employee = models.ForeignKey(Employees, on_delete=models.PROTECT,
+                                 verbose_name="Xodim")
+
+    # Qo'shimcha ma'lumotlar
+    description = models.TextField(blank=True, null=True, verbose_name="Izoh")
+
+    # Audit maydoni
+    created_by = models.ForeignKey(Employees, on_delete=models.PROTECT, related_name='created_model_payments',
+                                   verbose_name="Yaratgan")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        # Modelda yetarli mablag' borligini tekshirish
+        if not self.pk:  # Yangi yozuv uchun
+            # Order model balansini olish
+            balance, created = OrderModelBalance.objects.get_or_create(
+                order_model=self.order_model,
+                defaults={
+                    'initial_budget': self.order_model.rasxod * self.order_model.order.quantity,
+                    'remaining_balance': self.order_model.rasxod * self.order_model.order.quantity
+                }
+            )
+
+            # Mablag' yetarli emasligini tekshirish
+            if balance.remaining_balance < self.amount:
+                raise ValueError(
+                    f"Modelda yetarli mablag' yo'q: Mavjud {balance.remaining_balance}, Kerak {self.amount}")
+
+        # Yozuvni saqlash
+        super().save(*args, **kwargs)
+
+        # Modelning balansini yangilash
+        balance = OrderModelBalance.objects.get(order_model=self.order_model)
+        balance.update_balance()
+
+    def __str__(self):
+        payment_type_display = dict(self.PAYMENT_TYPES).get(self.payment_type)
+        return f"{self.order_model} - {self.employee.name} - {payment_type_display} - {self.amount} so'm"
+
+    class Meta:
+        db_table = 'order_model_salary_payments'
+        verbose_name = 'Model maosh/avans to\'lovi'
+        verbose_name_plural = 'Model maosh/avans to\'lovlari'
+        ordering = ['-payment_date']
+
+
+# Expense modelida maosh/avans saqlanganda OrderModelSalaryPayment yaratish uchun
+def salary_expense_post_save(sender, instance, created, **kwargs):
+    """
+    Maosh/avans xarajati saqlangandan keyin ishga tushuvchi funksiya
+    Order model hisobidan to'lov qo'shish
+    """
+    if created and instance.order_model and instance.expense_type in ['SALARY', 'ADVANCE']:
+        # Agar yangi maosh/avans xarajati yaratilgan bo'lsa va u model bilan bog'langan bo'lsa
+        OrderModelSalaryPayment.objects.create(
+            order_model=instance.order_model,
+            payment_type=instance.expense_type,
+            amount=instance.amount,
+            payment_date=instance.expense_date,
+            expense=instance,
+            employee=instance.recipient_employee,
+            description=instance.description,
+            created_by=instance.created_by
+        )
+
+# Expense modeli bilan boglanish signal orqali
+# models.signals.post_save.connect(salary_expense_post_save, sender=Expense)

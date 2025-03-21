@@ -763,9 +763,10 @@ class UtilityPaymentView(APIView):
             data = request.data.copy()
             data['branch'] = request.branch_id
             data['created_by'] = request.user.employee.id
+            data['expense_type'] = 'UTILITIES'  # Force expense type to UTILITIES
 
             # Validate required fields
-            required_fields = ['expense_type', 'income_source', 'amount', 'recipient', 'expense_date']
+            required_fields = ['income_source', 'amount', 'recipient', 'expense_date']
             for field in required_fields:
                 if not data.get(field):
                     return ApiResponse.error(f"{field} maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
@@ -774,34 +775,39 @@ class UtilityPaymentView(APIView):
             income_source_id = data.get('income_source')
             income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
 
-            amount = Decimal(str(data.get('amount', 0)))
-            # Valyutani income manbasidan olish
+            # Get income source currency and ensure expense currency matches
             income_currency = income_source.currency
-            request_currency = data.get('currency', income_currency)
 
-            # Kirim valyutasi va chiqim valyutasi mos kelishini tekshirish
-            if request_currency != income_currency:
-                return ApiResponse.error(
-                    f"Chiqim valyutasi ({request_currency}) kirim valyutasi ({income_currency}) bilan mos kelishi kerak",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            # Set expense currency to match income currency
+            data['currency'] = income_currency
 
-            # Valyuta bo'yicha UZS ekvivalentini hisoblash
+            # Parse amount as Decimal
+            try:
+                amount = Decimal(str(data.get('amount', 0)))
+                if amount <= 0:
+                    return ApiResponse.error("To'lov miqdori noldan katta bo'lishi kerak",
+                                             status=status.HTTP_400_BAD_REQUEST)
+            except (ValueError, InvalidOperation):
+                return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Calculate UZS equivalent based on currency
             if income_currency == 'USD':
+                # For USD, exchange rate is required
                 if not data.get('exchange_rate'):
                     return ApiResponse.error("USD to'lovi uchun valyuta kursi kiritilishi shart",
                                              status=status.HTTP_400_BAD_REQUEST)
 
-                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
-                uzs_equivalent = amount * exchange_rate
+                try:
+                    exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                    if exchange_rate <= 0:
+                        return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                    uzs_equivalent = amount * exchange_rate
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri valyuta kursi formati", status=status.HTTP_400_BAD_REQUEST)
 
-                # Income source'dagi mavjud USD mablag'larni tekshirish
-                total_usd_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='USD'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_usd = income_source.amount - total_usd_expenses
+                # Check if there's enough USD available in the income source
+                available_usd = self._get_available_funds(income_source, 'USD')
 
                 if available_usd < amount:
                     return ApiResponse.error(
@@ -809,16 +815,12 @@ class UtilityPaymentView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
-                # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
+                # For UZS, amount is used directly as UZS equivalent
                 uzs_equivalent = amount
+                exchange_rate = None
 
-                # UZS kirim uchun UZS xarajatlarni tekshirish
-                total_uzs_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='UZS'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_uzs = income_source.amount - total_uzs_expenses
+                # Check if there's enough UZS available in the income source
+                available_uzs = self._get_available_funds(income_source, 'UZS')
 
                 if available_uzs < amount:
                     return ApiResponse.error(
@@ -826,10 +828,9 @@ class UtilityPaymentView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Get month and year from expense_date
+            # Get month and year from expense_date for the description
             try:
                 expense_date = data.get('expense_date')
-                from datetime import datetime
                 date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
                 payment_month = date_obj.month
                 payment_year = date_obj.year
@@ -846,23 +847,23 @@ class UtilityPaymentView(APIView):
                 return ApiResponse.error("To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
                                          status=status.HTTP_400_BAD_REQUEST)
 
-            # Create expense
+            # Create expense data
             expense_data = {
                 'expense_type': 'UTILITIES',
                 'amount': amount,
-                'currency': income_currency,  # Kirim valyutasini ishlatamiz
+                'currency': income_currency,
                 'uzs_equivalent': uzs_equivalent,
                 'branch': request.branch_id,
                 'income_source': income_source_id,
                 'recipient': data.get('recipient'),
-                'recipient_employee': data.get('recipient_employee', None),
+                'recipient_employee': data.get('recipient_employee'),
                 'expense_date': expense_date,
                 'description': data.get('description') or f"Kommunal to'lov - {month_name} {payment_year}",
                 'created_by': request.user.employee.id
             }
 
             # Add exchange rate if USD
-            if income_currency == 'USD':
+            if income_currency == 'USD' and exchange_rate is not None:
                 expense_data['exchange_rate'] = exchange_rate
 
             # Add reference number if provided
@@ -872,7 +873,10 @@ class UtilityPaymentView(APIView):
             expense_serializer = ExpenseSerializer(data=expense_data)
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
+
+                # Update income source remaining amount
                 income_source.update_remaining_amount()
+
                 # Prepare response data with payment month info
                 response_data = expense_serializer.data
                 response_data['payment_info'] = {
@@ -908,29 +912,55 @@ class UtilityPaymentView(APIView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
-            # Valyutani o'zgartirish mumkin emas - kirim valyutasi bilan mos kelishi kerak
-            # if 'currency' in data and data.get('currency') != expense.income_source.currency:
-            #     return ApiResponse.error(
-            #         f"Chiqim valyutasi ({data.get('currency')}) kirim valyutasi ({expense.income_source.currency}) bilan mos kelishi kerak",
-            #         status=status.HTTP_400_BAD_REQUEST
-            #     )
+            # Prevent currency change - currency must match income source
+            if 'currency' in data:
+                del data['currency']  # Remove currency from data to prevent change
 
-            # Eski qiymatlarni saqlash
+            # Store original values for comparison
             old_amount = expense.amount
-            old_uzs_equivalent = expense.uzs_equivalent
-            new_amount = Decimal(str(data.get('amount', old_amount)))
-            new_uzs_equivalent = old_uzs_equivalent
+            old_income_source = expense.income_source
+            old_currency = expense.currency
 
-            # Agar amount yoki exchange_rate o'zgargan bo'lsa, yangi qiymatlarni hisoblash
+            # Handle amount change
+            new_amount = None
+            if 'amount' in data:
+                try:
+                    new_amount = Decimal(str(data.get('amount', 0)))
+                    if new_amount <= 0:
+                        return ApiResponse.error("To'lov miqdori noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Handle new income source if changed
+            new_income_source = None
+            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
+
+                # Check if the new income source has the same currency as the expense
+                if new_income_source.currency != old_currency:
+                    return ApiResponse.error(
+                        f"Yangi kirim manbasi valyutasi ({new_income_source.currency}) chiqim valyutasi ({old_currency}) bilan mos kelishi kerak",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Calculate new UZS equivalent if amount or exchange_rate changes
             if 'amount' in data or 'exchange_rate' in data:
-                # Valyutani tekshirish
-                currency = expense.currency
+                current_amount = new_amount if new_amount is not None else old_amount
+                current_income_source = new_income_source if new_income_source is not None else old_income_source
 
-                if currency == 'USD':
-                    # USD chiqim uchun exchange_rate kerak
+                if old_currency == 'USD':
+                    # For USD, update exchange rate if provided
                     exchange_rate = None
                     if 'exchange_rate' in data:
-                        exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                        try:
+                            exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                            if exchange_rate <= 0:
+                                return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                         status=status.HTTP_400_BAD_REQUEST)
+                        except (ValueError, InvalidOperation):
+                            return ApiResponse.error("Noto'g'ri valyuta kursi formati",
+                                                     status=status.HTTP_400_BAD_REQUEST)
                     elif expense.exchange_rate:
                         exchange_rate = expense.exchange_rate
                     else:
@@ -939,21 +969,15 @@ class UtilityPaymentView(APIView):
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
-                    new_uzs_equivalent = new_amount * exchange_rate
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    data['uzs_equivalent'] = current_amount * exchange_rate
                     data['exchange_rate'] = exchange_rate
 
-                    # Yetarli USD bor-yo'qligini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud USD mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_usd_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='USD'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_usd = expense.income_source.amount - total_usd_expenses
+                        available_usd = self._get_available_funds(current_income_source, 'USD', expense.id)
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
@@ -961,21 +985,15 @@ class UtilityPaymentView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
-                    # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
-                    new_uzs_equivalent = new_amount
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    # For UZS, amount is used directly as UZS equivalent
+                    data['uzs_equivalent'] = current_amount
 
-                    # UZS qoldig'ini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud UZS mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_uzs_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='UZS'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_uzs = expense.income_source.amount - total_uzs_expenses
+                        available_uzs = self._get_available_funds(current_income_source, 'UZS', expense.id)
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
@@ -983,43 +1001,19 @@ class UtilityPaymentView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
-            # Income source o'zgartirish bilan bog'liq tekshirishlar
-            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                old_income_source = expense.income_source
-                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
-
-                # Yangi income source valyutasi mos kelishini tekshirish
-                if new_income_source.currency != expense.currency:
-                    return ApiResponse.error(
-                        f"Yangi kirim manbasi valyutasi ({new_income_source.currency}) chiqim valyutasi ({expense.currency}) bilan mos kelishi kerak",
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
-                # Yangi income source'da yetarli mablag' bor-yo'qligini tekshirish
-                if expense.currency == 'USD':
-                    # USD chiqimi uchun
-                    total_usd_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='USD'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_usd = new_income_source.amount - total_usd_expenses
-
-                    if available_usd < new_amount:
+            # Handle income source change without amount change
+            if new_income_source and 'amount' not in data:
+                # Check if there's enough funds in the new income source
+                if old_currency == 'USD':
+                    available_usd = self._get_available_funds(new_income_source, 'USD')
+                    if available_usd < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
-                    # UZS chiqimi uchun - Xato: Noto'g'ri usul bilan tekshirilayotgan edi
-                    total_uzs_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='UZS'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_uzs = new_income_source.amount - total_uzs_expenses
-
-                    if available_uzs < new_amount:
+                    available_uzs = self._get_available_funds(new_income_source, 'UZS')
+                    if available_uzs < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
@@ -1029,7 +1023,6 @@ class UtilityPaymentView(APIView):
             if 'expense_date' in data:
                 try:
                     expense_date = data.get('expense_date')
-                    from datetime import datetime
                     date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
                     payment_month = date_obj.month
                     payment_year = date_obj.year
@@ -1046,23 +1039,24 @@ class UtilityPaymentView(APIView):
                     if expense.description and 'Kommunal to\'lov - ' in expense.description:
                         data['description'] = f"Kommunal to'lov - {month_name} {payment_year}"
                 except (ValueError, TypeError):
-                    pass
+                    return ApiResponse.error(
+                        "To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
 
+            # Update expense
             serializer = ExpenseSerializer(expense, data=data, partial=True)
             if serializer.is_valid():
                 updated_expense = serializer.save()
 
-                # Amount, income source o'zgargan bo'lsa, qoldiqlarni yangilash
-                if 'amount' in data or 'exchange_rate' in data or 'income_source' in data:
-                    if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                        # Eski va yangi income source'larni yangilash
-                        old_income_source.update_remaining_amount()
-                        new_income_source.update_remaining_amount()
-                    else:
-                        # Faqat joriy income source'ni yangilash
-                        updated_expense.income_source.update_remaining_amount()
+                # Update income source remaining amounts
+                if new_income_source:
+                    old_income_source.update_remaining_amount()
+                    new_income_source.update_remaining_amount()
+                else:
+                    updated_expense.income_source.update_remaining_amount()
 
-                # Extract payment month information
+                # Extract payment month information for response
                 try:
                     expense_date = updated_expense.expense_date
                     payment_month = expense_date.month
@@ -1081,7 +1075,7 @@ class UtilityPaymentView(APIView):
                         'payment_month_name': month_name,
                         'payment_year': payment_year
                     }
-                except:
+                except Exception:
                     payment_info = None
 
                 response_data = ExpenseDetailSerializer(updated_expense).data
@@ -1108,14 +1102,10 @@ class UtilityPaymentView(APIView):
             expense_data = ExpenseDetailSerializer(expense).data
             income_source = expense.income_source
 
-            # O'chirish uchun quyidagi ma'lumotlarni saqlab olish
-            currency = expense.currency
-            amount = expense.amount
-
             # Delete the expense
             expense.delete()
 
-            # Income source qoldig'ini yangilash
+            # Update income source remaining amount
             income_source.update_remaining_amount()
 
             return ApiResponse.success({
@@ -1125,6 +1115,39 @@ class UtilityPaymentView(APIView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
+    def _get_available_funds(self, income_source, currency, exclude_expense_id=None):
+        """
+        Helper method to calculate available funds for an income source
+
+        Args:
+            income_source: Income source model instance
+            currency: Currency to check ('USD' or 'UZS')
+            exclude_expense_id: Optional ID of expense to exclude from calculation (for updates)
+
+        Returns:
+            Decimal: Available amount in the specified currency
+        """
+        # Build base query
+        expenses_query = Expense.objects.filter(
+            income_source=income_source,
+            currency=currency
+        )
+
+        # Exclude current expense if updating
+        if exclude_expense_id:
+            expenses_query = expenses_query.exclude(id=exclude_expense_id)
+
+        # Get total expenses
+        total_expenses = expenses_query.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        # Calculate available amount
+        if income_source.currency != currency:
+            # If currencies don't match, no funds are available
+            return Decimal('0')
+
+        # Return available amount
+        return income_source.amount - total_expenses
 
 
 class FoodExpenseView(APIView):
@@ -1151,27 +1174,39 @@ class FoodExpenseView(APIView):
             income_source_id = data.get('income_source')
             income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
 
-            amount = Decimal(str(data.get('amount', 0)))
-            # Valyutani income manbasidan olish
+            # Get income source currency and ensure expense currency matches
             income_currency = income_source.currency
-            request_currency = data.get('currency', income_currency)
 
-            # Valyuta bo'yicha UZS ekvivalentini hisoblash
-            if request_currency == 'USD':
+            # Set expense currency to match income currency
+            data['currency'] = income_currency
+
+            # Parse amount as Decimal
+            try:
+                amount = Decimal(str(data.get('amount', 0)))
+                if amount <= 0:
+                    return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                             status=status.HTTP_400_BAD_REQUEST)
+            except (ValueError, InvalidOperation):
+                return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Calculate UZS equivalent based on currency
+            if income_currency == 'USD':
+                # For USD, exchange rate is required
                 if not data.get('exchange_rate'):
                     return ApiResponse.error("USD to'lovi uchun valyuta kursi kiritilishi shart",
                                              status=status.HTTP_400_BAD_REQUEST)
 
-                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
-                uzs_equivalent = amount * exchange_rate
+                try:
+                    exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                    if exchange_rate <= 0:
+                        return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                    uzs_equivalent = amount * exchange_rate
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri valyuta kursi formati", status=status.HTTP_400_BAD_REQUEST)
 
-                # Income source'dagi mavjud USD mablag'larni tekshirish
-                total_usd_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='USD'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_usd = income_source.amount - total_usd_expenses
+                # Check if there's enough USD available in the income source
+                available_usd = self._get_available_funds(income_source, 'USD')
 
                 if available_usd < amount:
                     return ApiResponse.error(
@@ -1179,16 +1214,12 @@ class FoodExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
-                # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
+                # For UZS, amount is used directly as UZS equivalent
                 uzs_equivalent = amount
+                exchange_rate = None
 
-                # UZS kirim uchun UZS xarajatlarni tekshirish
-                total_uzs_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='UZS'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_uzs = income_source.amount - total_uzs_expenses
+                # Check if there's enough UZS available in the income source
+                available_uzs = self._get_available_funds(income_source, 'UZS')
 
                 if available_uzs < amount:
                     return ApiResponse.error(
@@ -1196,7 +1227,7 @@ class FoodExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Get month and year from expense_date
+            # Get month and year from expense_date for the description
             try:
                 expense_date = data.get('expense_date')
                 date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
@@ -1215,23 +1246,23 @@ class FoodExpenseView(APIView):
                 return ApiResponse.error("To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
                                          status=status.HTTP_400_BAD_REQUEST)
 
-            # Create expense
+            # Create expense data
             expense_data = {
                 'expense_type': 'FOOD',
                 'amount': amount,
-                'currency': request_currency,
+                'currency': income_currency,
                 'uzs_equivalent': uzs_equivalent,
                 'branch': request.branch_id,
                 'income_source': income_source_id,
                 'recipient': data.get('recipient'),
-                'recipient_employee': data.get('recipient_employee', None),
+                'recipient_employee': data.get('recipient_employee'),
                 'expense_date': expense_date,
                 'description': data.get('description') or f"Oziq-ovqat xarajati - {month_name} {payment_year}",
                 'created_by': request.user.employee.id
             }
 
             # Add exchange rate if USD
-            if request_currency == 'USD':
+            if income_currency == 'USD' and exchange_rate is not None:
                 expense_data['exchange_rate'] = exchange_rate
 
             # Add reference number if provided
@@ -1241,7 +1272,10 @@ class FoodExpenseView(APIView):
             expense_serializer = ExpenseSerializer(data=expense_data)
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
+
+                # Update income source remaining amount
                 income_source.update_remaining_amount()
+
                 # Prepare response data with payment month info
                 response_data = expense_serializer.data
                 response_data['payment_info'] = {
@@ -1277,22 +1311,55 @@ class FoodExpenseView(APIView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
-            # Eski qiymatlarni saqlash
+            # Prevent currency change - currency must match income source
+            if 'currency' in data:
+                del data['currency']  # Remove currency from data to prevent change
+
+            # Store original values for comparison
             old_amount = expense.amount
-            old_uzs_equivalent = expense.uzs_equivalent
-            new_amount = Decimal(str(data.get('amount', old_amount)))
-            new_uzs_equivalent = old_uzs_equivalent
+            old_income_source = expense.income_source
+            old_currency = expense.currency
 
-            # Agar amount yoki exchange_rate o'zgargan bo'lsa, yangi qiymatlarni hisoblash
+            # Handle amount change
+            new_amount = None
+            if 'amount' in data:
+                try:
+                    new_amount = Decimal(str(data.get('amount', 0)))
+                    if new_amount <= 0:
+                        return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Handle new income source if changed
+            new_income_source = None
+            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
+
+                # Check if the new income source has the same currency as the expense
+                if new_income_source.currency != old_currency:
+                    return ApiResponse.error(
+                        f"Yangi kirim manbasi valyutasi ({new_income_source.currency}) chiqim valyutasi ({old_currency}) bilan mos kelishi kerak",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Calculate new UZS equivalent if amount or exchange_rate changes
             if 'amount' in data or 'exchange_rate' in data:
-                # Valyutani tekshirish
-                currency = expense.currency
+                current_amount = new_amount if new_amount is not None else old_amount
+                current_income_source = new_income_source if new_income_source is not None else old_income_source
 
-                if currency == 'USD':
-                    # USD chiqim uchun exchange_rate kerak
+                if old_currency == 'USD':
+                    # For USD, update exchange rate if provided
                     exchange_rate = None
                     if 'exchange_rate' in data:
-                        exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                        try:
+                            exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                            if exchange_rate <= 0:
+                                return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                         status=status.HTTP_400_BAD_REQUEST)
+                        except (ValueError, InvalidOperation):
+                            return ApiResponse.error("Noto'g'ri valyuta kursi formati",
+                                                     status=status.HTTP_400_BAD_REQUEST)
                     elif expense.exchange_rate:
                         exchange_rate = expense.exchange_rate
                     else:
@@ -1301,21 +1368,15 @@ class FoodExpenseView(APIView):
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
-                    new_uzs_equivalent = new_amount * exchange_rate
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    data['uzs_equivalent'] = current_amount * exchange_rate
                     data['exchange_rate'] = exchange_rate
 
-                    # Yetarli USD bor-yo'qligini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud USD mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_usd_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='USD'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_usd = expense.income_source.amount - total_usd_expenses
+                        available_usd = self._get_available_funds(current_income_source, 'USD', expense.id)
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
@@ -1323,21 +1384,15 @@ class FoodExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
-                    # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
-                    new_uzs_equivalent = new_amount
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    # For UZS, amount is used directly as UZS equivalent
+                    data['uzs_equivalent'] = current_amount
 
-                    # UZS qoldig'ini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud UZS mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_uzs_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='UZS'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_uzs = expense.income_source.amount - total_uzs_expenses
+                        available_uzs = self._get_available_funds(current_income_source, 'UZS', expense.id)
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
@@ -1345,36 +1400,19 @@ class FoodExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
-            # Income source o'zgartirish bilan bog'liq tekshirishlar
-            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                old_income_source = expense.income_source
-                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
-
-                # Yangi income source'da yetarli mablag' bor-yo'qligini tekshirish
-                if expense.currency == 'USD':
-                    # USD chiqimi uchun
-                    total_usd_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='USD'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_usd = new_income_source.amount - total_usd_expenses
-
-                    if available_usd < new_amount:
+            # Handle income source change without amount change
+            if new_income_source and 'amount' not in data:
+                # Check if there's enough funds in the new income source
+                if old_currency == 'USD':
+                    available_usd = self._get_available_funds(new_income_source, 'USD')
+                    if available_usd < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
-                    # UZS chiqimi uchun
-                    total_uzs_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='UZS'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_uzs = new_income_source.amount - total_uzs_expenses
-
-                    if available_uzs < new_amount:
+                    available_uzs = self._get_available_funds(new_income_source, 'UZS')
+                    if available_uzs < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
@@ -1400,23 +1438,24 @@ class FoodExpenseView(APIView):
                     if expense.description and 'Oziq-ovqat xarajati - ' in expense.description:
                         data['description'] = f"Oziq-ovqat xarajati - {month_name} {payment_year}"
                 except (ValueError, TypeError):
-                    pass
+                    return ApiResponse.error(
+                        "To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
 
+            # Update expense
             serializer = ExpenseSerializer(expense, data=data, partial=True)
             if serializer.is_valid():
                 updated_expense = serializer.save()
 
-                # Amount, income source o'zgargan bo'lsa, qoldiqlarni yangilash
-                if 'amount' in data or 'exchange_rate' in data or 'income_source' in data:
-                    if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                        # Eski va yangi income source'larni yangilash
-                        old_income_source.update_remaining_amount()
-                        new_income_source.update_remaining_amount()
-                    else:
-                        # Faqat joriy income source'ni yangilash
-                        updated_expense.income_source.update_remaining_amount()
+                # Update income source remaining amounts
+                if new_income_source:
+                    old_income_source.update_remaining_amount()
+                    new_income_source.update_remaining_amount()
+                else:
+                    updated_expense.income_source.update_remaining_amount()
 
-                # Extract payment month information
+                # Extract payment month information for response
                 try:
                     expense_date = updated_expense.expense_date
                     payment_month = expense_date.month
@@ -1435,7 +1474,7 @@ class FoodExpenseView(APIView):
                         'payment_month_name': month_name,
                         'payment_year': payment_year
                     }
-                except:
+                except Exception:
                     payment_info = None
 
                 response_data = ExpenseDetailSerializer(updated_expense).data
@@ -1465,7 +1504,7 @@ class FoodExpenseView(APIView):
             # Delete the expense
             expense.delete()
 
-            # Income source qoldig'ini yangilash
+            # Update income source remaining amount
             income_source.update_remaining_amount()
 
             return ApiResponse.success({
@@ -1475,6 +1514,39 @@ class FoodExpenseView(APIView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
+    def _get_available_funds(self, income_source, currency, exclude_expense_id=None):
+        """
+        Helper method to calculate available funds for an income source
+
+        Args:
+            income_source: Income source model instance
+            currency: Currency to check ('USD' or 'UZS')
+            exclude_expense_id: Optional ID of expense to exclude from calculation (for updates)
+
+        Returns:
+            Decimal: Available amount in the specified currency
+        """
+        # Build base query
+        expenses_query = Expense.objects.filter(
+            income_source=income_source,
+            currency=currency
+        )
+
+        # Exclude current expense if updating
+        if exclude_expense_id:
+            expenses_query = expenses_query.exclude(id=exclude_expense_id)
+
+        # Get total expenses
+        total_expenses = expenses_query.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        # Calculate available amount
+        if income_source.currency != currency:
+            # If currencies don't match, no funds are available
+            return Decimal('0')
+
+        # Return available amount
+        return income_source.amount - total_expenses
 
 
 class OfficeExpenseView(APIView):
@@ -1497,31 +1569,47 @@ class OfficeExpenseView(APIView):
                 if not data.get(field):
                     return ApiResponse.error(f"{field} maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
 
+            # Validate description is not empty (required for office expenses)
+            if not data.get('description') or len(data.get('description').strip()) == 0:
+                return ApiResponse.error("Tavsif maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
+
             # Validate income source exists
             income_source_id = data.get('income_source')
             income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
 
-            amount = Decimal(str(data.get('amount', 0)))
-            # Valyutani income manbasidan olish
+            # Get income source currency and ensure expense currency matches
             income_currency = income_source.currency
-            request_currency = data.get('currency', income_currency)
 
-            # Valyuta bo'yicha UZS ekvivalentini hisoblash
-            if request_currency == 'USD':
+            # Set expense currency to match income currency
+            data['currency'] = income_currency
+
+            # Parse amount as Decimal
+            try:
+                amount = Decimal(str(data.get('amount', 0)))
+                if amount <= 0:
+                    return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                             status=status.HTTP_400_BAD_REQUEST)
+            except (ValueError, InvalidOperation):
+                return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Calculate UZS equivalent based on currency
+            if income_currency == 'USD':
+                # For USD, exchange rate is required
                 if not data.get('exchange_rate'):
                     return ApiResponse.error("USD to'lovi uchun valyuta kursi kiritilishi shart",
                                              status=status.HTTP_400_BAD_REQUEST)
 
-                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
-                uzs_equivalent = amount * exchange_rate
+                try:
+                    exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                    if exchange_rate <= 0:
+                        return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                    uzs_equivalent = amount * exchange_rate
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri valyuta kursi formati", status=status.HTTP_400_BAD_REQUEST)
 
-                # Income source'dagi mavjud USD mablag'larni tekshirish
-                total_usd_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='USD'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_usd = income_source.amount - total_usd_expenses
+                # Check if there's enough USD available in the income source
+                available_usd = self._get_available_funds(income_source, 'USD')
 
                 if available_usd < amount:
                     return ApiResponse.error(
@@ -1529,16 +1617,12 @@ class OfficeExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
-                # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
+                # For UZS, amount is used directly as UZS equivalent
                 uzs_equivalent = amount
+                exchange_rate = None
 
-                # UZS kirim uchun UZS xarajatlarni tekshirish
-                total_uzs_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='UZS'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_uzs = income_source.amount - total_uzs_expenses
+                # Check if there's enough UZS available in the income source
+                available_uzs = self._get_available_funds(income_source, 'UZS')
 
                 if available_uzs < amount:
                     return ApiResponse.error(
@@ -1546,7 +1630,7 @@ class OfficeExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Get month and year from expense_date
+            # Get month and year from expense_date for the response
             try:
                 expense_date = data.get('expense_date')
                 date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
@@ -1565,23 +1649,23 @@ class OfficeExpenseView(APIView):
                 return ApiResponse.error("To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
                                          status=status.HTTP_400_BAD_REQUEST)
 
-            # Create expense
+            # Create expense data
             expense_data = {
                 'expense_type': 'OFFICE',
                 'amount': amount,
-                'currency': request_currency,
+                'currency': income_currency,
                 'uzs_equivalent': uzs_equivalent,
                 'branch': request.branch_id,
                 'income_source': income_source_id,
                 'recipient': data.get('recipient'),
-                'recipient_employee': data.get('recipient_employee', None),
+                'recipient_employee': data.get('recipient_employee'),
                 'expense_date': expense_date,
-                'description': data.get('description'),  # Description is required
+                'description': data.get('description'),  # Description is required for office expenses
                 'created_by': request.user.employee.id
             }
 
             # Add exchange rate if USD
-            if request_currency == 'USD':
+            if income_currency == 'USD' and exchange_rate is not None:
                 expense_data['exchange_rate'] = exchange_rate
 
             # Add reference number if provided
@@ -1591,7 +1675,10 @@ class OfficeExpenseView(APIView):
             expense_serializer = ExpenseSerializer(data=expense_data)
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
+
+                # Update income source remaining amount
                 income_source.update_remaining_amount()
+
                 # Prepare response data with payment month info
                 response_data = expense_serializer.data
                 response_data['payment_info'] = {
@@ -1628,28 +1715,59 @@ class OfficeExpenseView(APIView):
                 )
 
             # Validate description is not empty if provided
-            if 'description' in data and not data.get('description'):
-                return ApiResponse.error(
-                    "Tavsif maydoni to'ldirilishi shart",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            if 'description' in data:
+                if not data.get('description') or len(data.get('description').strip()) == 0:
+                    return ApiResponse.error("Tavsif maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
 
-            # Eski qiymatlarni saqlash
+            # Prevent currency change - currency must match income source
+            if 'currency' in data:
+                del data['currency']  # Remove currency from data to prevent change
+
+            # Store original values for comparison
             old_amount = expense.amount
-            old_uzs_equivalent = expense.uzs_equivalent
-            new_amount = Decimal(str(data.get('amount', old_amount)))
-            new_uzs_equivalent = old_uzs_equivalent
+            old_income_source = expense.income_source
+            old_currency = expense.currency
 
-            # Agar amount yoki exchange_rate o'zgargan bo'lsa, yangi qiymatlarni hisoblash
+            # Handle amount change
+            new_amount = None
+            if 'amount' in data:
+                try:
+                    new_amount = Decimal(str(data.get('amount', 0)))
+                    if new_amount <= 0:
+                        return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Handle new income source if changed
+            new_income_source = None
+            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
+
+                # Check if the new income source has the same currency as the expense
+                if new_income_source.currency != old_currency:
+                    return ApiResponse.error(
+                        f"Yangi kirim manbasi valyutasi ({new_income_source.currency}) chiqim valyutasi ({old_currency}) bilan mos kelishi kerak",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Calculate new UZS equivalent if amount or exchange_rate changes
             if 'amount' in data or 'exchange_rate' in data:
-                # Valyutani tekshirish
-                currency = expense.currency
+                current_amount = new_amount if new_amount is not None else old_amount
+                current_income_source = new_income_source if new_income_source is not None else old_income_source
 
-                if currency == 'USD':
-                    # USD chiqim uchun exchange_rate kerak
+                if old_currency == 'USD':
+                    # For USD, update exchange rate if provided
                     exchange_rate = None
                     if 'exchange_rate' in data:
-                        exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                        try:
+                            exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                            if exchange_rate <= 0:
+                                return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                         status=status.HTTP_400_BAD_REQUEST)
+                        except (ValueError, InvalidOperation):
+                            return ApiResponse.error("Noto'g'ri valyuta kursi formati",
+                                                     status=status.HTTP_400_BAD_REQUEST)
                     elif expense.exchange_rate:
                         exchange_rate = expense.exchange_rate
                     else:
@@ -1658,21 +1776,15 @@ class OfficeExpenseView(APIView):
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
-                    new_uzs_equivalent = new_amount * exchange_rate
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    data['uzs_equivalent'] = current_amount * exchange_rate
                     data['exchange_rate'] = exchange_rate
 
-                    # Yetarli USD bor-yo'qligini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud USD mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_usd_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='USD'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_usd = expense.income_source.amount - total_usd_expenses
+                        available_usd = self._get_available_funds(current_income_source, 'USD', expense.id)
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
@@ -1680,21 +1792,15 @@ class OfficeExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
-                    # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
-                    new_uzs_equivalent = new_amount
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    # For UZS, amount is used directly as UZS equivalent
+                    data['uzs_equivalent'] = current_amount
 
-                    # UZS qoldig'ini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud UZS mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_uzs_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='UZS'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_uzs = expense.income_source.amount - total_uzs_expenses
+                        available_uzs = self._get_available_funds(current_income_source, 'UZS', expense.id)
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
@@ -1702,56 +1808,37 @@ class OfficeExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
-            # Income source o'zgartirish bilan bog'liq tekshirishlar
-            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                old_income_source = expense.income_source
-                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
-
-                # Yangi income source'da yetarli mablag' bor-yo'qligini tekshirish
-                if expense.currency == 'USD':
-                    # USD chiqimi uchun
-                    total_usd_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='USD'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_usd = new_income_source.amount - total_usd_expenses
-
-                    if available_usd < new_amount:
+            # Handle income source change without amount change
+            if new_income_source and 'amount' not in data:
+                # Check if there's enough funds in the new income source
+                if old_currency == 'USD':
+                    available_usd = self._get_available_funds(new_income_source, 'USD')
+                    if available_usd < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
-                    # UZS chiqimi uchun
-                    total_uzs_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='UZS'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_uzs = new_income_source.amount - total_uzs_expenses
-
-                    if available_uzs < new_amount:
+                    available_uzs = self._get_available_funds(new_income_source, 'UZS')
+                    if available_uzs < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
+            # Update expense
             serializer = ExpenseSerializer(expense, data=data, partial=True)
             if serializer.is_valid():
                 updated_expense = serializer.save()
 
-                # Amount, income source o'zgargan bo'lsa, qoldiqlarni yangilash
-                if 'amount' in data or 'exchange_rate' in data or 'income_source' in data:
-                    if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                        # Eski va yangi income source'larni yangilash
-                        old_income_source.update_remaining_amount()
-                        new_income_source.update_remaining_amount()
-                    else:
-                        # Faqat joriy income source'ni yangilash
-                        updated_expense.income_source.update_remaining_amount()
+                # Update income source remaining amounts
+                if new_income_source:
+                    old_income_source.update_remaining_amount()
+                    new_income_source.update_remaining_amount()
+                else:
+                    updated_expense.income_source.update_remaining_amount()
 
-                # Extract payment month information
+                # Extract payment month information for response
                 try:
                     expense_date = updated_expense.expense_date
                     payment_month = expense_date.month
@@ -1770,7 +1857,7 @@ class OfficeExpenseView(APIView):
                         'payment_month_name': month_name,
                         'payment_year': payment_year
                     }
-                except:
+                except Exception:
                     payment_info = None
 
                 response_data = ExpenseDetailSerializer(updated_expense).data
@@ -1800,7 +1887,7 @@ class OfficeExpenseView(APIView):
             # Delete the expense
             expense.delete()
 
-            # Income source qoldig'ini yangilash
+            # Update income source remaining amount
             income_source.update_remaining_amount()
 
             return ApiResponse.success({
@@ -1811,6 +1898,38 @@ class OfficeExpenseView(APIView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
+    def _get_available_funds(self, income_source, currency, exclude_expense_id=None):
+        """
+        Helper method to calculate available funds for an income source
+
+        Args:
+            income_source: Income source model instance
+            currency: Currency to check ('USD' or 'UZS')
+            exclude_expense_id: Optional ID of expense to exclude from calculation (for updates)
+
+        Returns:
+            Decimal: Available amount in the specified currency
+        """
+        # Build base query
+        expenses_query = Expense.objects.filter(
+            income_source=income_source,
+            currency=currency
+        )
+
+        # Exclude current expense if updating
+        if exclude_expense_id:
+            expenses_query = expenses_query.exclude(id=exclude_expense_id)
+
+        # Get total expenses
+        total_expenses = expenses_query.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        # Calculate available amount
+        if income_source.currency != currency:
+            # If currencies don't match, no funds are available
+            return Decimal('0')
+
+        # Return available amount
+        return income_source.amount - total_expenses
 
 class HygieneExpenseView(APIView):
     """Hygiene expense operations (sanitar-gigiyenik vositalar uchun harajatlar)"""
@@ -2167,31 +2286,47 @@ class ITExpenseView(APIView):
                 if not data.get(field):
                     return ApiResponse.error(f"{field} maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
 
+            # Validate description is not empty (required for IT expenses)
+            if not data.get('description') or len(data.get('description').strip()) == 0:
+                return ApiResponse.error("Tavsif maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
+
             # Validate income source exists
             income_source_id = data.get('income_source')
             income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
 
-            amount = Decimal(str(data.get('amount', 0)))
-            # Valyutani income manbasidan olish
+            # Get income source currency and ensure expense currency matches
             income_currency = income_source.currency
-            request_currency = data.get('currency', income_currency)
 
-            # Valyuta bo'yicha UZS ekvivalentini hisoblash
-            if request_currency == 'USD':
+            # Set expense currency to match income currency
+            data['currency'] = income_currency
+
+            # Parse amount as Decimal
+            try:
+                amount = Decimal(str(data.get('amount', 0)))
+                if amount <= 0:
+                    return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                             status=status.HTTP_400_BAD_REQUEST)
+            except (ValueError, InvalidOperation):
+                return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Calculate UZS equivalent based on currency
+            if income_currency == 'USD':
+                # For USD, exchange rate is required
                 if not data.get('exchange_rate'):
                     return ApiResponse.error("USD to'lovi uchun valyuta kursi kiritilishi shart",
                                              status=status.HTTP_400_BAD_REQUEST)
 
-                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
-                uzs_equivalent = amount * exchange_rate
+                try:
+                    exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                    if exchange_rate <= 0:
+                        return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                    uzs_equivalent = amount * exchange_rate
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri valyuta kursi formati", status=status.HTTP_400_BAD_REQUEST)
 
-                # Income source'dagi mavjud USD mablag'larni tekshirish
-                total_usd_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='USD'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_usd = income_source.amount - total_usd_expenses
+                # Check if there's enough USD available in the income source
+                available_usd = self._get_available_funds(income_source, 'USD')
 
                 if available_usd < amount:
                     return ApiResponse.error(
@@ -2199,16 +2334,12 @@ class ITExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
-                # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
+                # For UZS, amount is used directly as UZS equivalent
                 uzs_equivalent = amount
+                exchange_rate = None
 
-                # UZS kirim uchun UZS xarajatlarni tekshirish
-                total_uzs_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='UZS'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_uzs = income_source.amount - total_uzs_expenses
+                # Check if there's enough UZS available in the income source
+                available_uzs = self._get_available_funds(income_source, 'UZS')
 
                 if available_uzs < amount:
                     return ApiResponse.error(
@@ -2216,7 +2347,7 @@ class ITExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Get month and year from expense_date
+            # Get month and year from expense_date for the response
             try:
                 expense_date = data.get('expense_date')
                 date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
@@ -2235,23 +2366,23 @@ class ITExpenseView(APIView):
                 return ApiResponse.error("To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
                                          status=status.HTTP_400_BAD_REQUEST)
 
-            # Create expense
+            # Create expense data
             expense_data = {
                 'expense_type': 'IT',
                 'amount': amount,
-                'currency': request_currency,
+                'currency': income_currency,
                 'uzs_equivalent': uzs_equivalent,
                 'branch': request.branch_id,
                 'income_source': income_source_id,
                 'recipient': data.get('recipient'),
-                'recipient_employee': data.get('recipient_employee', None),
+                'recipient_employee': data.get('recipient_employee'),
                 'expense_date': expense_date,
-                'description': data.get('description'),  # Description is required
+                'description': data.get('description'),  # Description is required for IT expenses
                 'created_by': request.user.employee.id
             }
 
             # Add exchange rate if USD
-            if request_currency == 'USD':
+            if income_currency == 'USD' and exchange_rate is not None:
                 expense_data['exchange_rate'] = exchange_rate
 
             # Add reference number if provided
@@ -2261,6 +2392,9 @@ class ITExpenseView(APIView):
             expense_serializer = ExpenseSerializer(data=expense_data)
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
+
+                # Update income source remaining amount
+                income_source.update_remaining_amount()
 
                 # Prepare response data with payment month info
                 response_data = expense_serializer.data
@@ -2298,28 +2432,59 @@ class ITExpenseView(APIView):
                 )
 
             # Validate description is not empty if provided
-            if 'description' in data and not data.get('description'):
-                return ApiResponse.error(
-                    "Tavsif maydoni to'ldirilishi shart",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            if 'description' in data:
+                if not data.get('description') or len(data.get('description').strip()) == 0:
+                    return ApiResponse.error("Tavsif maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
 
-            # Eski qiymatlarni saqlash
+            # Prevent currency change - currency must match income source
+            if 'currency' in data:
+                del data['currency']  # Remove currency from data to prevent change
+
+            # Store original values for comparison
             old_amount = expense.amount
-            old_uzs_equivalent = expense.uzs_equivalent
-            new_amount = Decimal(str(data.get('amount', old_amount)))
-            new_uzs_equivalent = old_uzs_equivalent
+            old_income_source = expense.income_source
+            old_currency = expense.currency
 
-            # Agar amount yoki exchange_rate o'zgargan bo'lsa, yangi qiymatlarni hisoblash
+            # Handle amount change
+            new_amount = None
+            if 'amount' in data:
+                try:
+                    new_amount = Decimal(str(data.get('amount', 0)))
+                    if new_amount <= 0:
+                        return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Handle new income source if changed
+            new_income_source = None
+            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
+
+                # Check if the new income source has the same currency as the expense
+                if new_income_source.currency != old_currency:
+                    return ApiResponse.error(
+                        f"Yangi kirim manbasi valyutasi ({new_income_source.currency}) chiqim valyutasi ({old_currency}) bilan mos kelishi kerak",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Calculate new UZS equivalent if amount or exchange_rate changes
             if 'amount' in data or 'exchange_rate' in data:
-                # Valyutani tekshirish
-                currency = expense.currency
+                current_amount = new_amount if new_amount is not None else old_amount
+                current_income_source = new_income_source if new_income_source is not None else old_income_source
 
-                if currency == 'USD':
-                    # USD chiqim uchun exchange_rate kerak
+                if old_currency == 'USD':
+                    # For USD, update exchange rate if provided
                     exchange_rate = None
                     if 'exchange_rate' in data:
-                        exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                        try:
+                            exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                            if exchange_rate <= 0:
+                                return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                         status=status.HTTP_400_BAD_REQUEST)
+                        except (ValueError, InvalidOperation):
+                            return ApiResponse.error("Noto'g'ri valyuta kursi formati",
+                                                     status=status.HTTP_400_BAD_REQUEST)
                     elif expense.exchange_rate:
                         exchange_rate = expense.exchange_rate
                     else:
@@ -2328,21 +2493,15 @@ class ITExpenseView(APIView):
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
-                    new_uzs_equivalent = new_amount * exchange_rate
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    data['uzs_equivalent'] = current_amount * exchange_rate
                     data['exchange_rate'] = exchange_rate
 
-                    # Yetarli USD bor-yo'qligini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud USD mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_usd_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='USD'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_usd = expense.income_source.amount - total_usd_expenses
+                        available_usd = self._get_available_funds(current_income_source, 'USD', expense.id)
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
@@ -2350,21 +2509,15 @@ class ITExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
-                    # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
-                    new_uzs_equivalent = new_amount
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    # For UZS, amount is used directly as UZS equivalent
+                    data['uzs_equivalent'] = current_amount
 
-                    # UZS qoldig'ini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud UZS mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_uzs_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='UZS'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_uzs = expense.income_source.amount - total_uzs_expenses
+                        available_uzs = self._get_available_funds(current_income_source, 'UZS', expense.id)
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
@@ -2372,56 +2525,37 @@ class ITExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
-            # Income source o'zgartirish bilan bog'liq tekshirishlar
-            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                old_income_source = expense.income_source
-                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
-
-                # Yangi income source'da yetarli mablag' bor-yo'qligini tekshirish
-                if expense.currency == 'USD':
-                    # USD chiqimi uchun
-                    total_usd_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='USD'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_usd = new_income_source.amount - total_usd_expenses
-
-                    if available_usd < new_amount:
+            # Handle income source change without amount change
+            if new_income_source and 'amount' not in data:
+                # Check if there's enough funds in the new income source
+                if old_currency == 'USD':
+                    available_usd = self._get_available_funds(new_income_source, 'USD')
+                    if available_usd < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
-                    # UZS chiqimi uchun
-                    total_uzs_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='UZS'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_uzs = new_income_source.amount - total_uzs_expenses
-
-                    if available_uzs < new_amount:
+                    available_uzs = self._get_available_funds(new_income_source, 'UZS')
+                    if available_uzs < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
+            # Update expense
             serializer = ExpenseSerializer(expense, data=data, partial=True)
             if serializer.is_valid():
                 updated_expense = serializer.save()
 
-                # Amount, income source o'zgargan bo'lsa, qoldiqlarni yangilash
-                if 'amount' in data or 'exchange_rate' in data or 'income_source' in data:
-                    if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                        # Eski va yangi income source'larni yangilash
-                        old_income_source.update_remaining_amount()
-                        new_income_source.update_remaining_amount()
-                    else:
-                        # Faqat joriy income source'ni yangilash
-                        updated_expense.income_source.update_remaining_amount()
+                # Update income source remaining amounts
+                if new_income_source:
+                    old_income_source.update_remaining_amount()
+                    new_income_source.update_remaining_amount()
+                else:
+                    updated_expense.income_source.update_remaining_amount()
 
-                # Extract payment month information
+                # Extract payment month information for response
                 try:
                     expense_date = updated_expense.expense_date
                     payment_month = expense_date.month
@@ -2440,7 +2574,7 @@ class ITExpenseView(APIView):
                         'payment_month_name': month_name,
                         'payment_year': payment_year
                     }
-                except:
+                except Exception:
                     payment_info = None
 
                 response_data = ExpenseDetailSerializer(updated_expense).data
@@ -2470,7 +2604,7 @@ class ITExpenseView(APIView):
             # Delete the expense
             expense.delete()
 
-            # Income source qoldig'ini yangilash
+            # Update income source remaining amount
             income_source.update_remaining_amount()
 
             return ApiResponse.success({
@@ -2480,6 +2614,39 @@ class ITExpenseView(APIView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
+    def _get_available_funds(self, income_source, currency, exclude_expense_id=None):
+        """
+        Helper method to calculate available funds for an income source
+
+        Args:
+            income_source: Income source model instance
+            currency: Currency to check ('USD' or 'UZS')
+            exclude_expense_id: Optional ID of expense to exclude from calculation (for updates)
+
+        Returns:
+            Decimal: Available amount in the specified currency
+        """
+        # Build base query
+        expenses_query = Expense.objects.filter(
+            income_source=income_source,
+            currency=currency
+        )
+
+        # Exclude current expense if updating
+        if exclude_expense_id:
+            expenses_query = expenses_query.exclude(id=exclude_expense_id)
+
+        # Get total expenses
+        total_expenses = expenses_query.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        # Calculate available amount
+        if income_source.currency != currency:
+            # If currencies don't match, no funds are available
+            return Decimal('0')
+
+        # Return available amount
+        return income_source.amount - total_expenses
 
 
 class KitchenDebtExpenseView(APIView):
@@ -2502,31 +2669,47 @@ class KitchenDebtExpenseView(APIView):
                 if not data.get(field):
                     return ApiResponse.error(f"{field} maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
 
+            # Validate description is not empty (required for kitchen debt expenses)
+            if not data.get('description') or len(data.get('description').strip()) == 0:
+                return ApiResponse.error("Tavsif maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
+
             # Validate income source exists
             income_source_id = data.get('income_source')
             income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
 
-            amount = Decimal(str(data.get('amount', 0)))
-            # Valyutani income manbasidan olish
+            # Get income source currency and ensure expense currency matches
             income_currency = income_source.currency
-            request_currency = data.get('currency', income_currency)
 
-            # Valyuta bo'yicha UZS ekvivalentini hisoblash
-            if request_currency == 'USD':
+            # Set expense currency to match income currency
+            data['currency'] = income_currency
+
+            # Parse amount as Decimal
+            try:
+                amount = Decimal(str(data.get('amount', 0)))
+                if amount <= 0:
+                    return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                             status=status.HTTP_400_BAD_REQUEST)
+            except (ValueError, InvalidOperation):
+                return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Calculate UZS equivalent based on currency
+            if income_currency == 'USD':
+                # For USD, exchange rate is required
                 if not data.get('exchange_rate'):
                     return ApiResponse.error("USD to'lovi uchun valyuta kursi kiritilishi shart",
                                              status=status.HTTP_400_BAD_REQUEST)
 
-                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
-                uzs_equivalent = amount * exchange_rate
+                try:
+                    exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                    if exchange_rate <= 0:
+                        return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                    uzs_equivalent = amount * exchange_rate
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri valyuta kursi formati", status=status.HTTP_400_BAD_REQUEST)
 
-                # Income source'dagi mavjud USD mablag'larni tekshirish
-                total_usd_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='USD'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_usd = income_source.amount - total_usd_expenses
+                # Check if there's enough USD available in the income source
+                available_usd = self._get_available_funds(income_source, 'USD')
 
                 if available_usd < amount:
                     return ApiResponse.error(
@@ -2534,16 +2717,12 @@ class KitchenDebtExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
-                # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
+                # For UZS, amount is used directly as UZS equivalent
                 uzs_equivalent = amount
+                exchange_rate = None
 
-                # UZS kirim uchun UZS xarajatlarni tekshirish
-                total_uzs_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='UZS'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_uzs = income_source.amount - total_uzs_expenses
+                # Check if there's enough UZS available in the income source
+                available_uzs = self._get_available_funds(income_source, 'UZS')
 
                 if available_uzs < amount:
                     return ApiResponse.error(
@@ -2551,7 +2730,7 @@ class KitchenDebtExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Get month and year from expense_date
+            # Get month and year from expense_date for the response
             try:
                 expense_date = data.get('expense_date')
                 date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
@@ -2570,23 +2749,23 @@ class KitchenDebtExpenseView(APIView):
                 return ApiResponse.error("To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
                                          status=status.HTTP_400_BAD_REQUEST)
 
-            # Create expense
+            # Create expense data
             expense_data = {
                 'expense_type': 'KITCHEN_DEBT',
                 'amount': amount,
-                'currency': request_currency,
+                'currency': income_currency,
                 'uzs_equivalent': uzs_equivalent,
                 'branch': request.branch_id,
                 'income_source': income_source_id,
                 'recipient': data.get('recipient'),
-                'recipient_employee': data.get('recipient_employee', None),
+                'recipient_employee': data.get('recipient_employee'),
                 'expense_date': expense_date,
                 'description': data.get('description'),  # Description is required
                 'created_by': request.user.employee.id
             }
 
             # Add exchange rate if USD
-            if request_currency == 'USD':
+            if income_currency == 'USD' and exchange_rate is not None:
                 expense_data['exchange_rate'] = exchange_rate
 
             # Add reference number if provided
@@ -2596,6 +2775,9 @@ class KitchenDebtExpenseView(APIView):
             expense_serializer = ExpenseSerializer(data=expense_data)
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
+
+                # Update income source remaining amount
+                income_source.update_remaining_amount()
 
                 # Prepare response data with payment month info
                 response_data = expense_serializer.data
@@ -2633,28 +2815,59 @@ class KitchenDebtExpenseView(APIView):
                 )
 
             # Validate description is not empty if provided
-            if 'description' in data and not data.get('description'):
-                return ApiResponse.error(
-                    "Tavsif maydoni to'ldirilishi shart",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            if 'description' in data:
+                if not data.get('description') or len(data.get('description').strip()) == 0:
+                    return ApiResponse.error("Tavsif maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
 
-            # Eski qiymatlarni saqlash
+            # Prevent currency change - currency must match income source
+            if 'currency' in data:
+                del data['currency']  # Remove currency from data to prevent change
+
+            # Store original values for comparison
             old_amount = expense.amount
-            old_uzs_equivalent = expense.uzs_equivalent
-            new_amount = Decimal(str(data.get('amount', old_amount)))
-            new_uzs_equivalent = old_uzs_equivalent
+            old_income_source = expense.income_source
+            old_currency = expense.currency
 
-            # Agar amount yoki exchange_rate o'zgargan bo'lsa, yangi qiymatlarni hisoblash
+            # Handle amount change
+            new_amount = None
+            if 'amount' in data:
+                try:
+                    new_amount = Decimal(str(data.get('amount', 0)))
+                    if new_amount <= 0:
+                        return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Handle new income source if changed
+            new_income_source = None
+            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
+
+                # Check if the new income source has the same currency as the expense
+                if new_income_source.currency != old_currency:
+                    return ApiResponse.error(
+                        f"Yangi kirim manbasi valyutasi ({new_income_source.currency}) chiqim valyutasi ({old_currency}) bilan mos kelishi kerak",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Calculate new UZS equivalent if amount or exchange_rate changes
             if 'amount' in data or 'exchange_rate' in data:
-                # Valyutani tekshirish
-                currency = expense.currency
+                current_amount = new_amount if new_amount is not None else old_amount
+                current_income_source = new_income_source if new_income_source is not None else old_income_source
 
-                if currency == 'USD':
-                    # USD chiqim uchun exchange_rate kerak
+                if old_currency == 'USD':
+                    # For USD, update exchange rate if provided
                     exchange_rate = None
                     if 'exchange_rate' in data:
-                        exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                        try:
+                            exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                            if exchange_rate <= 0:
+                                return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                         status=status.HTTP_400_BAD_REQUEST)
+                        except (ValueError, InvalidOperation):
+                            return ApiResponse.error("Noto'g'ri valyuta kursi formati",
+                                                     status=status.HTTP_400_BAD_REQUEST)
                     elif expense.exchange_rate:
                         exchange_rate = expense.exchange_rate
                     else:
@@ -2663,21 +2876,15 @@ class KitchenDebtExpenseView(APIView):
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
-                    new_uzs_equivalent = new_amount * exchange_rate
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    data['uzs_equivalent'] = current_amount * exchange_rate
                     data['exchange_rate'] = exchange_rate
 
-                    # Yetarli USD bor-yo'qligini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud USD mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_usd_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='USD'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_usd = expense.income_source.amount - total_usd_expenses
+                        available_usd = self._get_available_funds(current_income_source, 'USD', expense.id)
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
@@ -2685,21 +2892,15 @@ class KitchenDebtExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
-                    # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
-                    new_uzs_equivalent = new_amount
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    # For UZS, amount is used directly as UZS equivalent
+                    data['uzs_equivalent'] = current_amount
 
-                    # UZS qoldig'ini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud UZS mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_uzs_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='UZS'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_uzs = expense.income_source.amount - total_uzs_expenses
+                        available_uzs = self._get_available_funds(current_income_source, 'UZS', expense.id)
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
@@ -2707,56 +2908,37 @@ class KitchenDebtExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
-            # Income source o'zgartirish bilan bog'liq tekshirishlar
-            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                old_income_source = expense.income_source
-                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
-
-                # Yangi income source'da yetarli mablag' bor-yo'qligini tekshirish
-                if expense.currency == 'USD':
-                    # USD chiqimi uchun
-                    total_usd_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='USD'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_usd = new_income_source.amount - total_usd_expenses
-
-                    if available_usd < new_amount:
+            # Handle income source change without amount change
+            if new_income_source and 'amount' not in data:
+                # Check if there's enough funds in the new income source
+                if old_currency == 'USD':
+                    available_usd = self._get_available_funds(new_income_source, 'USD')
+                    if available_usd < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
-                    # UZS chiqimi uchun
-                    total_uzs_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='UZS'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_uzs = new_income_source.amount - total_uzs_expenses
-
-                    if available_uzs < new_amount:
+                    available_uzs = self._get_available_funds(new_income_source, 'UZS')
+                    if available_uzs < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
+            # Update expense
             serializer = ExpenseSerializer(expense, data=data, partial=True)
             if serializer.is_valid():
                 updated_expense = serializer.save()
 
-                # Amount, income source o'zgargan bo'lsa, qoldiqlarni yangilash
-                if 'amount' in data or 'exchange_rate' in data or 'income_source' in data:
-                    if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                        # Eski va yangi income source'larni yangilash
-                        old_income_source.update_remaining_amount()
-                        new_income_source.update_remaining_amount()
-                    else:
-                        # Faqat joriy income source'ni yangilash
-                        updated_expense.income_source.update_remaining_amount()
+                # Update income source remaining amounts
+                if new_income_source:
+                    old_income_source.update_remaining_amount()
+                    new_income_source.update_remaining_amount()
+                else:
+                    updated_expense.income_source.update_remaining_amount()
 
-                # Extract payment month information
+                # Extract payment month information for response
                 try:
                     expense_date = updated_expense.expense_date
                     payment_month = expense_date.month
@@ -2775,7 +2957,7 @@ class KitchenDebtExpenseView(APIView):
                         'payment_month_name': month_name,
                         'payment_year': payment_year
                     }
-                except:
+                except Exception:
                     payment_info = None
 
                 response_data = ExpenseDetailSerializer(updated_expense).data
@@ -2805,7 +2987,7 @@ class KitchenDebtExpenseView(APIView):
             # Delete the expense
             expense.delete()
 
-            # Income source qoldig'ini yangilash
+            # Update income source remaining amount
             income_source.update_remaining_amount()
 
             return ApiResponse.success({
@@ -2815,6 +2997,39 @@ class KitchenDebtExpenseView(APIView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
+    def _get_available_funds(self, income_source, currency, exclude_expense_id=None):
+        """
+        Helper method to calculate available funds for an income source
+
+        Args:
+            income_source: Income source model instance
+            currency: Currency to check ('USD' or 'UZS')
+            exclude_expense_id: Optional ID of expense to exclude from calculation (for updates)
+
+        Returns:
+            Decimal: Available amount in the specified currency
+        """
+        # Build base query
+        expenses_query = Expense.objects.filter(
+            income_source=income_source,
+            currency=currency
+        )
+
+        # Exclude current expense if updating
+        if exclude_expense_id:
+            expenses_query = expenses_query.exclude(id=exclude_expense_id)
+
+        # Get total expenses
+        total_expenses = expenses_query.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        # Calculate available amount
+        if income_source.currency != currency:
+            # If currencies don't match, no funds are available
+            return Decimal('0')
+
+        # Return available amount
+        return income_source.amount - total_expenses
 
 
 class WarehouseDebtExpenseView(APIView):
@@ -2837,31 +3052,47 @@ class WarehouseDebtExpenseView(APIView):
                 if not data.get(field):
                     return ApiResponse.error(f"{field} maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
 
+            # Validate description is not empty (required for warehouse debt expenses)
+            if not data.get('description') or len(data.get('description').strip()) == 0:
+                return ApiResponse.error("Tavsif maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
+
             # Validate income source exists
             income_source_id = data.get('income_source')
             income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
 
-            amount = Decimal(str(data.get('amount', 0)))
-            # Valyutani income manbasidan olish
+            # Get income source currency and ensure expense currency matches
             income_currency = income_source.currency
-            request_currency = data.get('currency', income_currency)
 
-            # Valyuta bo'yicha UZS ekvivalentini hisoblash
-            if request_currency == 'USD':
+            # Set expense currency to match income currency
+            data['currency'] = income_currency
+
+            # Parse amount as Decimal
+            try:
+                amount = Decimal(str(data.get('amount', 0)))
+                if amount <= 0:
+                    return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                             status=status.HTTP_400_BAD_REQUEST)
+            except (ValueError, InvalidOperation):
+                return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Calculate UZS equivalent based on currency
+            if income_currency == 'USD':
+                # For USD, exchange rate is required
                 if not data.get('exchange_rate'):
                     return ApiResponse.error("USD to'lovi uchun valyuta kursi kiritilishi shart",
                                              status=status.HTTP_400_BAD_REQUEST)
 
-                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
-                uzs_equivalent = amount * exchange_rate
+                try:
+                    exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                    if exchange_rate <= 0:
+                        return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                    uzs_equivalent = amount * exchange_rate
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri valyuta kursi formati", status=status.HTTP_400_BAD_REQUEST)
 
-                # Income source'dagi mavjud USD mablag'larni tekshirish
-                total_usd_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='USD'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_usd = income_source.amount - total_usd_expenses
+                # Check if there's enough USD available in the income source
+                available_usd = self._get_available_funds(income_source, 'USD')
 
                 if available_usd < amount:
                     return ApiResponse.error(
@@ -2869,16 +3100,12 @@ class WarehouseDebtExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
-                # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
+                # For UZS, amount is used directly as UZS equivalent
                 uzs_equivalent = amount
+                exchange_rate = None
 
-                # UZS kirim uchun UZS xarajatlarni tekshirish
-                total_uzs_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='UZS'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_uzs = income_source.amount - total_uzs_expenses
+                # Check if there's enough UZS available in the income source
+                available_uzs = self._get_available_funds(income_source, 'UZS')
 
                 if available_uzs < amount:
                     return ApiResponse.error(
@@ -2886,7 +3113,7 @@ class WarehouseDebtExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Get month and year from expense_date
+            # Get month and year from expense_date for the response
             try:
                 expense_date = data.get('expense_date')
                 date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
@@ -2905,23 +3132,23 @@ class WarehouseDebtExpenseView(APIView):
                 return ApiResponse.error("To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
                                          status=status.HTTP_400_BAD_REQUEST)
 
-            # Create expense
+            # Create expense data
             expense_data = {
                 'expense_type': 'WAREHOUSE_DEBT',
                 'amount': amount,
-                'currency': request_currency,
+                'currency': income_currency,
                 'uzs_equivalent': uzs_equivalent,
                 'branch': request.branch_id,
                 'income_source': income_source_id,
                 'recipient': data.get('recipient'),
-                'recipient_employee': data.get('recipient_employee', None),
+                'recipient_employee': data.get('recipient_employee'),
                 'expense_date': expense_date,
                 'description': data.get('description'),  # Description is required
                 'created_by': request.user.employee.id
             }
 
             # Add exchange rate if USD
-            if request_currency == 'USD':
+            if income_currency == 'USD' and exchange_rate is not None:
                 expense_data['exchange_rate'] = exchange_rate
 
             # Add reference number if provided
@@ -2931,6 +3158,9 @@ class WarehouseDebtExpenseView(APIView):
             expense_serializer = ExpenseSerializer(data=expense_data)
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
+
+                # Update income source remaining amount
+                income_source.update_remaining_amount()
 
                 # Prepare response data with payment month info
                 response_data = expense_serializer.data
@@ -2968,28 +3198,59 @@ class WarehouseDebtExpenseView(APIView):
                 )
 
             # Validate description is not empty if provided
-            if 'description' in data and not data.get('description'):
-                return ApiResponse.error(
-                    "Tavsif maydoni to'ldirilishi shart",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            if 'description' in data:
+                if not data.get('description') or len(data.get('description').strip()) == 0:
+                    return ApiResponse.error("Tavsif maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
 
-            # Eski qiymatlarni saqlash
+            # Prevent currency change - currency must match income source
+            if 'currency' in data:
+                del data['currency']  # Remove currency from data to prevent change
+
+            # Store original values for comparison
             old_amount = expense.amount
-            old_uzs_equivalent = expense.uzs_equivalent
-            new_amount = Decimal(str(data.get('amount', old_amount)))
-            new_uzs_equivalent = old_uzs_equivalent
+            old_income_source = expense.income_source
+            old_currency = expense.currency
 
-            # Agar amount yoki exchange_rate o'zgargan bo'lsa, yangi qiymatlarni hisoblash
+            # Handle amount change
+            new_amount = None
+            if 'amount' in data:
+                try:
+                    new_amount = Decimal(str(data.get('amount', 0)))
+                    if new_amount <= 0:
+                        return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Handle new income source if changed
+            new_income_source = None
+            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
+
+                # Check if the new income source has the same currency as the expense
+                if new_income_source.currency != old_currency:
+                    return ApiResponse.error(
+                        f"Yangi kirim manbasi valyutasi ({new_income_source.currency}) chiqim valyutasi ({old_currency}) bilan mos kelishi kerak",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Calculate new UZS equivalent if amount or exchange_rate changes
             if 'amount' in data or 'exchange_rate' in data:
-                # Valyutani tekshirish
-                currency = expense.currency
+                current_amount = new_amount if new_amount is not None else old_amount
+                current_income_source = new_income_source if new_income_source is not None else old_income_source
 
-                if currency == 'USD':
-                    # USD chiqim uchun exchange_rate kerak
+                if old_currency == 'USD':
+                    # For USD, update exchange rate if provided
                     exchange_rate = None
                     if 'exchange_rate' in data:
-                        exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                        try:
+                            exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                            if exchange_rate <= 0:
+                                return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                         status=status.HTTP_400_BAD_REQUEST)
+                        except (ValueError, InvalidOperation):
+                            return ApiResponse.error("Noto'g'ri valyuta kursi formati",
+                                                     status=status.HTTP_400_BAD_REQUEST)
                     elif expense.exchange_rate:
                         exchange_rate = expense.exchange_rate
                     else:
@@ -2998,21 +3259,15 @@ class WarehouseDebtExpenseView(APIView):
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
-                    new_uzs_equivalent = new_amount * exchange_rate
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    data['uzs_equivalent'] = current_amount * exchange_rate
                     data['exchange_rate'] = exchange_rate
 
-                    # Yetarli USD bor-yo'qligini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud USD mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_usd_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='USD'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_usd = expense.income_source.amount - total_usd_expenses
+                        available_usd = self._get_available_funds(current_income_source, 'USD', expense.id)
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
@@ -3020,21 +3275,15 @@ class WarehouseDebtExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
-                    # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
-                    new_uzs_equivalent = new_amount
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    # For UZS, amount is used directly as UZS equivalent
+                    data['uzs_equivalent'] = current_amount
 
-                    # UZS qoldig'ini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud UZS mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_uzs_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='UZS'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_uzs = expense.income_source.amount - total_uzs_expenses
+                        available_uzs = self._get_available_funds(current_income_source, 'UZS', expense.id)
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
@@ -3042,56 +3291,37 @@ class WarehouseDebtExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
-            # Income source o'zgartirish bilan bog'liq tekshirishlar
-            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                old_income_source = expense.income_source
-                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
-
-                # Yangi income source'da yetarli mablag' bor-yo'qligini tekshirish
-                if expense.currency == 'USD':
-                    # USD chiqimi uchun
-                    total_usd_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='USD'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_usd = new_income_source.amount - total_usd_expenses
-
-                    if available_usd < new_amount:
+            # Handle income source change without amount change
+            if new_income_source and 'amount' not in data:
+                # Check if there's enough funds in the new income source
+                if old_currency == 'USD':
+                    available_usd = self._get_available_funds(new_income_source, 'USD')
+                    if available_usd < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
-                    # UZS chiqimi uchun
-                    total_uzs_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='UZS'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_uzs = new_income_source.amount - total_uzs_expenses
-
-                    if available_uzs < new_amount:
+                    available_uzs = self._get_available_funds(new_income_source, 'UZS')
+                    if available_uzs < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
+            # Update expense
             serializer = ExpenseSerializer(expense, data=data, partial=True)
             if serializer.is_valid():
                 updated_expense = serializer.save()
 
-                # Amount, income source o'zgargan bo'lsa, qoldiqlarni yangilash
-                if 'amount' in data or 'exchange_rate' in data or 'income_source' in data:
-                    if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                        # Eski va yangi income source'larni yangilash
-                        old_income_source.update_remaining_amount()
-                        new_income_source.update_remaining_amount()
-                    else:
-                        # Faqat joriy income source'ni yangilash
-                        updated_expense.income_source.update_remaining_amount()
+                # Update income source remaining amounts
+                if new_income_source:
+                    old_income_source.update_remaining_amount()
+                    new_income_source.update_remaining_amount()
+                else:
+                    updated_expense.income_source.update_remaining_amount()
 
-                # Extract payment month information
+                # Extract payment month information for response
                 try:
                     expense_date = updated_expense.expense_date
                     payment_month = expense_date.month
@@ -3110,7 +3340,7 @@ class WarehouseDebtExpenseView(APIView):
                         'payment_month_name': month_name,
                         'payment_year': payment_year
                     }
-                except:
+                except Exception:
                     payment_info = None
 
                 response_data = ExpenseDetailSerializer(updated_expense).data
@@ -3140,7 +3370,7 @@ class WarehouseDebtExpenseView(APIView):
             # Delete the expense
             expense.delete()
 
-            # Income source qoldig'ini yangilash
+            # Update income source remaining amount
             income_source.update_remaining_amount()
 
             return ApiResponse.success({
@@ -3150,6 +3380,39 @@ class WarehouseDebtExpenseView(APIView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
+    def _get_available_funds(self, income_source, currency, exclude_expense_id=None):
+        """
+        Helper method to calculate available funds for an income source
+
+        Args:
+            income_source: Income source model instance
+            currency: Currency to check ('USD' or 'UZS')
+            exclude_expense_id: Optional ID of expense to exclude from calculation (for updates)
+
+        Returns:
+            Decimal: Available amount in the specified currency
+        """
+        # Build base query
+        expenses_query = Expense.objects.filter(
+            income_source=income_source,
+            currency=currency
+        )
+
+        # Exclude current expense if updating
+        if exclude_expense_id:
+            expenses_query = expenses_query.exclude(id=exclude_expense_id)
+
+        # Get total expenses
+        total_expenses = expenses_query.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        # Calculate available amount
+        if income_source.currency != currency:
+            # If currencies don't match, no funds are available
+            return Decimal('0')
+
+        # Return available amount
+        return income_source.amount - total_expenses
 
 
 class ModelMaterialsExpenseView(APIView):
@@ -3172,6 +3435,10 @@ class ModelMaterialsExpenseView(APIView):
                 if not data.get(field):
                     return ApiResponse.error(f"{field} maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
 
+            # Validate description is not empty (required for model materials expenses)
+            if not data.get('description') or len(data.get('description').strip()) == 0:
+                return ApiResponse.error("Tavsif maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
+
             # Validate order model exists
             order_model_id = data.get('order_model')
             try:
@@ -3183,27 +3450,39 @@ class ModelMaterialsExpenseView(APIView):
             income_source_id = data.get('income_source')
             income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
 
-            amount = Decimal(str(data.get('amount', 0)))
-            # Valyutani income manbasidan olish
+            # Get income source currency and ensure expense currency matches
             income_currency = income_source.currency
-            request_currency = data.get('currency', income_currency)
 
-            # Valyuta bo'yicha UZS ekvivalentini hisoblash
-            if request_currency == 'USD':
+            # Set expense currency to match income currency
+            data['currency'] = income_currency
+
+            # Parse amount as Decimal
+            try:
+                amount = Decimal(str(data.get('amount', 0)))
+                if amount <= 0:
+                    return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                             status=status.HTTP_400_BAD_REQUEST)
+            except (ValueError, InvalidOperation):
+                return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Calculate UZS equivalent based on currency
+            if income_currency == 'USD':
+                # For USD, exchange rate is required
                 if not data.get('exchange_rate'):
                     return ApiResponse.error("USD to'lovi uchun valyuta kursi kiritilishi shart",
                                              status=status.HTTP_400_BAD_REQUEST)
 
-                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
-                uzs_equivalent = amount * exchange_rate
+                try:
+                    exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                    if exchange_rate <= 0:
+                        return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                    uzs_equivalent = amount * exchange_rate
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri valyuta kursi formati", status=status.HTTP_400_BAD_REQUEST)
 
-                # Income source'dagi mavjud USD mablag'larni tekshirish
-                total_usd_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='USD'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_usd = income_source.amount - total_usd_expenses
+                # Check if there's enough USD available in the income source
+                available_usd = self._get_available_funds(income_source, 'USD')
 
                 if available_usd < amount:
                     return ApiResponse.error(
@@ -3211,16 +3490,12 @@ class ModelMaterialsExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
-                # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
+                # For UZS, amount is used directly as UZS equivalent
                 uzs_equivalent = amount
+                exchange_rate = None
 
-                # UZS kirim uchun UZS xarajatlarni tekshirish
-                total_uzs_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='UZS'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_uzs = income_source.amount - total_uzs_expenses
+                # Check if there's enough UZS available in the income source
+                available_uzs = self._get_available_funds(income_source, 'UZS')
 
                 if available_uzs < amount:
                     return ApiResponse.error(
@@ -3228,7 +3503,7 @@ class ModelMaterialsExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Get month and year from expense_date
+            # Get month and year from expense_date for the response
             try:
                 expense_date = data.get('expense_date')
                 date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
@@ -3247,24 +3522,24 @@ class ModelMaterialsExpenseView(APIView):
                 return ApiResponse.error("To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
                                          status=status.HTTP_400_BAD_REQUEST)
 
-            # Create expense
+            # Create expense data
             expense_data = {
                 'expense_type': 'MODEL_MATERIALS',
                 'amount': amount,
-                'currency': request_currency,
+                'currency': income_currency,
                 'uzs_equivalent': uzs_equivalent,
                 'branch': request.branch_id,
                 'income_source': income_source_id,
                 'order_model': order_model_id,
                 'recipient': data.get('recipient'),
-                'recipient_employee': data.get('recipient_employee', None),
+                'recipient_employee': data.get('recipient_employee'),
                 'expense_date': expense_date,
                 'description': data.get('description'),  # Description is required
                 'created_by': request.user.employee.id
             }
 
             # Add exchange rate if USD
-            if request_currency == 'USD':
+            if income_currency == 'USD' and exchange_rate is not None:
                 expense_data['exchange_rate'] = exchange_rate
 
             # Add reference number if provided
@@ -3275,7 +3550,10 @@ class ModelMaterialsExpenseView(APIView):
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
 
-                # Prepare response data with payment month info
+                # Update income source remaining amount
+                income_source.update_remaining_amount()
+
+                # Prepare response data with payment month info and order model info
                 response_data = expense_serializer.data
                 response_data['payment_info'] = {
                     'payment_month': payment_month,
@@ -3315,11 +3593,9 @@ class ModelMaterialsExpenseView(APIView):
                 )
 
             # Validate description is not empty if provided
-            if 'description' in data and not data.get('description'):
-                return ApiResponse.error(
-                    "Tavsif maydoni to'ldirilishi shart",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            if 'description' in data:
+                if not data.get('description') or len(data.get('description').strip()) == 0:
+                    return ApiResponse.error("Tavsif maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
 
             # Validate order model exists if provided
             if 'order_model' in data:
@@ -3337,22 +3613,55 @@ class ModelMaterialsExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Eski qiymatlarni saqlash
+            # Prevent currency change - currency must match income source
+            if 'currency' in data:
+                del data['currency']  # Remove currency from data to prevent change
+
+            # Store original values for comparison
             old_amount = expense.amount
-            old_uzs_equivalent = expense.uzs_equivalent
-            new_amount = Decimal(str(data.get('amount', old_amount)))
-            new_uzs_equivalent = old_uzs_equivalent
+            old_income_source = expense.income_source
+            old_currency = expense.currency
 
-            # Agar amount yoki exchange_rate o'zgargan bo'lsa, yangi qiymatlarni hisoblash
+            # Handle amount change
+            new_amount = None
+            if 'amount' in data:
+                try:
+                    new_amount = Decimal(str(data.get('amount', 0)))
+                    if new_amount <= 0:
+                        return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Handle new income source if changed
+            new_income_source = None
+            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
+
+                # Check if the new income source has the same currency as the expense
+                if new_income_source.currency != old_currency:
+                    return ApiResponse.error(
+                        f"Yangi kirim manbasi valyutasi ({new_income_source.currency}) chiqim valyutasi ({old_currency}) bilan mos kelishi kerak",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Calculate new UZS equivalent if amount or exchange_rate changes
             if 'amount' in data or 'exchange_rate' in data:
-                # Valyutani tekshirish
-                currency = expense.currency
+                current_amount = new_amount if new_amount is not None else old_amount
+                current_income_source = new_income_source if new_income_source is not None else old_income_source
 
-                if currency == 'USD':
-                    # USD chiqim uchun exchange_rate kerak
+                if old_currency == 'USD':
+                    # For USD, update exchange rate if provided
                     exchange_rate = None
                     if 'exchange_rate' in data:
-                        exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                        try:
+                            exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                            if exchange_rate <= 0:
+                                return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                         status=status.HTTP_400_BAD_REQUEST)
+                        except (ValueError, InvalidOperation):
+                            return ApiResponse.error("Noto'g'ri valyuta kursi formati",
+                                                     status=status.HTTP_400_BAD_REQUEST)
                     elif expense.exchange_rate:
                         exchange_rate = expense.exchange_rate
                     else:
@@ -3361,21 +3670,15 @@ class ModelMaterialsExpenseView(APIView):
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
-                    new_uzs_equivalent = new_amount * exchange_rate
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    data['uzs_equivalent'] = current_amount * exchange_rate
                     data['exchange_rate'] = exchange_rate
 
-                    # Yetarli USD bor-yo'qligini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud USD mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_usd_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='USD'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_usd = expense.income_source.amount - total_usd_expenses
+                        available_usd = self._get_available_funds(current_income_source, 'USD', expense.id)
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
@@ -3383,21 +3686,15 @@ class ModelMaterialsExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
-                    # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
-                    new_uzs_equivalent = new_amount
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    # For UZS, amount is used directly as UZS equivalent
+                    data['uzs_equivalent'] = current_amount
 
-                    # UZS qoldig'ini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud UZS mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_uzs_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='UZS'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_uzs = expense.income_source.amount - total_uzs_expenses
+                        available_uzs = self._get_available_funds(current_income_source, 'UZS', expense.id)
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
@@ -3405,56 +3702,37 @@ class ModelMaterialsExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
-            # Income source o'zgartirish bilan bog'liq tekshirishlar
-            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                old_income_source = expense.income_source
-                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
-
-                # Yangi income source'da yetarli mablag' bor-yo'qligini tekshirish
-                if expense.currency == 'USD':
-                    # USD chiqimi uchun
-                    total_usd_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='USD'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_usd = new_income_source.amount - total_usd_expenses
-
-                    if available_usd < new_amount:
+            # Handle income source change without amount change
+            if new_income_source and 'amount' not in data:
+                # Check if there's enough funds in the new income source
+                if old_currency == 'USD':
+                    available_usd = self._get_available_funds(new_income_source, 'USD')
+                    if available_usd < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
-                    # UZS chiqimi uchun
-                    total_uzs_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='UZS'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_uzs = new_income_source.amount - total_uzs_expenses
-
-                    if available_uzs < new_amount:
+                    available_uzs = self._get_available_funds(new_income_source, 'UZS')
+                    if available_uzs < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
+            # Update expense
             serializer = ExpenseSerializer(expense, data=data, partial=True)
             if serializer.is_valid():
                 updated_expense = serializer.save()
 
-                # Amount, income source o'zgargan bo'lsa, qoldiqlarni yangilash
-                if 'amount' in data or 'exchange_rate' in data or 'income_source' in data:
-                    if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                        # Eski va yangi income source'larni yangilash
-                        old_income_source.update_remaining_amount()
-                        new_income_source.update_remaining_amount()
-                    else:
-                        # Faqat joriy income source'ni yangilash
-                        updated_expense.income_source.update_remaining_amount()
+                # Update income source remaining amounts
+                if new_income_source:
+                    old_income_source.update_remaining_amount()
+                    new_income_source.update_remaining_amount()
+                else:
+                    updated_expense.income_source.update_remaining_amount()
 
-                # Extract payment month information
+                # Extract payment month information for response
                 try:
                     expense_date = updated_expense.expense_date
                     payment_month = expense_date.month
@@ -3473,10 +3751,10 @@ class ModelMaterialsExpenseView(APIView):
                         'payment_month_name': month_name,
                         'payment_year': payment_year
                     }
-                except:
+                except Exception:
                     payment_info = None
 
-                # Get order model information
+                # Get order model information for response
                 order_model_info = None
                 if updated_expense.order_model:
                     order_model = updated_expense.order_model
@@ -3521,7 +3799,7 @@ class ModelMaterialsExpenseView(APIView):
             # Delete the expense
             expense.delete()
 
-            # Income source qoldig'ini yangilash
+            # Update income source remaining amount
             income_source.update_remaining_amount()
 
             return ApiResponse.success({
@@ -3531,6 +3809,39 @@ class ModelMaterialsExpenseView(APIView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
+    def _get_available_funds(self, income_source, currency, exclude_expense_id=None):
+        """
+        Helper method to calculate available funds for an income source
+
+        Args:
+            income_source: Income source model instance
+            currency: Currency to check ('USD' or 'UZS')
+            exclude_expense_id: Optional ID of expense to exclude from calculation (for updates)
+
+        Returns:
+            Decimal: Available amount in the specified currency
+        """
+        # Build base query
+        expenses_query = Expense.objects.filter(
+            income_source=income_source,
+            currency=currency
+        )
+
+        # Exclude current expense if updating
+        if exclude_expense_id:
+            expenses_query = expenses_query.exclude(id=exclude_expense_id)
+
+        # Get total expenses
+        total_expenses = expenses_query.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        # Calculate available amount
+        if income_source.currency != currency:
+            # If currencies don't match, no funds are available
+            return Decimal('0')
+
+        # Return available amount
+        return income_source.amount - total_expenses
 
 
 class UnexpectedExpenseView(APIView):
@@ -3563,27 +3874,39 @@ class UnexpectedExpenseView(APIView):
             income_source_id = data.get('income_source')
             income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
 
-            amount = Decimal(str(data.get('amount', 0)))
-            # Valyutani income manbasidan olish
+            # Get income source currency and ensure expense currency matches
             income_currency = income_source.currency
-            request_currency = data.get('currency', income_currency)
 
-            # Valyuta bo'yicha UZS ekvivalentini hisoblash
-            if request_currency == 'USD':
+            # Set expense currency to match income currency
+            data['currency'] = income_currency
+
+            # Parse amount as Decimal
+            try:
+                amount = Decimal(str(data.get('amount', 0)))
+                if amount <= 0:
+                    return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                             status=status.HTTP_400_BAD_REQUEST)
+            except (ValueError, InvalidOperation):
+                return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Calculate UZS equivalent based on currency
+            if income_currency == 'USD':
+                # For USD, exchange rate is required
                 if not data.get('exchange_rate'):
                     return ApiResponse.error("USD to'lovi uchun valyuta kursi kiritilishi shart",
                                              status=status.HTTP_400_BAD_REQUEST)
 
-                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
-                uzs_equivalent = amount * exchange_rate
+                try:
+                    exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                    if exchange_rate <= 0:
+                        return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                    uzs_equivalent = amount * exchange_rate
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri valyuta kursi formati", status=status.HTTP_400_BAD_REQUEST)
 
-                # Income source'dagi mavjud USD mablag'larni tekshirish
-                total_usd_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='USD'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_usd = income_source.amount - total_usd_expenses
+                # Check if there's enough USD available in the income source
+                available_usd = self._get_available_funds(income_source, 'USD')
 
                 if available_usd < amount:
                     return ApiResponse.error(
@@ -3591,16 +3914,12 @@ class UnexpectedExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
-                # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
+                # For UZS, amount is used directly as UZS equivalent
                 uzs_equivalent = amount
+                exchange_rate = None
 
-                # UZS kirim uchun UZS xarajatlarni tekshirish
-                total_uzs_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='UZS'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_uzs = income_source.amount - total_uzs_expenses
+                # Check if there's enough UZS available in the income source
+                available_uzs = self._get_available_funds(income_source, 'UZS')
 
                 if available_uzs < amount:
                     return ApiResponse.error(
@@ -3608,7 +3927,7 @@ class UnexpectedExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Get month and year from expense_date
+            # Get month and year from expense_date for the response
             try:
                 expense_date = data.get('expense_date')
                 date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
@@ -3627,23 +3946,23 @@ class UnexpectedExpenseView(APIView):
                 return ApiResponse.error("To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
                                          status=status.HTTP_400_BAD_REQUEST)
 
-            # Create expense
+            # Create expense data
             expense_data = {
                 'expense_type': 'UNEXPECTED',
                 'amount': amount,
-                'currency': request_currency,
+                'currency': income_currency,
                 'uzs_equivalent': uzs_equivalent,
                 'branch': request.branch_id,
                 'income_source': income_source_id,
                 'recipient': data.get('recipient'),
-                'recipient_employee': data.get('recipient_employee', None),
+                'recipient_employee': data.get('recipient_employee'),
                 'expense_date': expense_date,
-                'description': data.get('description'),  # Description is required
+                'description': data.get('description'),  # Description is required and validated for length
                 'created_by': request.user.employee.id
             }
 
             # Add exchange rate if USD
-            if request_currency == 'USD':
+            if income_currency == 'USD' and exchange_rate is not None:
                 expense_data['exchange_rate'] = exchange_rate
 
             # Add reference number if provided
@@ -3653,6 +3972,9 @@ class UnexpectedExpenseView(APIView):
             expense_serializer = ExpenseSerializer(data=expense_data)
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
+
+                # Update income source remaining amount
+                income_source.update_remaining_amount()
 
                 # Prepare response data with payment month info
                 response_data = expense_serializer.data
@@ -3702,22 +4024,55 @@ class UnexpectedExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Eski qiymatlarni saqlash
+            # Prevent currency change - currency must match income source
+            if 'currency' in data:
+                del data['currency']  # Remove currency from data to prevent change
+
+            # Store original values for comparison
             old_amount = expense.amount
-            old_uzs_equivalent = expense.uzs_equivalent
-            new_amount = Decimal(str(data.get('amount', old_amount)))
-            new_uzs_equivalent = old_uzs_equivalent
+            old_income_source = expense.income_source
+            old_currency = expense.currency
 
-            # Agar amount yoki exchange_rate o'zgargan bo'lsa, yangi qiymatlarni hisoblash
+            # Handle amount change
+            new_amount = None
+            if 'amount' in data:
+                try:
+                    new_amount = Decimal(str(data.get('amount', 0)))
+                    if new_amount <= 0:
+                        return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Handle new income source if changed
+            new_income_source = None
+            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
+
+                # Check if the new income source has the same currency as the expense
+                if new_income_source.currency != old_currency:
+                    return ApiResponse.error(
+                        f"Yangi kirim manbasi valyutasi ({new_income_source.currency}) chiqim valyutasi ({old_currency}) bilan mos kelishi kerak",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Calculate new UZS equivalent if amount or exchange_rate changes
             if 'amount' in data or 'exchange_rate' in data:
-                # Valyutani tekshirish
-                currency = expense.currency
+                current_amount = new_amount if new_amount is not None else old_amount
+                current_income_source = new_income_source if new_income_source is not None else old_income_source
 
-                if currency == 'USD':
-                    # USD chiqim uchun exchange_rate kerak
+                if old_currency == 'USD':
+                    # For USD, update exchange rate if provided
                     exchange_rate = None
                     if 'exchange_rate' in data:
-                        exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                        try:
+                            exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                            if exchange_rate <= 0:
+                                return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                         status=status.HTTP_400_BAD_REQUEST)
+                        except (ValueError, InvalidOperation):
+                            return ApiResponse.error("Noto'g'ri valyuta kursi formati",
+                                                     status=status.HTTP_400_BAD_REQUEST)
                     elif expense.exchange_rate:
                         exchange_rate = expense.exchange_rate
                     else:
@@ -3726,21 +4081,15 @@ class UnexpectedExpenseView(APIView):
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
-                    new_uzs_equivalent = new_amount * exchange_rate
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    data['uzs_equivalent'] = current_amount * exchange_rate
                     data['exchange_rate'] = exchange_rate
 
-                    # Yetarli USD bor-yo'qligini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud USD mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_usd_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='USD'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_usd = expense.income_source.amount - total_usd_expenses
+                        available_usd = self._get_available_funds(current_income_source, 'USD', expense.id)
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
@@ -3748,21 +4097,15 @@ class UnexpectedExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
-                    # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
-                    new_uzs_equivalent = new_amount
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    # For UZS, amount is used directly as UZS equivalent
+                    data['uzs_equivalent'] = current_amount
 
-                    # UZS qoldig'ini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud UZS mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_uzs_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='UZS'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_uzs = expense.income_source.amount - total_uzs_expenses
+                        available_uzs = self._get_available_funds(current_income_source, 'UZS', expense.id)
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
@@ -3770,56 +4113,37 @@ class UnexpectedExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
-            # Income source o'zgartirish bilan bog'liq tekshirishlar
-            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                old_income_source = expense.income_source
-                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
-
-                # Yangi income source'da yetarli mablag' bor-yo'qligini tekshirish
-                if expense.currency == 'USD':
-                    # USD chiqimi uchun
-                    total_usd_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='USD'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_usd = new_income_source.amount - total_usd_expenses
-
-                    if available_usd < new_amount:
+            # Handle income source change without amount change
+            if new_income_source and 'amount' not in data:
+                # Check if there's enough funds in the new income source
+                if old_currency == 'USD':
+                    available_usd = self._get_available_funds(new_income_source, 'USD')
+                    if available_usd < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
-                    # UZS chiqimi uchun
-                    total_uzs_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='UZS'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_uzs = new_income_source.amount - total_uzs_expenses
-
-                    if available_uzs < new_amount:
+                    available_uzs = self._get_available_funds(new_income_source, 'UZS')
+                    if available_uzs < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
+            # Update expense
             serializer = ExpenseSerializer(expense, data=data, partial=True)
             if serializer.is_valid():
                 updated_expense = serializer.save()
 
-                # Amount, income source o'zgargan bo'lsa, qoldiqlarni yangilash
-                if 'amount' in data or 'exchange_rate' in data or 'income_source' in data:
-                    if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                        # Eski va yangi income source'larni yangilash
-                        old_income_source.update_remaining_amount()
-                        new_income_source.update_remaining_amount()
-                    else:
-                        # Faqat joriy income source'ni yangilash
-                        updated_expense.income_source.update_remaining_amount()
+                # Update income source remaining amounts
+                if new_income_source:
+                    old_income_source.update_remaining_amount()
+                    new_income_source.update_remaining_amount()
+                else:
+                    updated_expense.income_source.update_remaining_amount()
 
-                # Extract payment month information
+                # Extract payment month information for response
                 try:
                     expense_date = updated_expense.expense_date
                     payment_month = expense_date.month
@@ -3838,7 +4162,7 @@ class UnexpectedExpenseView(APIView):
                         'payment_month_name': month_name,
                         'payment_year': payment_year
                     }
-                except:
+                except Exception:
                     payment_info = None
 
                 response_data = ExpenseDetailSerializer(updated_expense).data
@@ -3868,7 +4192,7 @@ class UnexpectedExpenseView(APIView):
             # Delete the expense
             expense.delete()
 
-            # Income source qoldig'ini yangilash
+            # Update income source remaining amount
             income_source.update_remaining_amount()
 
             return ApiResponse.success({
@@ -3878,6 +4202,39 @@ class UnexpectedExpenseView(APIView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
+
+    def _get_available_funds(self, income_source, currency, exclude_expense_id=None):
+        """
+        Helper method to calculate available funds for an income source
+
+        Args:
+            income_source: Income source model instance
+            currency: Currency to check ('USD' or 'UZS')
+            exclude_expense_id: Optional ID of expense to exclude from calculation (for updates)
+
+        Returns:
+            Decimal: Available amount in the specified currency
+        """
+        # Build base query
+        expenses_query = Expense.objects.filter(
+            income_source=income_source,
+            currency=currency
+        )
+
+        # Exclude current expense if updating
+        if exclude_expense_id:
+            expenses_query = expenses_query.exclude(id=exclude_expense_id)
+
+        # Get total expenses
+        total_expenses = expenses_query.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        # Calculate available amount
+        if income_source.currency != currency:
+            # If currencies don't match, no funds are available
+            return Decimal('0')
+
+        # Return available amount
+        return income_source.amount - total_expenses
 
 
 class OtherExpenseView(APIView):
@@ -3911,27 +4268,39 @@ class OtherExpenseView(APIView):
             income_source_id = data.get('income_source')
             income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
 
-            amount = Decimal(str(data.get('amount', 0)))
-            # Valyutani income manbasidan olish
+            # Get income source currency and ensure expense currency matches
             income_currency = income_source.currency
-            request_currency = data.get('currency', income_currency)
 
-            # Valyuta bo'yicha UZS ekvivalentini hisoblash
-            if request_currency == 'USD':
+            # Set expense currency to match income currency
+            data['currency'] = income_currency
+
+            # Parse amount as Decimal
+            try:
+                amount = Decimal(str(data.get('amount', 0)))
+                if amount <= 0:
+                    return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                             status=status.HTTP_400_BAD_REQUEST)
+            except (ValueError, InvalidOperation):
+                return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Calculate UZS equivalent based on currency
+            if income_currency == 'USD':
+                # For USD, exchange rate is required
                 if not data.get('exchange_rate'):
                     return ApiResponse.error("USD to'lovi uchun valyuta kursi kiritilishi shart",
                                              status=status.HTTP_400_BAD_REQUEST)
 
-                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
-                uzs_equivalent = amount * exchange_rate
+                try:
+                    exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                    if exchange_rate <= 0:
+                        return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                    uzs_equivalent = amount * exchange_rate
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri valyuta kursi formati", status=status.HTTP_400_BAD_REQUEST)
 
-                # Income source'dagi mavjud USD mablag'larni tekshirish
-                total_usd_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='USD'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_usd = income_source.amount - total_usd_expenses
+                # Check if there's enough USD available in the income source
+                available_usd = self._get_available_funds(income_source, 'USD')
 
                 if available_usd < amount:
                     return ApiResponse.error(
@@ -3939,16 +4308,12 @@ class OtherExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
-                # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
+                # For UZS, amount is used directly as UZS equivalent
                 uzs_equivalent = amount
+                exchange_rate = None
 
-                # UZS kirim uchun UZS xarajatlarni tekshirish
-                total_uzs_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='UZS'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_uzs = income_source.amount - total_uzs_expenses
+                # Check if there's enough UZS available in the income source
+                available_uzs = self._get_available_funds(income_source, 'UZS')
 
                 if available_uzs < amount:
                     return ApiResponse.error(
@@ -3956,7 +4321,7 @@ class OtherExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Get month and year from expense_date
+            # Get month and year from expense_date for the response
             try:
                 expense_date = data.get('expense_date')
                 date_obj = datetime.strptime(expense_date, '%Y-%m-%d')
@@ -3975,23 +4340,23 @@ class OtherExpenseView(APIView):
                 return ApiResponse.error("To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
                                          status=status.HTTP_400_BAD_REQUEST)
 
-            # Create expense
+            # Create expense data
             expense_data = {
                 'expense_type': 'OTHER',
                 'amount': amount,
-                'currency': request_currency,
+                'currency': income_currency,
                 'uzs_equivalent': uzs_equivalent,
                 'branch': request.branch_id,
                 'income_source': income_source_id,
                 'recipient': data.get('recipient'),
-                'recipient_employee': data.get('recipient_employee', None),
+                'recipient_employee': data.get('recipient_employee'),
                 'expense_date': expense_date,
-                'description': data.get('description'),  # Description is required
+                'description': data.get('description'),  # Description is required and validated for length
                 'created_by': request.user.employee.id
             }
 
             # Add exchange rate if USD
-            if request_currency == 'USD':
+            if income_currency == 'USD' and exchange_rate is not None:
                 expense_data['exchange_rate'] = exchange_rate
 
             # Add reference number if provided
@@ -4001,6 +4366,9 @@ class OtherExpenseView(APIView):
             expense_serializer = ExpenseSerializer(data=expense_data)
             if expense_serializer.is_valid():
                 expense = expense_serializer.save()
+
+                # Update income source remaining amount
+                income_source.update_remaining_amount()
 
                 # Prepare response data with payment month info
                 response_data = expense_serializer.data
@@ -4050,22 +4418,55 @@ class OtherExpenseView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Eski qiymatlarni saqlash
+            # Prevent currency change - currency must match income source
+            if 'currency' in data:
+                del data['currency']  # Remove currency from data to prevent change
+
+            # Store original values for comparison
             old_amount = expense.amount
-            old_uzs_equivalent = expense.uzs_equivalent
-            new_amount = Decimal(str(data.get('amount', old_amount)))
-            new_uzs_equivalent = old_uzs_equivalent
+            old_income_source = expense.income_source
+            old_currency = expense.currency
 
-            # Agar amount yoki exchange_rate o'zgargan bo'lsa, yangi qiymatlarni hisoblash
+            # Handle amount change
+            new_amount = None
+            if 'amount' in data:
+                try:
+                    new_amount = Decimal(str(data.get('amount', 0)))
+                    if new_amount <= 0:
+                        return ApiResponse.error("Xarajat miqdori noldan katta bo'lishi kerak",
+                                                 status=status.HTTP_400_BAD_REQUEST)
+                except (ValueError, InvalidOperation):
+                    return ApiResponse.error("Noto'g'ri miqdor formati", status=status.HTTP_400_BAD_REQUEST)
+
+            # Handle new income source if changed
+            new_income_source = None
+            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
+                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
+
+                # Check if the new income source has the same currency as the expense
+                if new_income_source.currency != old_currency:
+                    return ApiResponse.error(
+                        f"Yangi kirim manbasi valyutasi ({new_income_source.currency}) chiqim valyutasi ({old_currency}) bilan mos kelishi kerak",
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Calculate new UZS equivalent if amount or exchange_rate changes
             if 'amount' in data or 'exchange_rate' in data:
-                # Valyutani tekshirish
-                currency = expense.currency
+                current_amount = new_amount if new_amount is not None else old_amount
+                current_income_source = new_income_source if new_income_source is not None else old_income_source
 
-                if currency == 'USD':
-                    # USD chiqim uchun exchange_rate kerak
+                if old_currency == 'USD':
+                    # For USD, update exchange rate if provided
                     exchange_rate = None
                     if 'exchange_rate' in data:
-                        exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                        try:
+                            exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
+                            if exchange_rate <= 0:
+                                return ApiResponse.error("Valyuta kursi noldan katta bo'lishi kerak",
+                                                         status=status.HTTP_400_BAD_REQUEST)
+                        except (ValueError, InvalidOperation):
+                            return ApiResponse.error("Noto'g'ri valyuta kursi formati",
+                                                     status=status.HTTP_400_BAD_REQUEST)
                     elif expense.exchange_rate:
                         exchange_rate = expense.exchange_rate
                     else:
@@ -4074,21 +4475,15 @@ class OtherExpenseView(APIView):
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
-                    new_uzs_equivalent = new_amount * exchange_rate
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    data['uzs_equivalent'] = current_amount * exchange_rate
                     data['exchange_rate'] = exchange_rate
 
-                    # Yetarli USD bor-yo'qligini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud USD mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_usd_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='USD'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_usd = expense.income_source.amount - total_usd_expenses
+                        available_usd = self._get_available_funds(current_income_source, 'USD', expense.id)
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
@@ -4096,21 +4491,15 @@ class OtherExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
-                    # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
-                    new_uzs_equivalent = new_amount
-                    data['uzs_equivalent'] = new_uzs_equivalent
+                    # For UZS, amount is used directly as UZS equivalent
+                    data['uzs_equivalent'] = current_amount
 
-                    # UZS qoldig'ini tekshirish
-                    amount_difference = new_amount - old_amount
+                    # Calculate amount difference for validation
+                    amount_difference = current_amount - old_amount if new_amount is not None else Decimal('0')
 
+                    # Check available funds if amount is increasing
                     if amount_difference > 0:
-                        # Kirim manbasidagi mavjud UZS mablag'larni tekshirish (joriy chiqimni hisobga olmaganda)
-                        total_uzs_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='UZS'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_uzs = expense.income_source.amount - total_uzs_expenses
+                        available_uzs = self._get_available_funds(current_income_source, 'UZS', expense.id)
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
@@ -4118,56 +4507,37 @@ class OtherExpenseView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
-            # Income source o'zgartirish bilan bog'liq tekshirishlar
-            if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                old_income_source = expense.income_source
-                new_income_source = get_object_or_404(Income, pk=data['income_source'], branch_id=branch_id)
-
-                # Yangi income source'da yetarli mablag' bor-yo'qligini tekshirish
-                if expense.currency == 'USD':
-                    # USD chiqimi uchun
-                    total_usd_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='USD'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_usd = new_income_source.amount - total_usd_expenses
-
-                    if available_usd < new_amount:
+            # Handle income source change without amount change
+            if new_income_source and 'amount' not in data:
+                # Check if there's enough funds in the new income source
+                if old_currency == 'USD':
+                    available_usd = self._get_available_funds(new_income_source, 'USD')
+                    if available_usd < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
-                    # UZS chiqimi uchun
-                    total_uzs_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='UZS'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_uzs = new_income_source.amount - total_uzs_expenses
-
-                    if available_uzs < new_amount:
+                    available_uzs = self._get_available_funds(new_income_source, 'UZS')
+                    if available_uzs < old_amount:
                         return ApiResponse.error(
                             f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
+            # Update expense
             serializer = ExpenseSerializer(expense, data=data, partial=True)
             if serializer.is_valid():
                 updated_expense = serializer.save()
 
-                # Amount, income source o'zgargan bo'lsa, qoldiqlarni yangilash
-                if 'amount' in data or 'exchange_rate' in data or 'income_source' in data:
-                    if 'income_source' in data and int(data['income_source']) != expense.income_source.id:
-                        # Eski va yangi income source'larni yangilash
-                        old_income_source.update_remaining_amount()
-                        new_income_source.update_remaining_amount()
-                    else:
-                        # Faqat joriy income source'ni yangilash
-                        updated_expense.income_source.update_remaining_amount()
+                # Update income source remaining amounts
+                if new_income_source:
+                    old_income_source.update_remaining_amount()
+                    new_income_source.update_remaining_amount()
+                else:
+                    updated_expense.income_source.update_remaining_amount()
 
-                # Extract payment month information
+                # Extract payment month information for response
                 try:
                     expense_date = updated_expense.expense_date
                     payment_month = expense_date.month
@@ -4186,7 +4556,7 @@ class OtherExpenseView(APIView):
                         'payment_month_name': month_name,
                         'payment_year': payment_year
                     }
-                except:
+                except Exception:
                     payment_info = None
 
                 response_data = ExpenseDetailSerializer(updated_expense).data
@@ -4216,7 +4586,7 @@ class OtherExpenseView(APIView):
             # Delete the expense
             expense.delete()
 
-            # Income source qoldig'ini yangilash
+            # Update income source remaining amount
             income_source.update_remaining_amount()
 
             return ApiResponse.success({
@@ -4227,7 +4597,38 @@ class OtherExpenseView(APIView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
+    def _get_available_funds(self, income_source, currency, exclude_expense_id=None):
+        """
+        Helper method to calculate available funds for an income source
 
+        Args:
+            income_source: Income source model instance
+            currency: Currency to check ('USD' or 'UZS')
+            exclude_expense_id: Optional ID of expense to exclude from calculation (for updates)
+
+        Returns:
+            Decimal: Available amount in the specified currency
+        """
+        # Build base query
+        expenses_query = Expense.objects.filter(
+            income_source=income_source,
+            currency=currency
+        )
+
+        # Exclude current expense if updating
+        if exclude_expense_id:
+            expenses_query = expenses_query.exclude(id=exclude_expense_id)
+
+        # Get total expenses
+        total_expenses = expenses_query.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        # Calculate available amount
+        if income_source.currency != currency:
+            # If currencies don't match, no funds are available
+            return Decimal('0')
+
+        # Return available amount
+        return income_source.amount - total_expenses
 class ExpenseListView(APIView):
     """Chiqimlar ro'yxatini statistikalar bilan olish"""
     permission_classes = [OnlyCeo]
