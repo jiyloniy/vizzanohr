@@ -1361,8 +1361,10 @@ class TransportTrendsView(BaseTransportView2):
 
 class TransportQRCodeAttendanceView(APIView):
     """
+
     Transport haydovchilari uchun QR kod orqali davomat qilish.
     Haydovchi QR kodni skanerlasa, usha kunga davomat qilib qo'yiladi.
+
     """
     permission_classes = [TransportRole]
     authentication_classes = [PHPJWTAuthentication]
@@ -1496,15 +1498,11 @@ class TransportQRCodeAttendanceView(APIView):
             result = {
                 "id": attendance.id,
                 "driver_name": transport.driver_name,
+                "driver_number": transport.state_number,
+                "region": transport.region,
                 "date": attendance_date,
                 "is_present": attendance.is_present,
-                "fuel_amount": attendance.fuel_amount,
-                "month": {
-                    "id": month.id,
-                    "year": month.year,
-                    "month": month.month,
-                    "month_name": dict(Month.MONTH_CHOICES).get(month.month),
-                }
+
             }
 
             return ApiResponse.success(result, message=message, status=status_code)
@@ -1512,6 +1510,4 @@ class TransportQRCodeAttendanceView(APIView):
         except ValueError as e:
             return ApiResponse.error(str(e), status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            import traceback
-            traceback.print_exc()
             return ApiResponse.error(str(e))
