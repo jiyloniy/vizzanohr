@@ -430,10 +430,10 @@ class Expense(models.Model):
 
             # Shu kundagi ayni turdagi kirimlar sonini hisoblash
 
-            count = Income.objects.filter(
+            count = Expense.objects.filter(
                 branch_id=self.branch_id,
-                income_type=self.expense_type,
-                income_date=self.expense_date,
+                expense_type=self.expense_type,
+                expense_date=self.expense_date,
             ).count() + 1
 
             # Reference number formati: [TUR_PREFIX]-[SANA]-[TARTIB]
@@ -441,11 +441,11 @@ class Expense(models.Model):
         # Avval saqlaymiz
         super().save(*args, **kwargs)
 
-        # Kirim manbaning qolgan summasini yangilaymiz
-        self.income_source.remaining_amount -= self.uzs_equivalent
-        if self.income_source.remaining_amount <= 0:
-            self.income_source.is_fully_spent = True
-        self.income_source.save(update_fields=['remaining_amount', 'is_fully_spent'])
+        # # Kirim manbaning qolgan summasini yangilaymiz
+        # self.income_source.remaining_amount -= self.uzs_equivalent
+        # if self.income_source.remaining_amount <= 0:
+        #     self.income_source.is_fully_spent = True
+        # self.income_source.save(update_fields=['remaining_amount', 'is_fully_spent'])
 
         # Kirim kuzatuvi yozuvini yaratamiz
         IncomeTracking.objects.create(
