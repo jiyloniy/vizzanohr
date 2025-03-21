@@ -1,7 +1,6 @@
 from calendar import monthrange
 from datetime import datetime
 from decimal import Decimal
-
 from django.db import transaction, models
 from django.db.models import Sum, Count, F, Prefetch, Q
 from django.shortcuts import get_object_or_404
@@ -9,14 +8,12 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
-
 from authenticate.roles import TransportRole, TransportRole2
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
 from employer.api.serializer.transport import MonthSerializer, TransportMonthlySerializer, \
     TransportAttendanceSerializer, TransportSerializer, TransportPaymentSerializer
 from employer.models.Transport import Month, TransportAttendance, TransportPayment, TransportMonthly, Transport
-
 
 class BaseTransportView(APIView):
     """Barcha transport boshqaruvi uchun asosiy ko'rinish"""
@@ -26,7 +23,6 @@ class BaseTransportView(APIView):
     authentication_classes = [PHPJWTAuthentication]
 
 
-# ========================= Oylar boshqaruvi =========================
 class MonthCreateView(BaseTransportView):
     """Oylar ro'yxatini ko'rish va yangi oy yaratish"""
     model = Month
@@ -1511,3 +1507,4 @@ class TransportQRCodeAttendanceView(APIView):
             return ApiResponse.error(str(e), status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return ApiResponse.error(str(e))
+
