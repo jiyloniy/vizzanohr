@@ -67,12 +67,12 @@ class ExpenseSerializer(serializers.ModelSerializer):
 
         # Validate income source exists and has enough funds
         income_source = data.get('income_source')
-        if income_source:
-            amount = data.get('uzs_equivalent')
-            if amount and income_source.remaining_amount < amount:
-                raise serializers.ValidationError(
-                    f"Kirim manbasida yetarli mablag' yo'q. Mavjud: {income_source.remaining_amount}, Kerak: {amount}"
-                )
+        # if income_source:
+        #     amount = data.get('uzs_equivalent')
+        #     if amount and income_source.remaining_amount < amount:
+        #         raise serializers.ValidationError(
+        #             f"Kirim manbasida yetarli mablag' yo'q. Mavjud: {income_source.remaining_amount}, Kerak: {amount}"
+        #         )
 
         return data
 

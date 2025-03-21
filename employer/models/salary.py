@@ -413,10 +413,10 @@ class Expense(models.Model):
             self.uzs_equivalent = self.amount * self.exchange_rate
 
         # Kirim manbada yetarli mablag' borligini tekshirish
-        if not self.pk:  # Yangi yozuv uchun
-            if self.income_source.remaining_amount < self.uzs_equivalent:
-                raise ValueError(
-                    f"Kirim manbada yetarli mablag' yo'q: Mavjud {self.income_source.remaining_amount}, Kerak {self.uzs_equivalent}")
+        # if not self.pk:  # Yangi yozuv uchun
+        #     if self.income_source.remaining_amount < self.uzs_equivalent:
+        #         raise ValueError(
+        #             f"Kirim manbada yetarli mablag' yo'q: Mavjud {self.income_source.remaining_amount}, Kerak {self.uzs_equivalent}")
 
         # Order model hisobidan chiqim qilinsa
         # if self.order_model and (self.expense_type in ['SALARY', 'ADVANCE', 'TRANSPORT', 'BONUS']):

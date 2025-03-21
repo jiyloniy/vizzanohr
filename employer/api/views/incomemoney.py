@@ -420,9 +420,10 @@ class TransportExpenseView(APIView):
             data = request.data.copy()
             data['branch'] = request.branch_id
             data['created_by'] = request.user.employee.id
-
+            print(data)
             # Validate required fields
-            required_fields = ['expense_type', 'income_source', 'amount', 'recipient', 'recipient_employee']
+            required_fields = ['expense_type', 'income_source', 'amount', 'recipient', 'recipient_employee', 'currency',
+                               'expense_date']
             for field in required_fields:
                 if not data.get(field):
                     return ApiResponse.error(f"{field} maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
@@ -434,14 +435,14 @@ class TransportExpenseView(APIView):
             amount = Decimal(str(data.get('amount', 0)))
             # Valyutani income manbasidan olish va tekshirish
             income_currency = income_source.currency
-            request_currency = data.get('currency', income_currency)
+            request_currency = data.get('currency')
 
             # Kirim valyutasi va chiqim valyutasi mos kelishini tekshirish
-            # if request_currency != income_currency:
-            #     return ApiResponse.error(
-            #         f"Chiqim valyutasi ({request_currency}) kirim valyutasi ({income_currency}) bilan mos kelishi kerak",
-            #         status=status.HTTP_400_BAD_REQUEST
-            #     )
+            if request_currency != income_currency:
+                return ApiResponse.error(
+                    f"Chiqim valyutasi ({request_currency}) kirim valyutasi ({income_currency}) bilan mos kelishi kerak",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
             # Valyuta bo'yicha UZS ekvivalentini hisoblash
             if income_currency != request_currency:
@@ -449,6 +450,7 @@ class TransportExpenseView(APIView):
                     'kirim va chiqim turlari bir hil bulishi kerak'
                 )
             if request_currency == 'USD':
+                print('kirdi')
                 if not data.get('exchange_rate'):
                     return ApiResponse.error("USD chiqimi uchun valyuta kursi (exchange_rate) kiritilishi shart",
                                              status=status.HTTP_400_BAD_REQUEST)
@@ -466,10 +468,11 @@ class TransportExpenseView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
+                print(data)
                 # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
                 uzs_equivalent = amount
                 total_UZS_expenses = Expense.objects.filter(
@@ -480,7 +483,7 @@ class TransportExpenseView(APIView):
                 # Tekshirish: yetarli UZS mablag' bormi?
                 if sum < uzs_equivalent:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {income_source.remaining_amount}, Kerak: {uzs_equivalent}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {income_source.remaining_amount},",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -600,7 +603,7 @@ class TransportExpenseView(APIView):
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -614,7 +617,7 @@ class TransportExpenseView(APIView):
                     if difference > 0:
                         if expense.income_source.remaining_amount < difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {expense.income_source.remaining_amount}, Kerak: {difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {expense.income_source.remaining_amount}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -642,14 +645,14 @@ class TransportExpenseView(APIView):
 
                     if available_usd < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
                     # UZS chiqimi uchun
                     if new_income_source.remaining_amount < new_uzs_equivalent:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {new_income_source.remaining_amount}, Kerak: {new_uzs_equivalent}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {new_income_source.remaining_amount}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -771,7 +774,7 @@ class UtilityPaymentView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
@@ -788,7 +791,7 @@ class UtilityPaymentView(APIView):
 
                 if available_uzs < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -923,7 +926,7 @@ class UtilityPaymentView(APIView):
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -945,7 +948,7 @@ class UtilityPaymentView(APIView):
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -973,7 +976,7 @@ class UtilityPaymentView(APIView):
 
                     if available_usd < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
@@ -987,7 +990,7 @@ class UtilityPaymentView(APIView):
 
                     if available_uzs < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -1141,7 +1144,7 @@ class FoodExpenseView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
@@ -1158,7 +1161,7 @@ class FoodExpenseView(APIView):
 
                 if available_uzs < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -1285,7 +1288,7 @@ class FoodExpenseView(APIView):
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -1307,7 +1310,7 @@ class FoodExpenseView(APIView):
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -1328,7 +1331,7 @@ class FoodExpenseView(APIView):
 
                     if available_usd < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
@@ -1342,7 +1345,7 @@ class FoodExpenseView(APIView):
 
                     if available_uzs < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -1491,7 +1494,7 @@ class OfficeExpenseView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
@@ -1508,7 +1511,7 @@ class OfficeExpenseView(APIView):
 
                 if available_uzs < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -1642,7 +1645,7 @@ class OfficeExpenseView(APIView):
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -1664,7 +1667,7 @@ class OfficeExpenseView(APIView):
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -1685,7 +1688,7 @@ class OfficeExpenseView(APIView):
 
                     if available_usd < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
@@ -1699,7 +1702,7 @@ class OfficeExpenseView(APIView):
 
                     if available_uzs < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -1826,7 +1829,7 @@ class HygieneExpenseView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
@@ -1843,7 +1846,7 @@ class HygieneExpenseView(APIView):
 
                 if available_uzs < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -1977,7 +1980,7 @@ class HygieneExpenseView(APIView):
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -1999,7 +2002,7 @@ class HygieneExpenseView(APIView):
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -2020,7 +2023,7 @@ class HygieneExpenseView(APIView):
 
                     if available_usd < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
@@ -2034,7 +2037,7 @@ class HygieneExpenseView(APIView):
 
                     if available_uzs < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -2161,7 +2164,7 @@ class ITExpenseView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
@@ -2178,7 +2181,7 @@ class ITExpenseView(APIView):
 
                 if available_uzs < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -2312,7 +2315,7 @@ class ITExpenseView(APIView):
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -2334,7 +2337,7 @@ class ITExpenseView(APIView):
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -2355,7 +2358,7 @@ class ITExpenseView(APIView):
 
                     if available_usd < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
@@ -2369,7 +2372,7 @@ class ITExpenseView(APIView):
 
                     if available_uzs < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -2496,7 +2499,7 @@ class KitchenDebtExpenseView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
@@ -2513,7 +2516,7 @@ class KitchenDebtExpenseView(APIView):
 
                 if available_uzs < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -2647,7 +2650,7 @@ class KitchenDebtExpenseView(APIView):
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -2669,7 +2672,7 @@ class KitchenDebtExpenseView(APIView):
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -2690,7 +2693,7 @@ class KitchenDebtExpenseView(APIView):
 
                     if available_usd < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
@@ -2704,7 +2707,7 @@ class KitchenDebtExpenseView(APIView):
 
                     if available_uzs < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -2831,7 +2834,7 @@ class WarehouseDebtExpenseView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
@@ -2848,7 +2851,7 @@ class WarehouseDebtExpenseView(APIView):
 
                 if available_uzs < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -2982,7 +2985,7 @@ class WarehouseDebtExpenseView(APIView):
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -3004,7 +3007,7 @@ class WarehouseDebtExpenseView(APIView):
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -3025,7 +3028,7 @@ class WarehouseDebtExpenseView(APIView):
 
                     if available_usd < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
@@ -3039,7 +3042,7 @@ class WarehouseDebtExpenseView(APIView):
 
                     if available_uzs < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -3173,7 +3176,7 @@ class ModelMaterialsExpenseView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
@@ -3190,7 +3193,7 @@ class ModelMaterialsExpenseView(APIView):
 
                 if available_uzs < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -3345,7 +3348,7 @@ class ModelMaterialsExpenseView(APIView):
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -3367,7 +3370,7 @@ class ModelMaterialsExpenseView(APIView):
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -3388,7 +3391,7 @@ class ModelMaterialsExpenseView(APIView):
 
                     if available_usd < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
@@ -3402,7 +3405,7 @@ class ModelMaterialsExpenseView(APIView):
 
                     if available_uzs < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -3553,7 +3556,7 @@ class UnexpectedExpenseView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
@@ -3570,7 +3573,7 @@ class UnexpectedExpenseView(APIView):
 
                 if available_uzs < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -3710,7 +3713,7 @@ class UnexpectedExpenseView(APIView):
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -3732,7 +3735,7 @@ class UnexpectedExpenseView(APIView):
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -3753,7 +3756,7 @@ class UnexpectedExpenseView(APIView):
 
                     if available_usd < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
@@ -3767,7 +3770,7 @@ class UnexpectedExpenseView(APIView):
 
                     if available_uzs < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -3901,7 +3904,7 @@ class OtherExpenseView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
@@ -3918,7 +3921,7 @@ class OtherExpenseView(APIView):
 
                 if available_uzs < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -4058,7 +4061,7 @@ class OtherExpenseView(APIView):
 
                         if available_usd < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -4080,7 +4083,7 @@ class OtherExpenseView(APIView):
 
                         if available_uzs < amount_difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount_difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -4101,7 +4104,7 @@ class OtherExpenseView(APIView):
 
                     if available_usd < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
@@ -4115,7 +4118,7 @@ class OtherExpenseView(APIView):
 
                     if available_uzs < new_amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {new_amount}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -4407,7 +4410,7 @@ class EmployeeLoanView(APIView):
 
                 if available_usd < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
@@ -4424,7 +4427,7 @@ class EmployeeLoanView(APIView):
 
                 if available_uzs < amount:
                     return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {amount}",
+                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
@@ -4600,7 +4603,7 @@ class EmployeeLoanView(APIView):
 
                         if available_usd < difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {difference}",
+                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
                 else:
@@ -4619,7 +4622,7 @@ class EmployeeLoanView(APIView):
 
                         if available_uzs < difference:
                             return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {difference}",
+                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                                 status=status.HTTP_400_BAD_REQUEST
                             )
 
@@ -4670,7 +4673,7 @@ class EmployeeLoanView(APIView):
 
                     if available_usd < expense.amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}, Kerak: {expense.amount}",
+                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
                 else:
@@ -4684,7 +4687,7 @@ class EmployeeLoanView(APIView):
 
                     if available_uzs < expense.amount:
                         return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}, Kerak: {expense.amount}",
+                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
