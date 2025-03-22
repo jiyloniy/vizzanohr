@@ -39,10 +39,27 @@ class CroyMasterView(BaseApiview):
                     total=Sum('quantity')
                 )['total'] or 0
 
-                # Calculate percentages
+                # Add validation to ensure unconfirmed cuts don't exceed required cuts
+                if total_unconfirmed > total_required:
+                    total_unconfirmed = total_required
+
+                # Ensure confirmed + unconfirmed doesn't exceed total required
+                if (total_confirmed + total_unconfirmed) > total_required:
+                    total_unconfirmed = max(0, total_required - total_confirmed)
+
+                # Calculate remaining cuts properly
+                total_remaining = max(0, total_required - total_confirmed - total_unconfirmed)
+
+                # Calculate percentages with proper validation
                 confirmed_percentage = (total_confirmed / total_required * 100) if total_required else 0
                 unconfirmed_percentage = (total_unconfirmed / total_required * 100) if total_required else 0
-                remaining_percentage = 100 - confirmed_percentage - unconfirmed_percentage
+
+                # Ensure percentages don't exceed 100% in total
+                if confirmed_percentage + unconfirmed_percentage > 100:
+                    # Adjust unconfirmed percentage if the sum exceeds 100%
+                    unconfirmed_percentage = max(0, 100 - confirmed_percentage)
+
+                remaining_percentage = max(0, 100 - confirmed_percentage - unconfirmed_percentage)
 
                 # Get daily cutting trend for confirmed cuts
                 daily_confirmed_trend = cuts.filter(status=True).annotate(
@@ -82,10 +99,23 @@ class CroyMasterView(BaseApiview):
                         total=Sum('quantity')
                     )['total'] or 0
 
+                    # Add validation for category level data
+                    if unconfirmed_quantity > required_quantity:
+                        unconfirmed_quantity = required_quantity
+
+                    if (confirmed_quantity + unconfirmed_quantity) > required_quantity:
+                        unconfirmed_quantity = max(0, required_quantity - confirmed_quantity)
+
+                    remaining_quantity = max(0, required_quantity - confirmed_quantity - unconfirmed_quantity)
+
                     category_confirmed_percentage = (
                             confirmed_quantity / required_quantity * 100) if required_quantity else 0
                     category_unconfirmed_percentage = (
                             unconfirmed_quantity / required_quantity * 100) if required_quantity else 0
+
+                    # Ensure percentages are valid
+                    if category_confirmed_percentage + category_unconfirmed_percentage > 100:
+                        category_unconfirmed_percentage = max(0, 100 - category_confirmed_percentage)
 
                     categories_data.append({
                         'category_id': category.id,
@@ -93,7 +123,7 @@ class CroyMasterView(BaseApiview):
                         'required_quantity': required_quantity,
                         'confirmed_quantity': confirmed_quantity,
                         'unconfirmed_quantity': unconfirmed_quantity,
-                        'remaining_quantity': required_quantity - confirmed_quantity - unconfirmed_quantity,
+                        'remaining_quantity': remaining_quantity,
                         'confirmed_percentage': round(category_confirmed_percentage, 2),
                         'unconfirmed_percentage': round(category_unconfirmed_percentage, 2),
                         'specifications': [
@@ -129,7 +159,7 @@ class CroyMasterView(BaseApiview):
                     'total_required': total_required,
                     'total_confirmed': total_confirmed,
                     'total_unconfirmed': total_unconfirmed,
-                    'total_remaining': total_required - total_confirmed - total_unconfirmed,
+                    'total_remaining': total_remaining,
                     'confirmed_percentage': round(confirmed_percentage, 2),
                     'unconfirmed_percentage': round(unconfirmed_percentage, 2),
                     'remaining_percentage': round(remaining_percentage, 2),
@@ -165,10 +195,25 @@ class CroyMasterView(BaseApiview):
                         order=order, status=False
                     ).aggregate(total=Sum('quantity'))['total'] or 0
 
-                    # Calculate percentages
+                    # Apply the same validations as above
+                    if total_unconfirmed > total_required:
+                        total_unconfirmed = total_required
+
+                    if (total_confirmed + total_unconfirmed) > total_required:
+                        total_unconfirmed = max(0, total_required - total_confirmed)
+
+                    total_remaining = max(0, total_required - total_confirmed - total_unconfirmed)
+
+                    # Calculate percentages with proper validation
                     confirmed_percentage = (total_confirmed / total_required * 100) if total_required else 0
                     unconfirmed_percentage = (total_unconfirmed / total_required * 100) if total_required else 0
-                    remaining_percentage = 100 - confirmed_percentage - unconfirmed_percentage
+
+                    # Ensure percentages don't exceed 100% in total
+                    if confirmed_percentage + unconfirmed_percentage > 100:
+                        # Adjust unconfirmed percentage if the sum exceeds 100%
+                        unconfirmed_percentage = max(0, 100 - confirmed_percentage)
+
+                    remaining_percentage = max(0, 100 - confirmed_percentage - unconfirmed_percentage)
 
                     # Get latest cut date
                     latest_cut = OrderCuts.objects.filter(order=order).order_by('-cut_at').first()
@@ -202,7 +247,7 @@ class CroyMasterView(BaseApiview):
                         'total_required': total_required,
                         'total_confirmed': total_confirmed,
                         'total_unconfirmed': total_unconfirmed,
-                        'total_remaining': total_required - total_confirmed - total_unconfirmed,
+                        'total_remaining': total_remaining,
                         'confirmed_percentage': round(confirmed_percentage, 2),
                         'unconfirmed_percentage': round(unconfirmed_percentage, 2),
                         'remaining_percentage': round(remaining_percentage, 2),
@@ -216,8 +261,6 @@ class CroyMasterView(BaseApiview):
             return ApiResponse.error('Order not found', status=status.HTTP_404_NOT_FOUND)
         except Exception as e:
             return ApiResponse.error(str(e), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-
 class CroyMasterTrendView(BaseApiview):
     def get(self, request, pk=None):
         try:
