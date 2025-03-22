@@ -4637,8 +4637,12 @@ class ExpenseListView(APIView):
     permission_classes = [OnlyCeo]
     authentication_classes = [PHPJWTAuthentication]
 
-    def get(self, request):
+    def get(self, request, pk=None):
         try:
+            if pk:
+                expense = get_object_or_404(Expense, pk=pk)
+                data = ExpenseSerializer(expense, many=True).data
+                return ApiResponse.success(data)
             branch_id = request.branch_id
 
             # Filtrlash uchun so'rov parametrlarini olish
@@ -4732,7 +4736,8 @@ class ExpenseListView(APIView):
             }
 
             return ApiResponse.success(data)
-
+        except Expense.DoesNotExist:
+            return ApiResponse.error("Expense not found")
         except Exception as e:
             return ApiResponse.error(str(e))
 

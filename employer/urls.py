@@ -102,6 +102,7 @@ urlpatterns = [
     path('warehouse-debtpymnt/', WarehouseDebtExpenseView.as_view(), name='warehouse-debt-expenses'),
     path('warehouse-debtpymnt/<int:pk>/', WarehouseDebtExpenseView.as_view(), name='warehouse-debt-expense-detail'),
     path('expenses/', ExpenseListView.as_view(), name='expense-list'),
+    path('expenses/<int:pk>/', ExpenseListView.as_view(), name='expense-list'),
 
     path('model-materialspymnt/', ModelMaterialsExpenseView.as_view(), name='model-materials-expenses'),
     path('model-materialspymnt/<int:pk>/', ModelMaterialsExpenseView.as_view(),
