@@ -277,25 +277,27 @@ class IncomeCRUDView(APIView):
 
             data = request.data.copy()
             data['updated_by'] = request.user.employee.id
-
+            print(data)
             # Check if income has linked expenses
             has_expenses = Expense.objects.filter(income_source=income).exists()
 
             if has_expenses:
-                # If has expenses, only allow updates to certain fields
-                allowed_fields = ['description', 'reference_number']
+                # print(1)
+                # # If has expenses, only allow updates to certain fields
+                # allowed_fields = ['description', 'reference_number']
 
                 # Filter out non-allowed fields
-                for field in list(data.keys()):
-                    if field not in allowed_fields and field != 'updated_by':
-                        data.pop(field)
+                # for field in list(data.keys()):
+                #     if field not in allowed_fields and field != 'updated_by':
+                #         data.pop(field)
 
-                if not data:
+                # if not data:
                     return ApiResponse.error(
                         "Bu kirim allaqachon ishlatilgan. Faqat izoh va hujjat raqamini o'zgartirish mumkin.",
                         status=status.HTTP_400_BAD_REQUEST
                     )
             else:
+                print(2)
                 # If no expenses, can update all fields
                 data['branch'] = branch_id
 
@@ -324,15 +326,18 @@ class IncomeCRUDView(APIView):
                 # Since no expenses, remaining = amount
                 if 'amount' in data:
                     data['remaining_amount'] = data['amount']
-
+            print(4)
+            print(data)
             serializer = IncomeSerializer(income, data=data, partial=True)
+            print(5)
             if serializer.is_valid():
+                print(6)
                 updated_income = serializer.save()
-
+                print(7)
                 # Update available funds if amount-related fields were updated
                 if any(field in data for field in ['amount', 'currency', 'exchange_rate', 'uzs_equivalent']):
                     self._update_available_funds(branch_id)
-
+                print(8)
                 return ApiResponse.success(IncomeDetailSerializer(updated_income).data)
             return ApiResponse.error(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:

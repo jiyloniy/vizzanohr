@@ -64,6 +64,8 @@ class EmployerWorkedWorksView(APIView):
                     work_data = {
                         'id': work.id,
                         'tarification_name': work.tarification.name,
+                        'tari_category': work.tarification.tarification_category.name,
+                        'code': work.tarification.code,
                         'razryad': work.tarification.razryad.name,
                         'razryad_salary': float(work.tarification.razryad.salary),
                         'typewriter': work.tarification.typewriter.name,
