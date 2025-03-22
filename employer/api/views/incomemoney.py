@@ -4641,7 +4641,7 @@ class ExpenseListView(APIView):
         try:
             if pk:
                 expense = get_object_or_404(Expense, pk=pk)
-                data = ExpenseSerializer(expense, many=True).data
+                data = ExpenseDetailSerializer(expense).data
                 return ApiResponse.success(data)
             branch_id = request.branch_id
 
