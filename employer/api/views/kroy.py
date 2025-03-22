@@ -261,6 +261,8 @@ class CroyMasterView(BaseApiview):
             return ApiResponse.error('Order not found', status=status.HTTP_404_NOT_FOUND)
         except Exception as e:
             return ApiResponse.error(str(e), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 class CroyMasterTrendView(BaseApiview):
     def get(self, request, pk=None):
         try:
@@ -294,7 +296,7 @@ class CroyMasterTrendView(BaseApiview):
                     output_field=FloatField()
                 )
             )
-            
+
             # Calculate efficiency metrics for each employee
             for metric in employee_metrics:
                 metric['confirmation_rate'] = (
@@ -306,7 +308,7 @@ class CroyMasterTrendView(BaseApiview):
                     round(metric['avg_confirmation_time'] / 3600, 2)
                     if metric['avg_confirmation_time'] is not None else 0
                 )
-            print(1)
+
             # Get trend data based on period
             if period == 'weekly':
                 date_trunc = TruncWeek('cut_at')
@@ -314,7 +316,7 @@ class CroyMasterTrendView(BaseApiview):
                 date_trunc = TruncMonth('cut_at')
             else:  # daily
                 date_trunc = TruncDate('cut_at')
-            print(1)
+
             trend_data = cuts_query.annotate(
                 period_date=date_trunc
             ).values('period_date').annotate(
@@ -336,21 +338,39 @@ class CroyMasterTrendView(BaseApiview):
                     if period['unique_employees'] > 0 else 0
                 )
 
-            # Get overall statistics
-            overall_stats = {
-                'total_employees': cuts_query.values('user').distinct().count(),
-                'total_cuts': cuts_query.count(),
-                'total_quantity': cuts_query.aggregate(total=Sum('quantity'))['total'] or 0,
-                'confirmed_cuts': cuts_query.filter(status=True).count(),
-                'confirmed_quantity': cuts_query.filter(status=True).aggregate(
-                    total=Sum('quantity')
-                )['total'] or 0,
-                'avg_confirmation_time_hours': (
-                    round(cuts_query.filter(status=True).aggregate(
+            # Handle possible None values in aggregations
+            total_quantity = cuts_query.aggregate(total=Sum('quantity'))['total'] or 0
+            confirmed_quantity = cuts_query.filter(status=True).aggregate(
+                total=Sum('quantity')
+            )['total'] or 0
+
+            # Calculate average confirmation time with error handling
+            avg_confirmation_time_hours = 0
+            confirmed_cuts_query = cuts_query.filter(status=True)
+            if confirmed_cuts_query.exists():
+                try:
+                    avg_time = confirmed_cuts_query.aggregate(
                         avg_time=Avg(F('updated_at') - F('created_at'))
-                    )['avg_time'].total_seconds() / 3600, 2)
-                    if cuts_query.filter(status=True).exists() else 0
-                )
+                    )['avg_time']
+
+                    if avg_time is not None:
+                        avg_confirmation_time_hours = round(avg_time.total_seconds() / 3600, 2)
+                except Exception:
+                    # If there's any error calculating, default to 0
+                    avg_confirmation_time_hours = 0
+
+            # Get overall statistics
+            total_employees = cuts_query.values('user').distinct().count()
+            total_cuts = cuts_query.count()
+            confirmed_cuts = cuts_query.filter(status=True).count()
+
+            overall_stats = {
+                'total_employees': total_employees,
+                'total_cuts': total_cuts,
+                'total_quantity': total_quantity,
+                'confirmed_cuts': confirmed_cuts,
+                'confirmed_quantity': confirmed_quantity,
+                'avg_confirmation_time_hours': avg_confirmation_time_hours
             }
 
             # Calculate overall efficiency metrics
