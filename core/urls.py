@@ -24,6 +24,7 @@ schema_view = get_schema_view(
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('employer.urls')),
+    path('api/', include('employer.salary_patterns')),
     path('api/', include('employer.transport_urls')),
     path('api/kitchen/', include('oshxona.urls')),
     path('api/inspector/', include('oshxona.api.xujalik.urls')),

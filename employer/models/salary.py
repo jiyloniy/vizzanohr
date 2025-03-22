@@ -601,7 +601,8 @@ class EmployeeAdvance(models.Model):
     # Audit maydoni
     created_by = models.ForeignKey(Employees, on_delete=models.PROTECT, related_name='created_advances',
                                    verbose_name="Yaratgan")
-
+    target_payment_period = models.CharField(max_length=50, blank=True,
+                                             help_text="Taxminiy ushlab qolish davri (misol: 'Yanvar 2025')")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -993,24 +994,64 @@ class OrderModelSalaryPayment(models.Model):
         ordering = ['-payment_date']
 
 
-# Expense modelida maosh/avans saqlanganda OrderModelSalaryPayment yaratish uchun
-def salary_expense_post_save(sender, instance, created, **kwargs):
-    """
-    Maosh/avans xarajati saqlangandan keyin ishga tushuvchi funksiya
-    Order model hisobidan to'lov qo'shish
-    """
-    if created and instance.order_model and instance.expense_type in ['SALARY', 'ADVANCE']:
-        # Agar yangi maosh/avans xarajati yaratilgan bo'lsa va u model bilan bog'langan bo'lsa
-        OrderModelSalaryPayment.objects.create(
-            order_model=instance.order_model,
-            payment_type=instance.expense_type,
-            amount=instance.amount,
-            payment_date=instance.expense_date,
-            expense=instance,
-            employee=instance.recipient_employee,
-            description=instance.description,
-            created_by=instance.created_by
-        )
 
-# Expense modeli bilan boglanish signal orqali
-# models.signals.post_save.connect(salary_expense_post_save, sender=Expense)
+class AdvanceDeduction(models.Model):
+    advance = models.ForeignKey('EmployeeAdvance', on_delete=models.CASCADE, related_name='deductions')
+    salary_payment = models.ForeignKey('SalaryPayment', on_delete=models.CASCADE)
+    amount = models.DecimalField(max_digits=15, decimal_places=2)  # Ushlab qolingan summa
+    deduction_date = models.DateField()  # Ushlab qolingan sana
+    created_by = models.ForeignKey('Employees', on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+
+class EmployeeBalance(models.Model):
+    """
+    Employee balance tracking model - keeps track of employee's financial status
+
+    The model maintains a single balance record for each employee showing:
+    - Total earned: All salary amounts earned through daily work
+    - Total paid: All payments made to the employee (advances + salary payments)
+    - Current balance: The difference (Total earned - Total paid)
+    """
+    employee = models.OneToOneField(Employees, on_delete=models.PROTECT, related_name='balance')
+    total_earned = models.DecimalField(max_digits=15, decimal_places=2, default=0,
+                                       verbose_name="Total earned amount")
+    total_paid = models.DecimalField(max_digits=15, decimal_places=2, default=0,
+                                     verbose_name="Total paid amount")
+    current_balance = models.DecimalField(max_digits=15, decimal_places=2, default=0,
+                                          verbose_name="Current balance")
+    last_updated = models.DateTimeField(auto_now=True)
+
+    def update_balance(self):
+        """Update the current balance based on earnings and payments"""
+        # Calculate total earned from daily salary records
+        total_earned = Salary.objects.filter(
+            employee=self.employee
+        ).aggregate(total=Sum('amount'))['total'] or 0
+
+        # Calculate total paid (advances + salary payments)
+        total_advances = SalaryPayment.objects.filter(
+            employee=self.employee,
+            payment_type='ADVANCE'
+        ).aggregate(total=Sum('amount'))['total'] or 0
+
+        total_salary = SalaryPayment.objects.filter(
+            employee=self.employee,
+            payment_type='SALARY'
+        ).aggregate(total=Sum('amount'))['total'] or 0
+
+        # Update the fields
+        self.total_earned = total_earned
+        self.total_paid = total_advances + total_salary
+        self.current_balance = self.total_earned - self.total_paid
+        self.save()
+
+    def __str__(self):
+        return f"{self.employee.name}: Balance = {self.current_balance} ({self.total_earned} earned, {self.total_paid} paid)"
+
+    class Meta:
+        db_table = 'employee_balance'
+        verbose_name = 'Employee Balance'
+        verbose_name_plural = 'Employee Balances'
+

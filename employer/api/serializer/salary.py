@@ -3,7 +3,8 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from employer.api.serializer.employee import EmployeerSer2
-from employer.models.salary import Income, Expense, SalaryPayment, EmployeeAdvance, TransferToEmployee, \
+from employer.models.salary import EmployeeBalance, OrderModelBalance
+from employer.models.salary import Income, Expense, SalaryPayment, TransferToEmployee, \
     TransferDistribution, EmployeeLoan
 
 
@@ -326,52 +327,6 @@ class SalaryPaymentSerializer(serializers.ModelSerializer):
         return data
 
 
-class EmployeeAdvanceSerializer(serializers.ModelSerializer):
-    """
-    Xodim avanslari uchun serializer
-    """
-    advance_type_display = serializers.SerializerMethodField()
-    employee_name = serializers.SerializerMethodField()
-
-    class Meta:
-        model = EmployeeAdvance
-        fields = '__all__'
-        read_only_fields = ('created_at', 'updated_at', 'is_deducted')
-
-    def get_advance_type_display(self, obj):
-        return dict(EmployeeAdvance.ADVANCE_TYPES).get(obj.advance_type, '')
-
-    def get_employee_name(self, obj):
-        return obj.employee.name if obj.employee else None
-
-    def validate(self, data):
-        """
-        Umumiy validatsiya
-        """
-        # Avans sanasi kelajakda bo'lmasligi kerak
-        if 'advance_date' in data and data['advance_date'] > timezone.now():
-            raise serializers.ValidationError("Avans sanasi kelajakda bo'lishi mumkin emas.")
-
-        # Manfiy summa bo'lmasligi kerak
-        if 'amount' in data and data['amount'] <= 0:
-            raise serializers.ValidationError("Avans summasi 0 dan katta bo'lishi kerak.")
-
-        # Avans turi va tegishli maydonlarni tekshirish
-        advance_type = data.get('advance_type')
-        if advance_type == 'MONTH':
-            if not data.get('month') or not data.get('year'):
-                raise serializers.ValidationError("Oylik avans uchun oy va yil ko'rsatilishi shart.")
-        elif advance_type == 'PERIOD':
-            if not data.get('period_start') or not data.get('period_end'):
-                raise serializers.ValidationError(
-                    "Davr avansi uchun boshlanish va tugash sanalari ko'rsatilishi shart.")
-
-            if data.get('period_start') and data.get('period_end') and data['period_start'] > data['period_end']:
-                raise serializers.ValidationError("Davr boshlanishi davr tugashidan oldin bo'lishi kerak.")
-
-        return data
-
-
 class TransferToEmployeeSerializer(serializers.ModelSerializer):
     """
     Xodimga o'tkazma uchun serializer
@@ -508,3 +463,79 @@ class EmployeeLoanSerializer(serializers.ModelSerializer):
             'CANCELLED': 'Bekor qilingan'
         }
         return status_map.get(obj.status, obj.status)
+
+
+class EmployeeBalanceSerializer(serializers.ModelSerializer):
+    """Employee Balance information serializer"""
+    employee_name = serializers.CharField(source='employee.name')
+    employee_phone = serializers.CharField(source='employee.phone')
+    department_name = serializers.SerializerMethodField()
+    group_name = serializers.SerializerMethodField()
+    total_salary_earned = serializers.DecimalField(max_digits=15, decimal_places=2)
+    total_salary_paid = serializers.DecimalField(max_digits=15, decimal_places=2)
+    total_advances = serializers.DecimalField(max_digits=15, decimal_places=2)
+    current_debt = serializers.DecimalField(max_digits=15, decimal_places=2)
+
+    class Meta:
+        model = EmployeeBalance
+        fields = [
+            'employee_name',
+            'employee_phone',
+            'department_name',
+            'group_name',
+            'total_earned',
+            'total_paid',
+            'total_salary_earned',
+            'total_salary_paid',
+            'total_advances',
+            'current_balance',
+            'current_debt',
+            'last_updated'
+        ]
+
+    def get_department_name(self, obj):
+        """Get department name if available"""
+        return obj.employee.department.name if obj.employee.department else None
+
+    def get_group_name(self, obj):
+        """Get group name if available"""
+        return obj.employee.group.name if obj.employee.group else None
+
+class OrderModelBalanceSerializer(serializers.ModelSerializer):
+    """Serializer for OrderModelBalance with additional order model information"""
+    model_name = serializers.SerializerMethodField()
+    order_name = serializers.SerializerMethodField()
+    budget_utilization_percent = serializers.SerializerMethodField()
+    expense_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrderModelBalance
+        fields = [
+            'id', 'model_name', 'order_name', 'initial_budget', 'remaining_balance',
+            'budget_utilization_percent', 'expense_count', 'last_updated'
+        ]
+
+    def get_model_name(self, obj):
+        """Get the order model name"""
+        model = obj.order_model
+        if hasattr(model, 'model') and model.model:
+            return model.model.name
+        return f"Model #{model.id}"
+
+    def get_order_name(self, obj):
+        """Get the parent order name"""
+        if hasattr(obj.order_model, 'order') and obj.order_model.order:
+            return obj.order_model.order.name
+        return f"Order #{obj.order_model.order_id}"
+
+    def get_budget_utilization_percent(self, obj):
+        """Calculate what percentage of the budget has been used"""
+        if obj.initial_budget == 0:
+            return 0
+
+        used_budget = obj.initial_budget - obj.remaining_balance
+        return round((used_budget / obj.initial_budget) * 100, 2)
+
+    def get_expense_count(self, obj):
+        """Get the number of expenses for this order model"""
+        return OrderModelSalaryPayment.objects.filter(order_model=obj.order_model).count()
