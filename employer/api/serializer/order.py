@@ -19,7 +19,7 @@ class OrderModelSerializer(serializers.ModelSerializer):
     sizes = serializers.SerializerMethodField()
 
     def get_sizes(self, obj):
-        sizes = OrderSizes.objects.filter(order=obj).all()
+        sizes = OrderSizes.objects.filter(order_model=obj).all()
         data_list = []
         for size in sizes:
             data = {
