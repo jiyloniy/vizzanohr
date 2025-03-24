@@ -3,7 +3,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from employer.api.serializer.employee import EmployeerSer2
-from employer.models.salary import EmployeeBalance, OrderModelBalance
+from employer.models.salary import EmployeeBalance, OrderModelBalance, OrderModelSalaryPayment
 from employer.models.salary import Income, Expense, SalaryPayment, TransferToEmployee, \
     TransferDistribution, EmployeeLoan
 
@@ -465,16 +465,23 @@ class EmployeeLoanSerializer(serializers.ModelSerializer):
         return status_map.get(obj.status, obj.status)
 
 
+
 class EmployeeBalanceSerializer(serializers.ModelSerializer):
-    """Employee Balance information serializer"""
+    """
+    Employee Balance information serializer
+    Note: total_earned and total_paid are from the model
+    Additional calculated fields are added in the view
+    """
     employee_name = serializers.CharField(source='employee.name')
     employee_phone = serializers.CharField(source='employee.phone')
     department_name = serializers.SerializerMethodField()
     group_name = serializers.SerializerMethodField()
-    total_salary_earned = serializers.DecimalField(max_digits=15, decimal_places=2)
-    total_salary_paid = serializers.DecimalField(max_digits=15, decimal_places=2)
-    total_advances = serializers.DecimalField(max_digits=15, decimal_places=2)
-    current_debt = serializers.DecimalField(max_digits=15, decimal_places=2)
+
+    # These fields are removed as they will be added manually in the view
+    # total_salary_earned
+    # total_salary_paid
+    # total_advances
+    # current_debt
 
     class Meta:
         model = EmployeeBalance
@@ -485,11 +492,7 @@ class EmployeeBalanceSerializer(serializers.ModelSerializer):
             'group_name',
             'total_earned',
             'total_paid',
-            'total_salary_earned',
-            'total_salary_paid',
-            'total_advances',
             'current_balance',
-            'current_debt',
             'last_updated'
         ]
 
