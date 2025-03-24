@@ -12,6 +12,7 @@ from employer.api.constants import EmployerType, ReserveStatus, EmployerStatus, 
 from employer.api.response import ApiResponse
 from employer.api.serializer import DepartmentSerializer, GroupSerializer, EmployeePartialUpdateSerializer, \
     EmployeeListSerializer, EmployeeListSerializer2, EmlpyerSerializer
+from employer.api.serializer.departments import DepartmentSerializer2
 from employer.api.serializer.employee import EmployeeListSerializer5
 from employer.models.models import Employees
 from employer.models.models import Group, Departament
@@ -52,6 +53,29 @@ class DepartmentView(BaseEmployeeView):
                     data.update({'count': count})
             return ApiResponse.success(
                 dep_data[0]
+            )
+        except Exception as e:
+            raise ApiResponse.error(str(e))
+
+
+class DepartmentView2(BaseEmployeeView):
+    serializer_class = DepartmentSerializer
+    permission_classes = [IsHr]
+    authentication_classes = [PHPJWTAuthentication]
+
+    def get_queryset(self, branch_id, *args, **kwargs):
+        departments = Departament.objects.filter(branch_id=branch_id).all()
+        return departments
+
+    def get(self, request, *args, **kwargs):
+        try:
+            branch_id = request.branch_id
+
+            departments = self.get_queryset(branch_id)
+            dep_data = DepartmentSerializer2(departments, many=True).data,
+
+            return ApiResponse.success(
+                dep_data
             )
         except Exception as e:
             raise ApiResponse.error(str(e))

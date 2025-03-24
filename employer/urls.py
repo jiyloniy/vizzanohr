@@ -20,7 +20,7 @@ from employer.api.views.pdf import PdfForEmployees
 from employer.api.views.qrcode import AttendancePatchQrcode
 from employer.api.views.texnolog import TexnologView
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, \
-    EmployeeFilterView, DepartmentView, GroupView
+    EmployeeFilterView, DepartmentView, GroupView, DepartmentView2
 from employer.api.views.warehouse_debt_analytics import WareHouseDebtAnalyticsView, WareHouseMarketAnalyticsView
 
 urlpatterns = [
@@ -43,6 +43,7 @@ urlpatterns = [
     path('employer/', EmployeeListCreateView.as_view(), name='employer'),
     path('employerlist/', EmployerList.as_view(), name='list'),
     path('department/', DepartmentView.as_view(), name='department'),
+    path('departments/', DepartmentView2.as_view(), name='department'),
     path('department/<int:pk>/attendance/', DepartmentVew2.as_view(), name='employer'),
     path('department/<int:pk>/', GroupView.as_view(), name='employer'),
     path('employer/<int:pk>/', EmployeeDetailView.as_view(), name='employer_detail'),
