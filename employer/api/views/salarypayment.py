@@ -1137,7 +1137,9 @@ class EmployeeBalanceListView(APIView):
             result_data['employee_phone'] = employee.phone
             result_data['employee_status'] = employee.status
             result_data['department'] = employee.department.name if employee.department else None
+            result_data['department_id'] = employee.department.id if employee.department else None
             result_data['group'] = employee.group.name if employee.group else None
+            result_data['group_id'] = employee.group.id if employee.id else None
             result_data['branch'] = employee.branch.name if employee.branch else None
 
             results.append(result_data)
