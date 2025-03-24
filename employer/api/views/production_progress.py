@@ -58,20 +58,20 @@ class ProductionProgressView(APIView):
                                             'group_name': group.group.name,
                                             'responsible_name': group.group.responsible_user.employee.name
                                             if hasattr(group.group.responsible_user, 'employee') else None
-                                        } for group in OrderGroup.objects.filter(submodel=submodel).all()
+                                        } for group in OrderGroup.objects.filter(order=order, submodel=submodel).all()
                                     ]
                                 } for submodel in OrderSubModels.objects.filter(order_model=model).all()
-                                if submodel.submodel.pk in sub_models
+
                             ],
                             'quantity_sizes': [
                                 {
                                     'size_name': sizes.size.name if sizes.size.name else None,
                                     'quantity': sizes.quantity,
                                 } for sizes in OrderSizes.objects.filter(order_model=model).all()
-                                if sizes.size.pk in sizes_list
+
                             ],
                             'material': model.material.name if model.material.id in items else '',
-                        } for model in order.order_models.all() if model.model.pk in model_ids
+                        } for model in order.order_models.all()
                     ],
                     'construktor': [
                         {
@@ -88,7 +88,7 @@ class ProductionProgressView(APIView):
                                 SewigOutputs.objects.filter(order_submodel=submodel).aggregate(total=Sum('quantity'))[
                                     'total'] or 0,
                         } for submodel in OrderSubModels.objects.filter(order_model__order=order).all()
-                        if submodel.submodel.pk in sub_models
+
                     ],
                     "avg_sewing_quantity": avg_quantity,
                     'pacage': package,
