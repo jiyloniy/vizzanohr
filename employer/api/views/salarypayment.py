@@ -927,48 +927,6 @@ class EmployeeBalanceListView(APIView):
                 Q(phone__icontains=search)
             )
 
-        # Get date filtering parameters
-        date_from = request.query_params.get('date_from')
-        date_to = request.query_params.get('date_to')
-        month = request.query_params.get('month')
-        year = request.query_params.get('year')
-
-        # Prepare date filters for queries
-        salary_date_filters = {}
-        payment_date_filters = {}
-
-        # Process date range if provided
-        if date_from:
-            try:
-                date_from_obj = datetime.strptime(date_from, '%Y-%m-%d').date()
-                salary_date_filters['date__gte'] = date_from_obj
-                payment_date_filters['payment_date__date__gte'] = date_from_obj
-            except ValueError:
-                pass
-
-        if date_to:
-            try:
-                date_to_obj = datetime.strptime(date_to, '%Y-%m-%d').date()
-                salary_date_filters['date__lte'] = date_to_obj
-                payment_date_filters['payment_date__date__lte'] = date_to_obj
-            except ValueError:
-                pass
-
-        # Process month and year if provided
-        if month and month.isdigit() and 1 <= int(month) <= 12:
-            month_int = int(month)
-            salary_date_filters['date__month'] = month_int
-            payment_date_filters['payment_date__month'] = month_int
-
-        if year and year.isdigit() and len(year) == 4:
-            year_int = int(year)
-            salary_date_filters['date__year'] = year_int
-            payment_date_filters['payment_date__year'] = year_int
-
-        # Apply sorting
-        sort_by = request.query_params.get('sort_by', 'name')
-        sort_dir = request.query_params.get('sort_dir', 'asc')
-
         # Get list of User IDs for username lookup
         users = {}
         for user in User.objects.all().values('id', 'username'):
@@ -1020,27 +978,12 @@ class EmployeeBalanceListView(APIView):
             }
 
             # Only include employees with debt if debt_only filter is active
-            debt_only = request.query_params.get('debt_only', '').lower() == 'true'
-            if debt_only and current_balance >= 0:
-                continue
 
             results.append(result)
-
-        # Sort results based on sort parameters
-        if sort_by == 'employee__name':
-            results = sorted(results, key=lambda x: x['employee_name'], reverse=(sort_dir == 'desc'))
-        elif sort_by == 'total_earned':
-            results = sorted(results, key=lambda x: x['total_earned'], reverse=(sort_dir == 'desc'))
-        elif sort_by == 'total_paid':
-            results = sorted(results, key=lambda x: x['total_paid'], reverse=(sort_dir == 'desc'))
-        elif sort_by == 'current_balance':
-            results = sorted(results, key=lambda x: x['current_balance'], reverse=(sort_dir == 'desc'))
 
         # Return response
         return Response({
             'results': results,
-            'count': len(results),
-            'filters_applied': bool(salary_date_filters or payment_date_filters)
         })
 
 
