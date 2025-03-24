@@ -971,6 +971,7 @@ class EmployeeBalanceListView(APIView):
                 "group_name": employee.group.name if employee.group else None,
                 "total_earned": float(total_earned),
                 "total_paid": float(total_paid),
+                "current_balance":current_balance,
                 "employee_username": users.get(employee.user_id, '') if employee.user_id else '',
                 "employee_status": employee.status,
                 "department_id": employee.department.id if employee.department else None,
