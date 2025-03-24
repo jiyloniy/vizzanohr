@@ -19,6 +19,7 @@ from employer.models.models import Employees, Departament
 from employer.models.salary import EmployeeBalance, Salary, SalaryPayment, EmployeeAdvance, EmployeeLoan
 from employer.models.salary import Income
 from employer.models.salary import OrderModelBalance, OrderModelSalaryPayment, Expense
+from user.models import User
 
 
 class EmployeePaymentView(APIView):
@@ -907,7 +908,7 @@ class EmployeeBalanceListView(APIView):
         # First ensure all employees in this branch have a balance record
         # and that each balance record is up-to-date
         employers = Employees.objects.filter(branch_id=branch_id).all()
-
+        users = User.objects.all().values_list('id', flat=True)
         for employer in employers:
             balance, created = EmployeeBalance.objects.get_or_create(
                 employee=employer,
@@ -1132,7 +1133,7 @@ class EmployeeBalanceListView(APIView):
 
             # Add employee information
             result_data['employee_name'] = employee.name
-            result_data['employee_username'] = employee.user.username if hasattr(employee, 'user') else None
+            result_data['employee_username'] = employee.user.username if employee.user_id in users else ''
             result_data['employee_phone'] = employee.phone
             result_data['employee_status'] = employee.status
             result_data['department'] = employee.department.name if employee.department else None
