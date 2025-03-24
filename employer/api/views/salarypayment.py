@@ -891,16 +891,7 @@ class EmployeeBalanceListView(APIView):
         Search:
             - search:         Hodim ismi yoki telefon raqami bo'yicha qidirish
 
-        Vaqt filterlari:
-            - date_from:      Shu sanadan boshlab ma'lumotlarni ko'rsatish (format: YYYY-MM-DD)
-            - date_to:        Shu sanagacha ma'lumotlarni ko'rsatish (format: YYYY-MM-DD)
-            - month:          Oy bo'yicha filterlash (1-12)
-            - year:           Yil bo'yicha filterlash (masalan: 2025)
 
-        Saralash:
-            - sort_by:        Saralash ustuni (total_earned, total_paid, current_balance,
-                              employee__name)
-            - sort_dir:       Saralash yo'nalishi (asc - o'sish tartibida, desc - kamayish tartibida)
         """
         branch_id = getattr(request, 'branch_id', None)
 
@@ -1022,8 +1013,6 @@ class EmployeeBalanceListView(APIView):
                 "group_name": employee.group.name if employee.group else None,
                 "total_earned": float(total_earned),
                 "total_paid": float(total_paid),
-                "current_balance": float(current_balance),
-                "total_salary_earned": float(total_earned),
                 "employee_username": users.get(employee.user_id, '') if employee.user_id else '',
                 "employee_status": employee.status,
                 "department_id": employee.department.id if employee.department else None,
