@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.db import transaction
 from django.db.models import Q, DecimalField
@@ -1148,17 +1148,19 @@ class EmployeeBalanceListView(APIView):
         })
 
 
+
+
 class SummaryBalanceView(APIView):
     """
     Summary Balance API
-    Provides aggregated financial information for all employees with filtering options
+    Provides aggregated financial information with basic trends
     """
     permission_classes = [OnlyCeo]
     authentication_classes = [PHPJWTAuthentication]
 
     def get(self, request):
         """
-        Get aggregated financial summary with optional filtering
+        Get financial summary with optional filtering
 
         Query parameters:
 
@@ -1173,6 +1175,7 @@ class SummaryBalanceView(APIView):
             - date_to:        Shu sanagacha ma'lumotlarni ko'rsatish (format: YYYY-MM-DD)
             - month:          Oy bo'yicha filterlash (1-12)
             - year:           Yil bo'yicha filterlash (masalan: 2025)
+            - period:         Davr ('6m' - oxirgi 6 oy, '1y' - oxirgi yil, 'all' - barcha)
         """
         # Use branch_id from request if it exists
         branch_id = getattr(request, 'branch_id', None)
@@ -1218,49 +1221,88 @@ class SummaryBalanceView(APIView):
         # Get employee IDs for filtered employees
         employee_ids = employees_queryset.values_list('id', flat=True)
 
+        # Get active employee count
+        active_employee_count = employees_queryset.filter(status='ACTIVE').count()
+
         # Prepare date filters
         date_from = request.query_params.get('date_from')
         date_to = request.query_params.get('date_to')
         month = request.query_params.get('month')
         year = request.query_params.get('year')
+        period = request.query_params.get('period', '6m')  # Default to last 6 months
 
-        # Process date filters
-        salary_date_filters = {}
-        payment_date_filters = {}
+        # Get current date and compute default period if needed
+        current_date = timezone.now().date()
 
-        if date_from:
-            try:
-                date_from_obj = datetime.strptime(date_from, '%Y-%m-%d').date()
-                salary_date_filters['date__gte'] = date_from_obj
-                payment_date_filters['payment_date__date__gte'] = date_from_obj
-            except ValueError:
-                pass
+        # If no specific date filters provided, compute based on period
+        if not any([date_from, date_to, month, year]):
+            if period == '6m':
+                date_from_obj = current_date - timedelta(days=180)
+            elif period == '1y':
+                date_from_obj = current_date - timedelta(days=365)
+            elif period == '3m':
+                date_from_obj = current_date - timedelta(days=90)
+            elif period == 'all':
+                date_from_obj = None
+            else:
+                date_from_obj = current_date - timedelta(days=180)  # Default to 6 months
 
-        if date_to:
-            try:
-                date_to_obj = datetime.strptime(date_to, '%Y-%m-%d').date()
-                salary_date_filters['date__lte'] = date_to_obj
-                payment_date_filters['payment_date__date__lte'] = date_to_obj
-            except ValueError:
-                pass
+            date_to_obj = current_date
+        else:
+            # Process date range if provided
+            if date_from:
+                try:
+                    date_from_obj = datetime.strptime(date_from, '%Y-%m-%d').date()
+                except ValueError:
+                    date_from_obj = current_date - timedelta(days=180)
+            else:
+                date_from_obj = None
 
+            if date_to:
+                try:
+                    date_to_obj = datetime.strptime(date_to, '%Y-%m-%d').date()
+                except ValueError:
+                    date_to_obj = current_date
+            else:
+                date_to_obj = current_date
+
+        # Process month and year if provided
         if month and month.isdigit() and 1 <= int(month) <= 12:
             month_int = int(month)
-            salary_date_filters['date__month'] = month_int
-            payment_date_filters['payment_date__month'] = month_int
+        else:
+            month_int = None
 
         if year and year.isdigit() and len(year) == 4:
             year_int = int(year)
+        else:
+            year_int = None
+
+        # Construct date filters
+        salary_date_filters = {}
+        payment_date_filters = {}
+
+        if date_from_obj:
+            salary_date_filters['date__gte'] = date_from_obj
+            payment_date_filters['payment_date__date__gte'] = date_from_obj
+
+        if date_to_obj:
+            salary_date_filters['date__lte'] = date_to_obj
+            payment_date_filters['payment_date__date__lte'] = date_to_obj
+
+        if month_int:
+            salary_date_filters['date__month'] = month_int
+            payment_date_filters['payment_date__month'] = month_int
+
+        if year_int:
             salary_date_filters['date__year'] = year_int
             payment_date_filters['payment_date__year'] = year_int
 
-        # Get current month and year for current month data
-        current_date = timezone.now().date()
+        # Get current month for this month's data
         current_month = current_date.month
         current_year = current_date.year
 
         # --------------
-        # Total Balances (regardless of filters)
+        # Total Balances
         # --------------
 
         # Get total employee balances
@@ -1273,7 +1315,7 @@ class SummaryBalanceView(APIView):
         )
 
         # --------------
-        # Filtered Payments
+        # Filtered Totals
         # --------------
 
         # Total salary earned (filtered)
@@ -1284,7 +1326,7 @@ class SummaryBalanceView(APIView):
             total=Coalesce(Sum('amount'), 0, output_field=DecimalField())
         )['total']
 
-        # Total salary payments (filtered)
+        # Total salary paid (filtered)
         total_salary_paid = SalaryPayment.objects.filter(
             employee_id__in=employee_ids,
             payment_type='SALARY',
@@ -1293,7 +1335,7 @@ class SummaryBalanceView(APIView):
             total=Coalesce(Sum('amount'), 0, output_field=DecimalField())
         )['total']
 
-        # Total advance payments (filtered)
+        # Total advance paid (filtered)
         total_advance_paid = SalaryPayment.objects.filter(
             employee_id__in=employee_ids,
             payment_type='ADVANCE',
@@ -1302,7 +1344,7 @@ class SummaryBalanceView(APIView):
             total=Coalesce(Sum('amount'), 0, output_field=DecimalField())
         )['total']
 
-        # Total bonus payments (filtered)
+        # Total bonus paid (filtered)
         total_bonus_paid = SalaryPayment.objects.filter(
             employee_id__in=employee_ids,
             payment_type='BONUS',
@@ -1311,8 +1353,72 @@ class SummaryBalanceView(APIView):
             total=Coalesce(Sum('amount'), 0, output_field=DecimalField())
         )['total']
 
+        # Calculate total payments
+        total_payments = total_salary_paid + total_advance_paid + total_bonus_paid
+
         # --------------
-        # Current Month Payments
+        # Average Per Employee
+        # --------------
+
+        # Average earned per employee
+        avg_earned_per_employee = 0
+        if active_employee_count > 0:
+            avg_earned_per_employee = float(total_salary_earned) / active_employee_count
+
+        # Average total paid per employee
+        avg_paid_per_employee = 0
+        if active_employee_count > 0:
+            avg_paid_per_employee = float(total_payments) / active_employee_count
+
+        # --------------
+        # Monthly Trends (Basic)
+        # --------------
+
+        monthly_trends = {
+            'months': [],
+            'earned': [],
+            'paid': []
+        }
+
+        # Only generate trends if date range is provided
+        if date_from_obj and date_to_obj:
+            # Get monthly salary data
+            monthly_salary = Salary.objects.filter(
+                employee_id__in=employee_ids,
+                date__gte=date_from_obj,
+                date__lte=date_to_obj
+            ).annotate(
+                month=TruncMonth('date')
+            ).values('month').annotate(
+                total=Coalesce(Sum('amount'), 0, output_field=DecimalField())
+            ).order_by('month')
+
+            # Get monthly payment data
+            monthly_payment = SalaryPayment.objects.filter(
+                employee_id__in=employee_ids,
+                payment_date__date__gte=date_from_obj,
+                payment_date__date__lte=date_to_obj
+            ).annotate(
+                month=TruncMonth('payment_date')
+            ).values('month').annotate(
+                total=Coalesce(Sum('amount'), 0, output_field=DecimalField())
+            ).order_by('month')
+
+            # Convert to dictionaries for easier access
+            salary_by_month = {item['month'].strftime('%Y-%m'): float(item['total']) for item in monthly_salary}
+            payment_by_month = {item['month'].strftime('%Y-%m'): float(item['total']) for item in monthly_payment}
+
+            # Get all unique months
+            all_months = sorted(set(list(salary_by_month.keys()) + list(payment_by_month.keys())))
+
+            # Build trends data
+            for month in all_months:
+                monthly_trends['months'].append(month)
+                monthly_trends['earned'].append(salary_by_month.get(month, 0))
+                monthly_trends['paid'].append(payment_by_month.get(month, 0))
+
+        # --------------
+        # Current Month Data
         # --------------
 
         # Current month salary payments
@@ -1335,36 +1441,6 @@ class SummaryBalanceView(APIView):
             total=Coalesce(Sum('amount'), 0, output_field=DecimalField())
         )['total']
 
-        # Current month bonus payments
-        current_month_bonus = SalaryPayment.objects.filter(
-            employee_id__in=employee_ids,
-            payment_type='BONUS',
-            payment_date__month=current_month,
-            payment_date__year=current_year
-        ).aggregate(
-            total=Coalesce(Sum('amount'), 0, output_field=DecimalField())
-        )['total']
-
-        # --------------
-        # Loans Information
-        # --------------
-
-        # Total active loans
-        total_active_loans = EmployeeLoan.objects.filter(
-            employee_id__in=employee_ids,
-            status__in=['ACTIVE', 'PARTIALLY_PAID']
-        ).aggregate(
-            count=Coalesce(Sum('id'), 0),
-            total=Coalesce(Sum('remaining_amount'), 0, output_field=DecimalField())
-        )
-
-        # Prepare the filtered balance
-        filtered_balance = {
-            'total_earned': total_salary_earned,
-            'total_paid': total_salary_paid + total_advance_paid + total_bonus_paid,
-            'current_balance': total_salary_earned - (total_salary_paid + total_advance_paid + total_bonus_paid)
-        }
-
         # Calculate company debt to employees (negative balance means company owes money)
         company_debt = EmployeeBalance.objects.filter(
             employee_id__in=employee_ids,
@@ -1381,9 +1457,19 @@ class SummaryBalanceView(APIView):
             total=Coalesce(Sum('current_balance'), 0, output_field=DecimalField())
         )['total']
 
-        # Prepare the response
+        # Prepare the filtered balance
+        filtered_balance = {
+            'total_earned': total_salary_earned,
+            'total_paid': total_payments,
+            'current_balance': total_salary_earned - total_payments
+        }
+
+        # --------------
+        # Prepare Response
+        # --------------
+
         response_data = {
-            # Totals (unfiltered)
+            # Total balance information (unfiltered)
             'total_balance': {
                 'total_earned': total_balance['total_earned'],
                 'total_paid': total_balance['total_paid'],
@@ -1392,31 +1478,33 @@ class SummaryBalanceView(APIView):
                 'employee_debt_to_company': employee_debt
             },
 
-            # Filtered totals
+            # Filtered period totals
             'filtered_balance': filtered_balance if salary_date_filters or payment_date_filters else total_balance,
 
-            # Payment breakdowns (filtered)
+            # Payment breakdowns
             'payment_breakdown': {
                 'total_salary_paid': total_salary_paid,
                 'total_advance_paid': total_advance_paid,
                 'total_bonus_paid': total_bonus_paid,
-                'total_all_payments': total_salary_paid + total_advance_paid + total_bonus_paid
+                'total_all_payments': total_payments
             },
+
+            # Average per employee
+            'average_per_employee': {
+                'avg_earned': avg_earned_per_employee,
+                'avg_paid': avg_paid_per_employee
+            },
+
+            # Monthly trends (basic)
+            'monthly_trends': monthly_trends,
 
             # Current month data
             'current_month': {
+                'month': current_month,
+                'year': current_year,
                 'salary': current_month_salary,
                 'advance': current_month_advance,
-                'bonus': current_month_bonus,
-                'total': current_month_salary + current_month_advance + current_month_bonus,
-                'month': current_month,
-                'year': current_year
-            },
-
-            # Loan information
-            'loans': {
-                'active_loan_count': total_active_loans['count'],
-                'total_outstanding': total_active_loans['total']
+                'total': current_month_salary + current_month_advance
             },
 
             # Employee counts
@@ -1429,16 +1517,15 @@ class SummaryBalanceView(APIView):
                 'group_id': group_id,
                 'branch_id': param_branch_id or branch_id,
                 'status': status,
-                'date_from': date_from,
-                'date_to': date_to,
-                'month': month,
-                'year': year
+                'date_from': date_from_obj.strftime('%Y-%m-%d') if date_from_obj else None,
+                'date_to': date_to_obj.strftime('%Y-%m-%d') if date_to_obj else None,
+                'month': month_int,
+                'year': year_int,
+                'period': period
             }
         }
 
         return Response(response_data)
-
-
 class EmployeeBalanceDetailView(APIView):
     """
     Detailed balance information for a specific employee
