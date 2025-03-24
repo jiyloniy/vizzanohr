@@ -14,14 +14,19 @@ class GroupSerializer(serializers.ModelSerializer):
         model = Group
         fields = '__all__'
 
+
 class GroupSerializer2(serializers.ModelSerializer):
     class Meta:
         model = Group
-        fields = ['id','name']
+        fields = ['id', 'name']
+
 
 class DepartmentSerializer2(serializers.ModelSerializer):
-    groups = GroupSerializer(many=True, read_only=True)
+    groups = serializers.SerializerMethodField()
+
+    def get_groups(self, obj: Departament):
+        return GroupSerializer(obj.group_set.all(), many=True).data
 
     class Meta:
         model = Departament
-        fields = ['id','name','groups']
+        fields = ['id', 'name', 'groups']
