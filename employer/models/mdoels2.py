@@ -45,6 +45,16 @@ class SubModel(models.Model):
         db_table = "sub_models"
 
 
+class Contragent(models.Model):
+    name = models.CharField(max_length=255)
+    description = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "contragent"
+
+
 class Orders(models.Model):
     name = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -54,6 +64,7 @@ class Orders(models.Model):
     start_date = models.DateTimeField()
     end_date = models.DateTimeField()
     rasxod = models.FloatField()
+    contragent = models.ForeignKey(Contragent, on_delete=models.PROTECT)
     branch = models.ForeignKey(
         Branch, on_delete=models.PROTECT, null=True, blank=True
     )
@@ -110,6 +121,7 @@ class Color(models.Model):
     name = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
     def __str__(self):
         return self.name
 
@@ -142,6 +154,7 @@ class ItemType(models.Model):
 
     class Meta:
         db_table = "item_types"
+
 
 class Markets(models.Model):
     name = models.CharField(max_length=255)
@@ -383,6 +396,7 @@ class OrderPrintingTimes(models.Model):
     user = models.ForeignKey(User, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
     class Meta:
         db_table = "order_printing_times"
 

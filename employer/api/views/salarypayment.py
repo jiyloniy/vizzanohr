@@ -1132,6 +1132,7 @@ class EmployeeBalanceListView(APIView):
 
             # Add employee information
             result_data['employee_name'] = employee.name
+            result_data['employee_username'] = employee.user.username
             result_data['employee_phone'] = employee.phone
             result_data['employee_status'] = employee.status
             result_data['department'] = employee.department.name if employee.department else None
