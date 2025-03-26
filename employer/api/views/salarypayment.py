@@ -2047,6 +2047,7 @@ class OrderModelBalanceListView(APIView):
             result = []
             for balance in balances:
                 # Ma'lumotlarni xavfsiz olish
+                balance.update_balance()
                 model_name = "Nomsiz model"
                 if hasattr(balance.order_model, 'model') and balance.order_model.model:
                     model_name = balance.order_model.model.name
