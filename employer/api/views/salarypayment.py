@@ -1932,24 +1932,19 @@ class OrderModelSummaryView(APIView):
         - refresh: Barcha balanslarni yangilash uchun 'true' qiymati
         """
         try:
-            # Refresh parametrini tekshirish
-            # refresh = request.query_params.get('refresh', '').lower() == 'true'
+
 
             # Filial bo'yicha filtrlash
             branch_id = request.branch_id
 
-            # Balans yaratish yoki mavjudlarini yangilash
-            self.create_or_update_balances(branch_id)
 
-            # Filial bo'yicha balanslarni olish
-            queryset = OrderModelBalance.objects.filter(
-                order_model__order__branch_id=branch_id
-            ).all()
+            orders  = OrderModels.objects.filter(order__branch_id=branch_id).all()
+            payments = OrderModelSalaryPayment.objects.filter(order_model__in=orders).all()
 
             # Umumiy statistika
-            total_models = queryset.count()
-            total_budget = queryset.aggregate(total=Sum('initial_budget'))['total'] or 0
-            total_remaining = queryset.aggregate(total=Sum('remaining_balance'))['total'] or 0
+            total_models = orders.count()
+            total_budget = orders.aggregate(total = Sum('rasxod'))['total'] or 0
+            total_remaining = total_models - payments.aggregate(total = Sum('amount'))['total'] or 0
             total_used = total_budget - total_remaining
 
             # Overall percentage
@@ -1971,42 +1966,7 @@ class OrderModelSummaryView(APIView):
         except Exception as e:
             return ApiResponse.error(str(e))
 
-    def create_or_update_balances(self, branch_id=None):
-        """
-        Barcha OrderModel lar uchun OrderModelBalance yaratish yoki yangilash
-        """
-        # OrderModel larni olish
-        order_models = OrderModels.objects.all()
 
-        # Filial bo'yicha filtrlash
-        if branch_id:
-            order_models = order_models.filter(order__branch_id=branch_id)
-
-        # Har bir model uchun balans yaratish yoki yangilash
-        for order_model in order_models:
-            try:
-                # Modelda buyurtma va rasxod borligini tekshirish
-                if not hasattr(order_model, 'order') or not order_model.order:
-                    continue
-
-                # Balansni olish yoki yaratish
-                initial_budget = float(order_model.rasxod * order_model.order.quantity)
-
-                balance, created = OrderModelBalance.objects.get_or_create(
-                    order_model=order_model,
-                    defaults={
-                        'initial_budget': initial_budget,
-                        'remaining_balance': initial_budget
-                    }
-                )
-
-                # Balansni yangilash
-                balance.update_balance()
-
-            except Exception as e:
-                # Xatolik yuz bersa, keyingi modelga o'tish
-                print(f"Error updating balance for model {order_model.id}: {str(e)}")
-                continue
 
 
 class OrderModelBalanceListView(APIView):
