@@ -516,3 +516,5 @@ class SewigOutputs(models.Model):
 
     class Meta:
         db_table = "sewing_outputs"
+
+

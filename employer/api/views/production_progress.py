@@ -4,7 +4,7 @@ from rest_framework.views import APIView
 from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
-from employer.models.mdoels2 import OrderModels, Orders, OrderSubModels, OrderSizes, OrderPrintingTimes, SewigOutputs, \
+from employer.models.mdoels2 import Orders, OrderSubModels, OrderSizes, OrderPrintingTimes, SewigOutputs, \
     PackageOutcome, OrderGroup, Item
 
 
@@ -17,9 +17,6 @@ class ProductionProgressView(APIView):
             branch_id = request.branch_id
             orders = Orders.objects.filter(branch_id=branch_id).all()
             data_list = []
-            model_ids = OrderModels.objects.all().values_list('id', flat=True)
-            sub_models = OrderSubModels.objects.all().values_list('id', flat=True)
-            sizes_list = OrderSizes.objects.all().values_list('id', flat=True)
             items = Item.objects.all().values_list('id', flat=True)
             consturkors = OrderPrintingTimes.objects.all().values_list('id', flat=True)
 

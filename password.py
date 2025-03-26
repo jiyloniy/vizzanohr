@@ -23,4 +23,7 @@ df = pd.DataFrame({"Ism Familiya": names, "Telefon Raqami": phone_numbers})
 file_path = "xodimlar_telefonlari.xlsx"
 df.to_excel(file_path, index=False)
 
-
+#
+# @not_bezdelnik
+# +998949995327
+# shahzodbek

@@ -1,1366 +1,1618 @@
-from datetime import timedelta, datetime
+from calendar import monthrange, month_name
+from datetime import datetime, timedelta
 
-from django.db.models import (
-    Sum, Count, Avg, Q, Case, When
-)
-from django.db.models.fields import IntegerField, FloatField
-from django.db.models.functions import Coalesce, TruncDate, TruncMonth, TruncWeek
+from dateutil.relativedelta import relativedelta
+from django.db.models import Sum, FloatField, Count, Avg
+from django.db.models.functions import Coalesce
 from django.utils import timezone
-from rest_framework import status
 from rest_framework.views import APIView
 
 from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
-from employer.models.mdoels2 import (
-    Orders, Tarifications, OrderSubModels, SewigOutputs
-)
-from employer.models.models import (
-    Departament, Group, Employees, Attendance
-)
+from employer.models.mdoels2 import OrderGroup, Orders, SewigOutputs, Tarifications
+from employer.models.models import Attendance, Employees, Group
 
 
-class ProductionDashboardView(APIView):
-    permission_classes = [OnlyCeo]
+class WeeklyProductionAnalyticsView(APIView):
     authentication_classes = [PHPJWTAuthentication]
-    """
-    Ishlab chiqarish bo'yicha qisqa to'liq ma'lumotlar ko'rsatiladi
-    Kunlik, haftalik, oylik va yillik mahsulot hajmi va plan foizlari
-    """
+    permission_classes = [OnlyCeo]
 
     def get(self, request):
-        branch_id = request.branch_id
-        period = request.GET.get('period', 'daily')  # daily, weekly, monthly, yearly
-        date_str = request.GET.get('date', None)
-        department_id = request.GET.get('department_id', None)
-        group_id = request.GET.get('group_id', None)
-
-        # Sanani tekshirish, agar ko'rsatilmagan bo'lsa bugungi kunni olish
         try:
-            selected_date = datetime.strptime(date_str, '%Y-%m-%d').date() if date_str else timezone.now().date()
-        except ValueError:
-            return ApiResponse.error(
-                {"error": "Noto'g'ri sana formati. YYYY-MM-DD formatidan foydalaning"},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        # Sana oralig'ini olish
-        start_date, end_date = self._get_date_range(selected_date, period)
-
-        # Filial bo'yicha departamentlarni olish
-        department_query = Q(branch_id=branch_id)
-        if department_id:
-            department_query &= Q(id=department_id)
-
-        departments = Departament.objects.filter(department_query).prefetch_related(
-            'group_set'
-        )
-
-        # Asosiy natija strukturasi
-        result = {
-            "start_date": start_date,
-            "end_date": end_date,
-            "period": period,
-            "departments": []
-        }
-
-        # Barcha kerakli ma'lumotlarni bir marta olish
-        attendance_data = self._get_attendance_data(branch_id, start_date, end_date)
-        production_data = self._get_production_data(branch_id, start_date, end_date)
-
-        # Har bir departament bo'yicha ma'lumotlarni olish
-        for department in departments:
-            dept_data = self._get_department_data(
-                department,
-                start_date,
-                end_date,
-                period,
-                attendance_data,
-                production_data,
-                group_id
-            )
-            if dept_data["groups"] or not group_id:  # Agar gruppa filtri yo'q yoki guruppalar bor bo'lsa
-                result["departments"].append(dept_data)
-
-        # Umumiy statistikani hisoblash
-        result["overall"] = self._calculate_overall_stats(result["departments"])
-
-        # Ishlab chiqarish trendini qo'shish
-        result["trend"] = self._calculate_production_trend(branch_id, period, end_date)
-
-        return ApiResponse.success(result, status=status.HTTP_200_OK)
-
-    def _get_attendance_data(self, branch_id, start_date, end_date):
-        """Davomat ma'lumotlarini bir marta olish"""
-        # Filial bo'yicha barcha xodimlarning id raqamlarini olish
-        employee_ids = Employees.objects.filter(branch_id=branch_id).values_list('id', flat=True)
-
-        # Davomat ma'lumotlarini olish
-        attendance_records = Attendance.objects.filter(
-            employee_id__in=employee_ids,
-            date__range=[start_date, end_date],
-            status__in=['PRESENT', 'LATE', 'OVERTIME']
-        ).values('employee__group_id', 'date').annotate(count=Count('id'))
-
-        # Guruh va sana bo'yicha agregatsiya qilish
-        attendance_by_group = {}
-        for record in attendance_records:
-            group_id = record['employee__group_id']
-            if group_id not in attendance_by_group:
-                attendance_by_group[group_id] = {}
-
-            date_str = record['date'].strftime('%Y-%m-%d')
-            attendance_by_group[group_id][date_str] = record['count']
-
-        return attendance_by_group
-
-    def _get_production_data(self, branch_id, start_date, end_date):
-        """Ishlab chiqarish ma'lumotlarini bir marta olish"""
-        # Faol buyurtmalarni olish
-        active_orders = Orders.objects.filter(
-            branch_id=branch_id,
-            # start_date__lte=end_date,
-            # end_date__gte=start_date
-        ).all()
-
-        # OrderSubModels idlarini olish
-        submodel_ids = []
-        for order in active_orders:
-            for order_model in order.order_models.all():
-                submodel_ids.extend(order_model.order_submmodel_order.values_list('id', flat=True))
-
-        # Ishlab chiqarilgan miqdorlarni olish
-        outputs = SewigOutputs.objects.filter(
-            order_submodel_id__in=submodel_ids,
-            created_at__date__range=[start_date, end_date]
-        ).values('order_submodel_id').annotate(
-            total_quantity=Sum('quantity')
-        )
-
-        # ID bo'yicha ma'lumotlarni olish
-        production_by_submodel = {output['order_submodel_id']: output['total_quantity'] for output in outputs}
-
-        return {
-            'active_orders': active_orders,
-            'production_by_submodel': production_by_submodel
-        }
-
-    def _get_department_data(self, department, start_date, end_date, period, attendance_data, production_data,
-                             group_id=None):
-        """Departament bo'yicha ishlab chiqarish ma'lumotlarini hisoblash"""
-        dept_data = {
-            "id": department.id,
-            "name": department.name,
-            "work_minutes_per_day": self._calculate_work_minutes(department),
-            "groups": []
-        }
-
-        # Departamentdagi guruhlarni olish
-        groups = department.group_set.all()
-        if group_id:
-            groups = groups.filter(id=group_id)
-
-        total_plan = 0
-        total_actual = 0
-
-        for group in groups:
-            group_data = self._get_group_data(
-                group,
-                start_date,
-                end_date,
-                period,
-                attendance_data.get(group.id, {}),
-                production_data
-            )
-            if group_data["orders"]:  # Agar buyurtmalar bo'lsa guruhni qo'shish
-                dept_data["groups"].append(group_data)
-                total_plan += group_data["plan"]
-                total_actual += group_data["actual"]
-
-        # Departament bo'yicha umumiy ma'lumotlar
-        dept_data["plan_total"] = total_plan
-        dept_data["actual_total"] = total_actual
-
-        # Bajarilish foizini hisoblash
-        if total_plan > 0:
-            dept_data["completion_percentage"] = round((total_actual / total_plan) * 100, 2)
-        else:
-            dept_data["completion_percentage"] = 0
-
-        return dept_data
-
-    def _get_group_data(self, group, start_date, end_date, period, attendance_data, production_data):
-        """Guruh bo'yicha ishlab chiqarish ma'lumotlarini hisoblash"""
-        group_data = {
-            "id": group.id,
-            "name": group.name,
-            "orders": []
-        }
-
-        # Guruhga biriktirilgan aktiv buyurtmalarni olish
-        active_orders = Orders.objects.filter(
-            ordergroup__group=group,
-            start_date__lte=end_date,
-            end_date__gte=start_date
-        ).distinct()
-
-        total_plan = 0
-        total_actual = 0
-
-        # Buyurtmalar bo'yicha ma'lumotlarni olish
-        for order in active_orders:
-            order_data = self._get_order_data(order, group, start_date, end_date, production_data)
-            if order_data["submodels"]:  # Agar submodellar bo'lsa buyurtmani qo'shish
-                group_data["orders"].append(order_data)
-                total_plan += order_data["plan"]
-                total_actual += order_data["actual"]
-
-        group_data["plan"] = total_plan
-        group_data["actual"] = total_actual
-
-        # O'rtacha ishchilar sonini hisoblash
-        days_in_range = (end_date - start_date).days + 1
-
-        total_attendance = sum(attendance_data.values()) if attendance_data else 0
-
-        if days_in_range > 0:
-            avg_employees = round(total_attendance / days_in_range, 1)
-        else:
-            avg_employees = 0
-
-        group_data["avg_employees"] = avg_employees
-
-        # Bajarilish foizini hisoblash
-        if total_plan > 0:
-            group_data["completion_percentage"] = round((total_actual / total_plan) * 100, 2)
-        else:
-            group_data["completion_percentage"] = 0
-
-        return group_data
-
-    def _get_order_data(self, order, group, start_date, end_date, production_data):
-        """Buyurtma bo'yicha ishlab chiqarish ma'lumotlarini hisoblash"""
-        order_data = {
-            "id": order.id,
-            "name": order.name,
-            "submodels": []
-        }
-
-        # Guruhga biriktirilgan submodellarni olish
-        submodels = OrderSubModels.objects.filter(
-            order_model__order=order,
-            ordergroup__group=group
-        ).distinct()
-
-        total_plan = 0
-        total_actual = 0
-
-        for submodel in submodels:
-            submodel_data = self._get_submodel_data(
-                submodel,
-                start_date,
-                end_date,
-                group,
-                production_data['production_by_submodel'].get(submodel.id, 0)
-            )
-            order_data["submodels"].append(submodel_data)
-
-            total_plan += submodel_data["plan"]
-            total_actual += submodel_data["actual"]
-
-        order_data["plan"] = total_plan
-        order_data["actual"] = total_actual
-
-        # Bajarilish foizini hisoblash
-        if total_plan > 0:
-            order_data["completion_percentage"] = round((total_actual / total_plan) * 100, 2)
-        else:
-            order_data["completion_percentage"] = 0
-
-        return order_data
-
-    def _get_submodel_data(self, submodel, start_date, end_date, group, actual_quantity):
-        """Submodel bo'yicha ishlab chiqarish ma'lumotlarini hisoblash"""
-        # Submodelga ketadigan o'rtacha vaqtni hisoblash
-        avg_seconds_per_piece = self._calculate_avg_production_time(submodel)
-
-        # Davrda necha kun borligini hisoblash
-        days_in_period = (end_date - start_date).days + 1
-
-        # Ish vaqti asosida kutilgan kunlik miqdorni hisoblash
-        planned_quantity = self._calculate_planned_quantity(
-            submodel, avg_seconds_per_piece, days_in_period, group
-        )
-
-        # Natijani qaytarish
-        completion_percentage = round((actual_quantity / planned_quantity * 100), 2) if planned_quantity > 0 else 0
-
-        return {
-            "id": submodel.id,
-            "name": f"{submodel.submodel.name}",
-            "avg_seconds_per_piece": round(avg_seconds_per_piece, 2),
-            "plan": planned_quantity,
-            "actual": actual_quantity,
-            "completion_percentage": completion_percentage
-        }
-
-    def _calculate_avg_production_time(self, submodel):
-        """Submodel uchun o'rtacha ishlab chiqarish vaqtini hisoblash (sekundlarda)"""
-        # Tarifikatsiyalar orqali o'rtacha vaqtni hisoblash
-        tarifs = Tarifications.objects.filter(
-            tarification_category__submodel=submodel
-        )
-
-        if tarifs.exists():
-            avg_seconds = tarifs.aggregate(avg_seconds=Avg('second'))['avg_seconds']
-            return avg_seconds or 0  # Agar null bo'lsa, standart 10 daqiqa
-
-        return 0  # Agar tarifikatsiya mavjud bo'lmasa, standart 10 daqiqa (600 sekund)
-
-    def _calculate_planned_quantity(self, submodel, avg_seconds_per_piece, days_in_period, group):
-        """Rejadagi ishlab chiqarish miqdorini hisoblash"""
-        # Departament ish daqiqalarini olish
-        department = group.department
-        work_minutes = self._calculate_work_minutes(department)
-
-        # Guruhdagi o'rtacha ishchilar soni
-        avg_employees = Employees.objects.filter(group=group).count()
-
-        # Daqiqalarni sekundlarga o'girish
-        work_seconds = work_minutes * 60
-
-        # Bir ishchi bir kunda ishlab chiqarishi mumkin bo'lgan miqdor
-        if avg_seconds_per_piece > 0:
-            pieces_per_employee = work_seconds / avg_seconds_per_piece
-        else:
-            pieces_per_employee = 0
-
-        # Ishchilar soni va kunlar soniga ko'paytirish
-        planned_quantity = int(pieces_per_employee * avg_employees * days_in_period)
-
-        return planned_quantity
-
-    def _calculate_work_minutes(self, department):
-        """Departament uchun kunlik ish daqiqalarini hisoblash"""
-        # Ish vaqtini daqiqalarga aylantirish
-        start_minutes = (department.start_time.hour * 60) + department.start_time.minute
-        end_minutes = (department.end_time.hour * 60) + department.end_time.minute
-
-        # Jami daqiqalarni hisoblash va tanaffus vaqtini ayirish
-        work_minutes = end_minutes - start_minutes - department.break_time
-
-        return work_minutes
-
-    def _get_date_range(self, selected_date, period):
-        """Davr asosida boshlanish va tugash sanalarini olish"""
-        if period == 'daily':
-            return selected_date, selected_date
-
-        elif period == 'weekly':
-            # Haftaning boshlanish kuni (dushanba)
-            weekday = selected_date.weekday()
-            start_date = selected_date - timedelta(days=weekday)
-            end_date = start_date + timedelta(days=6)
-            return start_date, end_date
-
-        elif period == 'monthly':
-            # Oyning birinchi kuni
-            start_date = selected_date.replace(day=1)
-
-            # Oyning oxirgi kuni
-            if selected_date.month == 12:
-                next_month = selected_date.replace(year=selected_date.year + 1, month=1, day=1)
+            branch_id = request.branch_id
+            start_date_str = request.query_params.get('start_date')
+
+            # Agar start_date berilmagan bo'lsa, joriy haftaning dushanbasidan boshlanadi
+            today = timezone.now().date()
+            if not start_date_str:
+                # Joriy haftaning dushanbasini hisoblash
+                start_date = today - timedelta(days=today.weekday())
             else:
-                next_month = selected_date.replace(month=selected_date.month + 1, day=1)
+                start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date()
 
-            end_date = next_month - timedelta(days=1)
-            return start_date, end_date
+            # Haftaning oxirgi kunini hisoblash (yakshanba)
+            end_date = start_date + timedelta(days=6)
 
-        elif period == 'yearly':
-            # Yilning birinchi kuni
-            start_date = selected_date.replace(month=1, day=1)
-            # Yilning oxirgi kuni
-            end_date = selected_date.replace(month=12, day=31)
-            return start_date, end_date
+            # Hafta kunlari
+            weekdays = ["Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba", "Yakshanba"]
+            dates = [start_date + timedelta(days=i) for i in range(7)]
+            date_strs = [d.strftime('%d.%m') for d in dates]
 
-        else:
-            # Standart holat sifatida kunlik
-            return selected_date, selected_date
+            # Faqat OrderGroup orqali guruhga bog'langan buyurtmalarni olish
+            order_groups = OrderGroup.objects.filter(
+                order__branch_id=branch_id,
+                order__start_date__lte=end_date,
+                order__end_date__gte=start_date
+            ).select_related('order', 'group', 'submodel').all()
 
-    def _calculate_overall_stats(self, departments_data):
-        """Barcha departamentlar bo'yicha umumiy statistikani hisoblash"""
-        total_plan = sum(dept.get("plan_total", 0) for dept in departments_data)
-        total_actual = sum(dept.get("actual_total", 0) for dept in departments_data)
+            # Unikal guruhlar ro'yxati
+            group_ids = order_groups.values_list('group_id', flat=True).distinct()
+            groups = Group.objects.filter(id__in=group_ids).select_related('department').all()
 
-        # Bajarilish foizini hisoblash
-        completion_percentage = round((total_actual / total_plan * 100), 2) if total_plan > 0 else 0
+            # Natijalar uchun konteyner - jadval formatiga moslashtirish
+            result = {
+                "table_data": {
+                    "headers": {
+                        "date_headers": [d for d in date_strs],
+                        "weekdays": weekdays
+                    },
+                    "rows": [],
+                    "summary_row": {
+                        "name": "Kunlik jami",
+                        "production": [0] * 7,
+                        "planned": [0] * 7,
+                        "employees": [0] * 7,
+                        "total": 0,
+                        "plan_total": 0,
+                        "efficiency": 0
+                    },
+                    "employee_row": {
+                        "name": "Kunlik ishchilar",
+                        "counts": [0] * 7,
+                        "total": 0
+                    }
+                },
+                "group_ranking": [],
+                "top_performers": {
+                    "best_group": None,
+                    "worst_group": None,
+                    "above_plan": [],
+                    "below_plan": []
+                },
+                "summary": {
+                    "total_production": 0,
+                    "weekly_plan": 0,
+                    "efficiency_percentage": 0,
+                    "total_orders": 0,
+                    "orders_details": []
+                }
+            }
 
-        return {
-            "plan_total": total_plan,
-            "actual_total": total_actual,
-            "completion_percentage": completion_percentage
-        }
+            total_weekly_production = 0
+            total_weekly_plan = 0
+            total_employees = 0
+            today_index = min(max((today - start_date).days, 0), 6)  # Bugungacha kunlar indeksi
 
-    def _calculate_production_trend(self, branch_id, period, end_date):
-        """Ishlab chiqarish trendini hisoblash"""
-        trend_data = []
+            # Groupga bog'langan orderlar va submodellarni olish
+            group_order_data = {}
 
-        # Davr asosida boshlanish sanasi va qadam belgilash
-        if period == 'daily':
-            # So'nggi 7 kun uchun trend
-            start_date = end_date - timedelta(days=6)
-            date_ranges = self._generate_date_ranges(start_date, end_date, 'daily')
-        elif period == 'weekly':
-            # So'nggi 8 hafta uchun trend
-            start_date = end_date - timedelta(weeks=7)
-            date_ranges = self._generate_date_ranges(start_date, end_date, 'weekly')
-        elif period == 'monthly':
-            # So'nggi 6 oy uchun trend
-            start_date = self._get_date_months_ago(end_date, 5)
-            date_ranges = self._generate_date_ranges(start_date, end_date, 'monthly')
-        else:  # yearly
-            # So'nggi 5 yil uchun trend
-            start_date = datetime(end_date.year - 4, 1, 1).date()
-            date_ranges = self._generate_date_ranges(start_date, end_date, 'yearly')
+            for order_group in order_groups:
+                group_id = order_group.group_id
 
-        # Barcha sana oraliqlarining mahsulot ma'lumotlarini hisoblash
-        for date_range, label in date_ranges:
-            range_start, range_end = date_range
+                if group_id not in group_order_data:
+                    group_order_data[group_id] = {
+                        'order_submodels': [],
+                        'orders': set()
+                    }
 
-            # Mahsulot ma'lumotlarini olish
-            outputs = SewigOutputs.objects.filter(
-                order_submodel__order_model__order__branch_id=branch_id,
-                created_at__date__range=[range_start, range_end]
-            )
+                group_order_data[group_id]['order_submodels'].append(order_group.submodel_id)
+                group_order_data[group_id]['orders'].add(order_group.order_id)
 
-            # Haqiqiy miqdor
-            actual = outputs.aggregate(total=Sum('quantity'))['total'] or 0
+            # Har bir guruh uchun ma'lumotlarni qayta ishlash
+            group_efficiency_data = []
 
-            # Reja miqdori
-            plan = self._calculate_date_range_plan(branch_id, (range_start, range_end))
+            for i, group in enumerate(groups):
+                # Guruh uchun asosiy ma'lumotlarni tayyorlash
+                group_name = f"{i + 1}-patok"  # Patok raqami
 
-            # Bajarilish foizi
-            completion_percentage = round((actual / plan * 100), 2) if plan > 0 else 0
+                # Ish vaqtini hisoblash
+                dept = group.department
+                start_time = dept.start_time
+                end_time = dept.end_time
+                break_time = dept.break_time
 
-            trend_data.append({
-                "label": label,
-                "actual": actual,
-                "plan": plan,
-                "percentage": completion_percentage
-            })
+                start_minutes = start_time.hour * 60 + start_time.minute
+                end_minutes = end_time.hour * 60 + end_time.minute
+                work_minutes_per_day = end_minutes - start_minutes - break_time
 
-        return trend_data
-
-    def _generate_date_ranges(self, start_date, end_date, period):
-        """Berilgan sana oralig'i uchun kerakli format bo'yicha sana oraliqlarini qaytaradi"""
-        date_ranges = []
-
-        if period == 'daily':
-            current_date = start_date
-            while current_date <= end_date:
-                date_ranges.append(
-                    ((current_date, current_date), current_date.strftime('%d.%m'))
-                )
-                current_date += timedelta(days=1)
-
-        elif period == 'weekly':
-            current_date = start_date
-            while current_date <= end_date:
-                week_end = min(current_date + timedelta(days=6), end_date)
-                date_ranges.append(
-                    ((current_date, week_end),
-                     f"{current_date.strftime('%d.%m')}-{week_end.strftime('%d.%m')}")
-                )
-                current_date += timedelta(days=7)
-
-        elif period == 'monthly':
-            current_date = start_date.replace(day=1)  # Oyning birinchi kuni
-            while current_date <= end_date:
-                # Oyning oxirgi kunini hisoblash
-                if current_date.month == 12:
-                    next_month = current_date.replace(year=current_date.year + 1, month=1, day=1)
+                # Ushbu guruhga biriktirilgan OrderSubModel va Order larni olish
+                if group.id in group_order_data:
+                    assigned_submodels = group_order_data[group.id]['order_submodels']
+                    order_ids = group_order_data[group.id]['orders']
                 else:
-                    next_month = current_date.replace(month=current_date.month + 1, day=1)
+                    assigned_submodels = []
+                    order_ids = set()
 
-                month_end = next_month - timedelta(days=1)
-                month_end = min(month_end, end_date)  # Охирги sana bilan chegaralash
+                # Buyurtmalar bo'yicha jami quantity - hafta davomida bajarilishi kerak bo'lgan miqdor
+                total_orders_quantity = Orders.objects.filter(
+                    id__in=order_ids
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
 
-                date_ranges.append(
-                    ((current_date, month_end), current_date.strftime('%m.%Y'))
-                )
+                # Har bir submodel uchun bir xodim bir kunda nechta tikishini hisoblash
+                submodel_capacities = []
+                for submodel_id in assigned_submodels:
+                    # Tarifications modelidan har bir tartib uchun vaqt olish
+                    tarifs = Tarifications.objects.filter(
+                        tarification_category__submodel_id=submodel_id
+                    )
 
-                # Keyingi oyga o'tish
-                current_date = next_month
+                    # Bitta mahsulot uchun jami vaqt (sekund)
+                    total_seconds = tarifs.aggregate(total=Coalesce(Sum('second'), 0, output_field=FloatField()))[
+                                        'total'] or 0
 
-        else:  # yearly
-            for year in range(start_date.year, end_date.year + 1):
-                year_start = max(datetime(year, 1, 1).date(), start_date)
-                year_end = min(datetime(year, 12, 31).date(), end_date)
+                    # Sekundlarni minutlarga o'girish
+                    total_minutes = total_seconds / 60
 
-                date_ranges.append(
-                    ((year_start, year_end), str(year))
-                )
+                    # Bir kunda bir xodim nechta tikishi mumkin
+                    if total_minutes > 0:
+                        units_per_day_per_employee = work_minutes_per_day / total_minutes
+                    else:
+                        units_per_day_per_employee = 0
 
-        return date_ranges
+                    submodel_capacities.append({
+                        'submodel_id': submodel_id,
+                        'total_minutes': total_minutes,
+                        'units_per_day': units_per_day_per_employee
+                    })
 
-    def _get_date_months_ago(self, date, months):
-        """Berilgan sanadan n oy oldingi sanani hisoblash"""
-        year = date.year
-        month = date.month - months
+                # Agar submodellar bo'lmasa, default qiymat
+                if not submodel_capacities:
+                    avg_units_per_day = 0
+                else:
+                    # O'rtacha bir kunda bir xodim nechta tikishi mumkin
+                    avg_units_per_day = sum(item['units_per_day'] for item in submodel_capacities) / len(
+                        submodel_capacities)
 
-        # Agar manfiy oy bo'lsa, yilni kamaytirish
-        while month <= 0:
-            month += 12
-            year -= 1
+                # Davomat ma'lumotlarini yig'ish (ABSENT bo'lmagan barcha xodimlar)
+                daily_attendance = []
+                for j, date in enumerate(dates):
+                    # Shu kundagi davomat
+                    attendance_count = Attendance.objects.filter(
+                        employee__group=group,
+                        date=date
+                    ).exclude(status='ABSENT').count()
 
-        # Yangi sanani qaytarish
-        return date.replace(year=year, month=month, day=1)
+                    daily_attendance.append(attendance_count)
 
-    def _calculate_date_range_plan(self, branch_id, date_range):
-        """Ma'lum sana oralig'i uchun reja miqdorini hisoblash"""
-        start_date, end_date = date_range
-        days_in_range = (end_date - start_date).days + 1
+                    # Umumiy davomat hisobotiga qo'shish
+                    result['table_data']['summary_row']['employees'][j] += attendance_count
+                    result['table_data']['employee_row']['counts'][j] += attendance_count
 
-        # Sana oralig'ida faol guruhlarni olish
-        active_groups = Group.objects.filter(
-            ordergroup__order__branch_id=branch_id,
-            ordergroup__order__start_date__lte=end_date,
-            ordergroup__order__end_date__gte=start_date
-        ).distinct().select_related('department')
+                # Kunlik plan: xodimlar * o'rtacha bir kunda tikilishi mumkin bo'lgan mahsulot
+                daily_plan = [round(attendance * avg_units_per_day) for attendance in daily_attendance]
 
-        total_plan = 0
+                # Plan hisoblashda buyurtma hajmini ham hisobga olish
+                # Agar buyurtma hajmi kichik bo'lsa, u holda xodimlar samaradorligi asosidagi plandan
+                # kichik qiymat olinadi
+                hafta_kunlari = 7
+                daily_order_plan = total_orders_quantity / hafta_kunlari  # Bir kunda o'rtacha
 
-        # Har bir guruh uchun rejani hisoblash
-        for group in active_groups:
-            # Guruhga biriktirilgan submodellarni olish
-            submodels = OrderSubModels.objects.filter(
-                ordergroup__group=group,
-                order_model__order__start_date__lte=end_date,
-                order_model__order__end_date__gte=start_date,
-                order_model__order__branch_id=branch_id
-            ).distinct()
+                # Kunlik plan - samaradorlik va buyurtma hajmini hisobga olish
+                adjusted_daily_plan = []
+                for dp in daily_plan:
+                    if daily_order_plan < dp:
+                        # Agar buyurtma hajmi kichik bo'lsa, buyurtma hajmi asosida plan belgilanadi
+                        adjusted_daily_plan.append(round(daily_order_plan))
+                    else:
+                        # Aks holda, xodimlar samaradorligi asosida plan belgilanadi
+                        adjusted_daily_plan.append(dp)
 
-            # Har bir submodel uchun rejani hisoblash
-            for submodel in submodels:
-                avg_seconds = self._calculate_avg_production_time(submodel)
-                group_plan = self._calculate_planned_quantity(
-                    submodel, avg_seconds, days_in_range, group
-                )
-                total_plan += group_plan
+                # Ishlab chiqarish ma'lumotlarini yig'ish
+                daily_production = [0] * 7
+                actual_total_production = 0
 
-        return total_plan
+                # Har bir kun uchun ishlab chiqarilgan mahsulotlar
+                for j, date in enumerate(dates):
+                    # O'tgan kunlar uchun haqiqiy ishlab chiqarish ma'lumotlari
+                    if date <= today:
+                        production = SewigOutputs.objects.filter(
+                            order_submodel_id__in=assigned_submodels,
+                            created_at__date=date
+                        ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
 
+                        daily_production[j] = production
+                        actual_total_production += production
 
-class SimpleProductionStatsView(APIView):
-    permission_classes = [OnlyCeo]
-    authentication_classes = [PHPJWTAuthentication]
-    """
-    Soddalashtirilgan ishlab chiqarish statistikasi
-    - Samaradorlik va muammoli joylarni ko'rsatuvchi asosiy ko'rsatkichlar
-    - Resurs tahlili va tavsiyalar
-    """
+                        # Umumiy kun bo'yicha ishlab chiqarishga qo'shish
+                        result['table_data']['summary_row']['production'][j] += production
 
-    def get(self, request):
-        # Asosiy filterlar
-        branch_id = request.branch_id
-        period = request.GET.get('period', 'monthly')  # daily, weekly, monthly, yearly
-        date_str = request.GET.get('date')
+                    # Umumiy planga qo'shish
+                    result['table_data']['summary_row']['planned'][j] += adjusted_daily_plan[j]
 
-        # Sana va vaqt oralig'ini aniqlash
-        try:
-            selected_date = datetime.strptime(date_str, '%Y-%m-%d').date() if date_str else timezone.now().date()
-        except ValueError:
-            return ApiResponse.error(
-                "Noto'g'ri sana formati. YYYY-MM-DD formatidan foydalaning",
-                status=status.HTTP_400_BAD_REQUEST
-            )
+                # Haftalik rejani hisoblash - har bir kun rejalarining yig'indisi
+                weekly_plan = sum(adjusted_daily_plan)
 
-        start_date, end_date = self._get_date_range(selected_date, period)
-        days_in_period = (end_date - start_date).days + 1
+                # Xodimlar soni
+                active_employees = Employees.objects.filter(
+                    group=group,
+                    status='ACTIVE'
+                ).count()
+                total_employees += active_employees
 
-        # Statistika natijasi
-        result = {
-            "period_info": {
-                "start_date": start_date,
-                "end_date": end_date,
-                "period": period
-            },
-            "umumiy_korsatkichlar": self._get_overall_metrics(branch_id, start_date, end_date, days_in_period),
-            "eng_yaxshilar": self._get_best_performers(branch_id, start_date, end_date),
-            "muammolar": self._get_critical_issues(branch_id, start_date, end_date),
-            "resurs_tahlili": self._get_resource_analysis(branch_id, start_date, end_date),
-            "trend_tahlil": self._get_trend_analysis(branch_id, start_date, end_date, period)
-        }
+                # Samaradorlik
+                efficiency = (actual_total_production / weekly_plan * 100) if weekly_plan > 0 else 0
 
-        return ApiResponse.success(result, status=status.HTTP_200_OK)
-
-    def _get_overall_metrics(self, branch_id, start_date, end_date, days_in_period):
-        """Umumiy ishlab chiqarish ko'rsatkichlari"""
-        # Ishlab chiqarilgan mahsulot
-        outputs = SewigOutputs.objects.filter(
-            order_submodel__order_model__order__branch_id=branch_id,
-            created_at__date__range=[start_date, end_date]
-        )
-
-        total_output = outputs.aggregate(total=Coalesce(Sum('quantity'), 0, output_field=IntegerField()))['total'] or 0
-
-        # Plan hisoblash
-        total_plan = self._calculate_total_plan(branch_id, start_date, end_date)
-
-        # Bajarilish foizi
-        completion_rate = (total_output / total_plan * 100) if total_plan > 0 else 0
-
-        # Solishtirish - o'tgan davr bilan
-        previous_start_date, previous_end_date = self._get_previous_period(start_date, end_date)
-
-        previous_output = SewigOutputs.objects.filter(
-            order_submodel__order_model__order__branch_id=branch_id,
-            created_at__date__range=[previous_start_date, previous_end_date]
-        ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=IntegerField()))['total'] or 0
-
-        # O'sish yoki kamayish foizi
-        growth_rate = 0
-        if previous_output > 0:
-            growth_rate = ((total_output - previous_output) / previous_output) * 100
-
-        return {
-            "jami_ishlab_chiqarilgan": total_output,
-            "reja": int(total_plan),
-            "bajarilish_foizi": round(completion_rate, 1),
-            "otgan_davrga_nisbatan": round(growth_rate, 1),
-            "status": "Yaxshi" if completion_rate >= 90 else "O'rta" if completion_rate >= 70 else "Past",
-            "aktiv_buyurtmalar": Orders.objects.filter(
-                branch_id=branch_id,
-                start_date__lte=end_date,
-                end_date__gte=start_date
-            ).count()
-        }
-
-    def _get_best_performers(self, branch_id, start_date, end_date):
-        """Eng yaxshi ko'rsatkichlarga ega bo'lgan bo'linmalar"""
-        # Eng yaxshi departament
-        departments = Departament.objects.filter(branch_id=branch_id)
-
-        best_department = None
-        best_dept_efficiency = 0
-
-        for dept in departments:
-            dept_output = SewigOutputs.objects.filter(
-                order_submodel__ordergroup__group__department=dept,
-                created_at__date__range=[start_date, end_date]
-            ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=IntegerField()))['total'] or 0
-
-            dept_plan = self._calculate_department_plan(dept.id, start_date, end_date)
-
-            if dept_plan > 0:
-                efficiency = (dept_output / dept_plan) * 100
-                if efficiency > best_dept_efficiency:
-                    best_dept_efficiency = efficiency
-                    best_department = {
-                        "id": dept.id,
-                        "name": dept.name,
-                        "bajarilish_foizi": round(efficiency, 1),
-                        "jami_ishlab_chiqarilgan": dept_output,
-                        "xodimlar_soni": Employees.objects.filter(department=dept, status='ACTIVE').count()
-                    }
-
-        # Eng yaxshi guruh
-        groups = Group.objects.filter(department__branch_id=branch_id)
-
-        best_group = None
-        best_group_efficiency = 0
-
-        for group in groups:
-            group_output = SewigOutputs.objects.filter(
-                order_submodel__ordergroup__group=group,
-                created_at__date__range=[start_date, end_date]
-            ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=IntegerField()))['total'] or 0
-
-            group_plan = self._calculate_group_plan(group.id, start_date, end_date)
-
-            if group_plan > 0:
-                efficiency = (group_output / group_plan) * 100
-                if efficiency > best_group_efficiency:
-                    best_group_efficiency = efficiency
-                    best_group = {
-                        "id": group.id,
-                        "name": group.name,
-                        "department": group.department.name,
-                        "bajarilish_foizi": round(efficiency, 1),
-                        "jami_ishlab_chiqarilgan": group_output,
-                        "xodimlar_soni": Employees.objects.filter(group=group, status='ACTIVE').count()
-                    }
-
-        # Eng ko'p ishlab chiqarilgan mahsulot turi
-        submodels = OrderSubModels.objects.filter(
-            order_model__order__branch_id=branch_id,
-            order_model__order__start_date__lte=end_date,
-            order_model__order__end_date__gte=start_date
-        )
-
-        best_submodel = None
-        most_produced = 0
-
-        for submodel in submodels:
-            output = SewigOutputs.objects.filter(
-                order_submodel=submodel,
-                created_at__date__range=[start_date, end_date]
-            ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=IntegerField()))['total'] or 0
-
-            if output > most_produced:
-                most_produced = output
-                best_submodel = {
-                    "id": submodel.id,
-                    "name": submodel.submodel.name if hasattr(submodel,
-                                                              'submodel') and submodel.submodel else "Unknown",
-                    "order_name": submodel.order_model.order.name if hasattr(submodel, 'order_model') and hasattr(
-                        submodel.order_model, 'order') else "Unknown",
-                    "jami_ishlab_chiqarilgan": output
+                # Jadval uchun qator ma'lumotini tayyorlash
+                row_data = {
+                    "id": group.id,
+                    "display_name": group.name,
+                    "production": daily_production,
+                    "plan": adjusted_daily_plan,
+                    "employees": daily_attendance,
+                    "total": actual_total_production,
+                    "plan_total": weekly_plan,
+                    "efficiency": round(efficiency, 2),
+                    "foiz": round(efficiency, 2)  # Rasmdagi "Foiz" ustuni uchun
                 }
 
-        return {
-            "eng_yaxshi_departament": best_department,
-            "eng_yaxshi_guruh": best_group,
-            "eng_kop_ishlab_chiqarilgan": best_submodel
-        }
+                # Jadvalga qo'shish
+                result["table_data"]["rows"].append(row_data)
 
-    def _get_critical_issues(self, branch_id, start_date, end_date):
-        """Muhim muammolar va kritik joylar"""
-        # Eng past samaradorlikdagi guruh
-        groups = Group.objects.filter(department__branch_id=branch_id)
-
-        worst_group = None
-        worst_group_efficiency = 100
-
-        for group in groups:
-            group_output = SewigOutputs.objects.filter(
-                order_submodel__ordergroup__group=group,
-                created_at__date__range=[start_date, end_date]
-            ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=IntegerField()))['total'] or 0
-
-            group_plan = self._calculate_group_plan(group.id, start_date, end_date)
-
-            if group_plan > 0:
-                efficiency = (group_output / group_plan) * 100
-                if efficiency < worst_group_efficiency and group_output > 0:  # 0 ishlab chiqarilganlarni olmaslik
-                    worst_group_efficiency = efficiency
-                    worst_group = {
-                        "id": group.id,
-                        "name": group.name,
-                        "department": group.department.name,
-                        "bajarilish_foizi": round(efficiency, 1),
-                        "jami_ishlab_chiqarilgan": group_output,
-                        "xodimlar_soni": Employees.objects.filter(group=group, status='ACTIVE').count(),
-                        "kerakli_xodimlar": self._calculate_required_employees(group, group_output, group_plan)
-                    }
-
-        # Eng kechikayotgan buyurtma
-        orders = Orders.objects.filter(
-            branch_id=branch_id,
-            start_date__lte=end_date,
-            end_date__gte=start_date
-        )
-
-        most_delayed_order = None
-        biggest_delay = 0
-
-        for order in orders:
-            output = SewigOutputs.objects.filter(
-                order_submodel__order_model__order=order,
-                created_at__date__range=[start_date, end_date]
-            ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=IntegerField()))['total'] or 0
-
-            if order.quantity > 0:
-                completion_rate = (output / order.quantity) * 100
-
-                # Vaqt bo'yicha progress
-                if order.start_date and order.end_date:
-                    total_days = (order.end_date.date() - order.start_date.date()).days
-                    elapsed_days = (timezone.now().date() - order.start_date.date()).days
-
-                    if total_days > 0 and elapsed_days > 0:
-                        time_progress = (elapsed_days / total_days) * 100
-                        delay = time_progress - completion_rate
-
-                        if delay > biggest_delay:
-                            biggest_delay = delay
-                            most_delayed_order = {
-                                "id": order.id,
-                                "name": order.name,
-                                "buyurtmachi": order.contragent.name if hasattr(order,
-                                                                                'contragent') and order.contragent else "Unknown",
-                                "bajarilish_foizi": round(completion_rate, 1),
-                                "kechikish": round(delay, 1),
-                                "tugatish_sanasi": order.end_date
-                            }
-
-        return {
-            "eng_past_guruh": worst_group,
-            "eng_kechikkan_buyurtma": most_delayed_order
-        }
-
-    def _get_resource_analysis(self, branch_id, start_date, end_date):
-        """Resurs tahlili va tavsiyalar"""
-        # Xodimlar yetishmasligi bo'yicha tahlil
-        departments = Departament.objects.filter(branch_id=branch_id)
-
-        departments_needing_employees = []
-
-        for dept in departments:
-            dept_output = SewigOutputs.objects.filter(
-                order_submodel__ordergroup__group__department=dept,
-                created_at__date__range=[start_date, end_date]
-            ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=IntegerField()))['total'] or 0
-
-            dept_plan = self._calculate_department_plan(dept.id, start_date, end_date)
-
-            if dept_plan > 0:
-                efficiency = (dept_output / dept_plan) * 100
-                current_employees = Employees.objects.filter(department=dept, status='ACTIVE').count()
-
-                # Agar samaradorlik past bo'lsa, qo'shimcha xodimlar kerak
-                if efficiency < 85:  # 85% dan past bo'lsa
-                    missing_efficiency = 100 - efficiency
-                    additional_employees = int(current_employees * (missing_efficiency / 100))
-
-                    if additional_employees > 0:
-                        departments_needing_employees.append({
-                            "department": dept.name,
-                            "bajarilish_foizi": round(efficiency, 1),
-                            "mavjud_xodimlar": current_employees,
-                            "qoshimcha_kerak": additional_employees
-                        })
-
-        # Davomat muammolari bo'yicha tahlil
-        attendance_issues = []
-
-        groups = Group.objects.filter(department__branch_id=branch_id)
-
-        for group in groups:
-            # Guruhdagi xodimlar
-            employees = Employees.objects.filter(group=group, status='ACTIVE')
-
-            if employees.exists():
-                # Davomat statistikasi
-                attendance_rate = Attendance.objects.filter(
-                    employee__in=employees,
-                    date__range=[start_date, end_date]
-                ).aggregate(
-                    total=Count('id'),
-                    present=Count(Case(When(status__in=['PRESENT', 'LATE', 'OVERTIME'], then=1)))
-                )
-
-                if attendance_rate['total'] > 0:
-                    attendance_percent = (attendance_rate['present'] / attendance_rate['total']) * 100
-
-                    # Agar davomat 90% dan past bo'lsa
-                    if attendance_percent < 90:
-                        attendance_issues.append({
-                            "guruh": group.name,
-                            "department": group.department.name,
-                            "davomat_foizi": round(attendance_percent, 1),
-                            "xodimlar_soni": employees.count()
-                        })
-
-        return {
-            "qoshimcha_xodimlar_kerak": departments_needing_employees,
-            "davomat_muammolari": attendance_issues
-        }
-
-    def _get_trend_analysis(self, branch_id, start_date, end_date, period):
-        """Ishlab chiqarish trend tahlili"""
-        # Ishlab chiqarish dinamikasi
-        if period == 'daily':
-            # Kunlik ma'lumotlar uchun so'nggi 7 kun
-            trend_start = end_date - timedelta(days=6)
-            truncator = TruncDate('created_at')
-            format_pattern = '%d.%m'
-        elif period == 'weekly':
-            # Haftalik ma'lumotlar uchun so'nggi 4 hafta
-            trend_start = end_date - timedelta(weeks=3)
-            truncator = TruncWeek('created_at')
-            format_pattern = '%U-hafta'
-        elif period == 'monthly':
-            # Oylik ma'lumotlar uchun so'nggi 6 oy
-            trend_start = self._get_date_months_ago(end_date, 5)
-            truncator = TruncMonth('created_at')
-            format_pattern = '%m.%Y'
-        else:  # yearly
-            # Yillik ma'lumotlar uchun so'nggi 3 yil
-            trend_start = datetime(end_date.year - 2, 1, 1).date()
-            truncator = TruncMonth('created_at')  # Yil uchun ham oylik ko'rinishda
-            format_pattern = '%Y'
-
-        # Ishlab chiqarish trendi
-        production_trend = SewigOutputs.objects.filter(
-            order_submodel__order_model__order__branch_id=branch_id,
-            created_at__date__range=[trend_start, end_date]
-        ).annotate(
-            period_date=truncator
-        ).values('period_date').annotate(
-            total=Sum('quantity')
-        ).order_by('period_date')
-
-        trend_data = []
-        for entry in production_trend:
-            if entry['period_date']:
-                trend_data.append({
-                    "sana": entry['period_date'].strftime(format_pattern),
-                    "miqdor": entry['total']
+                # Guruh reytingi uchun ma'lumot saqlash
+                group_efficiency_data.append({
+                    "id": group.id,
+                    "display_name": group.name,
+                    "efficiency": efficiency,
+                    "total_production": actual_total_production,
+                    "plan": weekly_plan,
+                    "row_data": row_data
                 })
 
-        # Trendni tahlil qilish (o'sish yoki kamayish)
-        trend_analysis = "Barqaror"  # Default
-        if len(trend_data) >= 2:
-            first_half = trend_data[:len(trend_data) // 2]
-            second_half = trend_data[len(trend_data) // 2:]
+                # Umumiy ma'lumotlarga qo'shish
+                total_weekly_production += actual_total_production
+                total_weekly_plan += weekly_plan
 
-            first_half_avg = sum(item['miqdor'] for item in first_half) / len(first_half) if first_half else 0
-            second_half_avg = sum(item['miqdor'] for item in second_half) / len(second_half) if second_half else 0
+            # Umumiy ma'lumotlarni hisoblash
+            result['table_data']['summary_row']['total'] = total_weekly_production
+            result['table_data']['summary_row']['plan_total'] = total_weekly_plan
+            result['table_data']['summary_row']['efficiency'] = round(
+                (total_weekly_production / total_weekly_plan * 100), 2) if total_weekly_plan > 0 else 0
 
-            if second_half_avg > first_half_avg * 1.1:  # 10% dan ko'p o'sish
-                trend_analysis = "O'sish"
-            elif second_half_avg < first_half_avg * 0.9:  # 10% dan ko'p kamayish
-                trend_analysis = "Kamayish"
+            result['table_data']['employee_row']['total'] = sum(result['table_data']['employee_row']['counts'])
 
-        return {
-            "trend": trend_data,
-            "tahlil": trend_analysis
-        }
+            # Guruhlarni samaradorlik bo'yicha tartiblash
+            group_efficiency_data.sort(key=lambda x: x["efficiency"], reverse=True)
 
-    def _calculate_total_plan(self, branch_id, start_date, end_date):
-        """Umumiy ishlab chiqarish rejasini hisoblash"""
-        departments = Departament.objects.filter(branch_id=branch_id)
+            # Eng samarali va eng kam samarali guruhlarni aniqlash
+            if group_efficiency_data:
+                result["top_performers"]["best_group"] = group_efficiency_data[0]["row_data"]
+                result["top_performers"]["worst_group"] = group_efficiency_data[-1]["row_data"]
 
-        total_plan = 0
-        for dept in departments:
-            dept_plan = self._calculate_department_plan(dept.id, start_date, end_date)
-            total_plan += dept_plan
+                # Plan ustidagi va ostidagi guruhlar
+                for group in group_efficiency_data:
+                    if group["efficiency"] >= 100:
+                        result["top_performers"]["above_plan"].append(group["row_data"])
+                    else:
+                        result["top_performers"]["below_plan"].append(group["row_data"])
 
-        return total_plan
-
-    def _calculate_department_plan(self, department_id, start_date, end_date):
-        """Departament uchun ishlab chiqarish rejasini hisoblash"""
-        groups = Group.objects.filter(department_id=department_id)
-
-        dept_plan = 0
-        for group in groups:
-            group_plan = self._calculate_group_plan(group.id, start_date, end_date)
-            dept_plan += group_plan
-
-        return dept_plan
-
-    def _calculate_group_plan(self, group_id, start_date, end_date):
-        """Guruh uchun ishlab chiqarish rejasini hisoblash"""
-        try:
-            group = Group.objects.get(id=group_id)
-        except Group.DoesNotExist:
-            return 0
-
-        days_in_range = (end_date - start_date).days + 1
-
-        # Guruhga tegishli submodellarni olish
-        submodels = OrderSubModels.objects.filter(
-            ordergroup__group_id=group_id,
-            order_model__order__start_date__lte=end_date,
-            order_model__order__end_date__gte=start_date
-        )
-
-        group_plan = 0
-        for submodel in submodels:
-            # O'rtacha ishlab chiqarish vaqti
-            avg_seconds = Tarifications.objects.filter(
-                tarification_category__submodel=submodel
-            ).aggregate(
-                avg_seconds=Coalesce(Avg('second'), 600, output_field=IntegerField())  # Default 10 daqiqa
-            )['avg_seconds'] or 600
-
-            # Departament ish vaqti
-            work_minutes = self._calculate_work_minutes(group.department)
-            work_seconds = work_minutes * 60
-
-            # Ishchilar soni
-            employees_count = Employees.objects.filter(
-                group=group,
-                status='ACTIVE'
-            ).count() or 1  # Kamida 1 xodim
-
-            # Kunlik ishlab chiqarish quvvati
-            daily_capacity = (work_seconds / avg_seconds) * employees_count
-
-            # Submodel uchun plan
-            submodel_plan = daily_capacity * days_in_range
-            group_plan += submodel_plan
-
-        return group_plan
-
-    def _calculate_required_employees(self, group, actual_output, target_plan):
-        """Rejani bajarish uchun kerak bo'lgan qo'shimcha xodimlar sonini hisoblash"""
-        current_employees = Employees.objects.filter(
-            group=group,
-            status='ACTIVE'
-        ).count() or 1  # Kamida 1 xodim
-
-        if actual_output == 0 or target_plan == 0:
-            return 0
-
-        # Hozirgi samaradorlik
-        current_efficiency = (actual_output / target_plan)
-
-        # 100% samaradorlik uchun kerak bo'lgan xodimlar
-        if current_efficiency > 0:
-            required_employees = int(current_employees / current_efficiency)
-            additional_employees = required_employees - current_employees
-            return max(0, additional_employees)  # Manfiy bo'lmasligi kerak
-
-        return 0
-
-    def _calculate_work_minutes(self, department):
-        """Departament kunlik ish vaqtini daqiqalarda hisoblash"""
-        try:
-            # Ish vaqtini daqiqalarga aylantirish
-            start_minutes = (department.start_time.hour * 60) + department.start_time.minute
-            end_minutes = (department.end_time.hour * 60) + department.end_time.minute
-
-            # Tanaffus vaqtini ayirish
-            work_minutes = end_minutes - start_minutes - (department.break_time or 0)
-            return max(0, work_minutes)  # Manfiy bo'lmasligi kerak
-        except (AttributeError, TypeError):
-            return 480  # Default 8 soat (480 daqiqa)
-
-    def _get_date_range(self, selected_date, period):
-        """Davr asosida boshlanish va tugash sanalarini olish"""
-        if period == 'daily':
-            return selected_date, selected_date
-
-        elif period == 'weekly':
-            # Haftaning boshlanish kuni (dushanba)
-            weekday = selected_date.weekday()
-            start_date = selected_date - timedelta(days=weekday)
-            end_date = start_date + timedelta(days=6)
-            return start_date, end_date
-
-        elif period == 'monthly':
-            # Oyning birinchi kuni
-            start_date = selected_date.replace(day=1)
-
-            # Oyning oxirgi kuni
-            if selected_date.month == 12:
-                next_month = selected_date.replace(year=selected_date.year + 1, month=1, day=1)
-            else:
-                next_month = selected_date.replace(month=selected_date.month + 1, day=1)
-
-            end_date = next_month - timedelta(days=1)
-            return start_date, end_date
-
-        elif period == 'yearly':
-            # Yilning birinchi kuni
-            start_date = selected_date.replace(month=1, day=1)
-            # Yilning oxirgi kuni
-            end_date = selected_date.replace(month=12, day=31)
-            return start_date, end_date
-
-        else:
-            # Standart holat sifatida kunlik
-            return selected_date, selected_date
-
-    def _get_previous_period(self, start_date, end_date):
-        """O'tgan davrni olish"""
-        days = (end_date - start_date).days + 1
-        previous_end_date = start_date - timedelta(days=1)
-        previous_start_date = previous_end_date - timedelta(days=days - 1)
-        return previous_start_date, previous_end_date
-
-    def _get_date_months_ago(self, date, months):
-        """Berilgan sanadan n oy oldingi sanani hisoblash"""
-        year = date.year
-        month = date.month - months
-
-        # Agar manfiy oy bo'lsa, yilni kamaytirish
-        while month <= 0:
-            month += 12
-            year -= 1
-
-        # Yangi sanani qaytarish
-        return date.replace(year=year, month=month, day=1)
-
-
-class ProductionPlanView(APIView):
-    permission_classes = [OnlyCeo]
-    authentication_classes = [PHPJWTAuthentication]
-    """
-    Ishlab chiqarish rejasi va bajarilish ko'rsatkichlari.
-    Kunlik, haftalik, oylik va yillik ko'rsatkichlarni taqdim etadi.
-    """
-
-    def get(self, request):
-        branch_id = request.branch_id
-        period = request.GET.get('period', 'weekly')  # kunlik, haftalik, oylik, yillik
-        date_str = request.GET.get('date', None)
-        department_id = request.GET.get('department_id', None)
-
-        # Sanani tekshirish
-        try:
-            selected_date = datetime.strptime(date_str, '%Y-%m-%d').date() if date_str else timezone.now().date()
-        except ValueError:
-            return ApiResponse.error(
-                {"error": "Noto'g'ri sana formati. YYYY-MM-DD formatidan foydalaning"},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        # Sana oralig'ini olish
-        start_date, end_date = self._get_date_range(selected_date, period)
-
-        # Filtrlar yaratish
-        dept_filter = Q(branch_id=branch_id)
-        if department_id:
-            dept_filter &= Q(id=department_id)
-
-        departments = Departament.objects.filter(dept_filter)
-
-        # Umumiy natija strukturasi
-        result = {
-            "davr_malumotlari": {
-                "boshlanish_sanasi": start_date,
-                "tugash_sanasi": end_date,
-                "davr_turi": period
-            },
-            "guruhlar_boyicha": [],
-            "umumiy_malumotlar": {},
-            "eng_yaxshi_guruh": {},
-            "qoshimcha_xodimlar_kerak": []
-        }
-
-        total_plan = 0
-        total_actual = 0
-        groups_data = []
-
-        # Barcha guruhlar bo'yicha ma'lumotlarni yig'ish
-        all_groups = Group.objects.filter(department__in=departments)
-
-        for group in all_groups:
-            # Guruh ma'lumotlarini olish
-            group_data = self._get_group_data(group, start_date, end_date)
-            groups_data.append(group_data)
-
-            # Umumiy ma'lumotlarni yig'ish
-            total_plan += group_data["plan"]
-            total_actual += group_data["actual"]
-
-        # Guruhlarga ma'lumotlarni joylash
-        result["guruhlar_boyicha"] = sorted(groups_data, key=lambda x: x["bajarilish_foizi"], reverse=True)
-
-        # Umumiy ma'lumotlar
-        if total_plan > 0:
-            completion_rate = (total_actual / total_plan) * 100
-        else:
-            completion_rate = 0
-
-        result["umumiy_malumotlar"] = {
-            "jami_ishlab_chiqarilgan": total_actual,
-            "reja": round(total_plan),
-            "bajarilish_foizi": round(completion_rate, 1),
-            "kunlik_ortacha": round(total_actual / ((end_date - start_date).days + 1), 1),
-            "ishchilar_soni": Employees.objects.filter(branch_id=branch_id, status='ACTIVE').count()
-        }
-
-        # Eng yaxshi guruh
-        if groups_data:
-            best_group = max(groups_data, key=lambda x: x["bajarilish_foizi"])
-            result["eng_yaxshi_guruh"] = best_group
-
-        # Qo'shimcha xodim kerak bo'lgan guruhlar
-        for group_data in groups_data:
-            if group_data["bajarilish_foizi"] < 80 and group_data["plan"] > 0:
-                # Qo'shimcha xodimlar sonini hisoblash
-                current_employees = group_data["ishchilar_soni"]
-                target_efficiency = 100  # 100% ga chiqarish uchun
-                current_efficiency = group_data["bajarilish_foizi"]
-
-                if current_efficiency > 0:
-                    additional_employees = int(
-                        current_employees * (target_efficiency - current_efficiency) / current_efficiency)
-
-                    if additional_employees > 0:
-                        result["qoshimcha_xodimlar_kerak"].append({
-                            "guruh_id": group_data["id"],
-                            "guruh_nomi": group_data["nomi"],
-                            "department": group_data["department"],
-                            "hozirgi_foiz": round(current_efficiency, 1),
-                            "hozirgi_ishchilar": current_employees,
-                            "qoshimcha_kerak": additional_employees
+                    # Reytingni tuzish
+                    # Reytingni tuzish
+                    for rank, group in enumerate(group_efficiency_data, 1):
+                        result["group_ranking"].append({
+                            "rank": rank,
+                            "id": group["id"],
+                            "name": group["name"],
+                            "display_name": group["display_name"],
+                            "efficiency": round(group["efficiency"], 2),
+                            "total_production": group["total_production"],
+                            "plan": round(group["plan"]),
+                            "above_plan": group["efficiency"] >= 100
                         })
 
-        return ApiResponse.success(result, status=status.HTTP_200_OK)
+                    # Buyurtmalar bo'yicha ma'lumotlar
+                    order_ids = set()
+                    for data in group_order_data.values():
+                        order_ids.update(data['orders'])
 
-    def _get_group_data(self, group, start_date, end_date):
-        """Guruh bo'yicha ishlab chiqarish ma'lumotlarini olish"""
-        # Guruhga biriktirilgan submodellarni olish
-        submodels = OrderSubModels.objects.filter(
-            ordergroup__group=group,
-            order_model__order__start_date__lte=end_date,
-            order_model__order__end_date__gte=start_date
-        ).distinct()
+                    orders = Orders.objects.filter(id__in=order_ids).select_related('contragent').all()
 
-        # Rejani hisoblash
-        plan = self._calculate_group_plan(group, start_date, end_date)
+                    orders_data = []
+                    for order in orders:
+                        # Ushbu buyurtmaga bog'langan submodellar
+                        submodel_ids = []
+                        for group_id, data in group_order_data.items():
+                            if order.id in data['orders']:
+                                submodel_ids.extend(data['order_submodels'])
 
-        # Haqiqiy ishlab chiqarilgan miqdor
-        actual = SewigOutputs.objects.filter(
-            order_submodel__in=submodels,
-            created_at__date__range=[start_date, end_date]
-        ).aggregate(total=Coalesce(Sum('quantity'), 0,output_field=FloatField()))['total']
+                        # Ushbu hafta davomida ishlab chiqarilgan miqdor
+                        weekly_produced = SewigOutputs.objects.filter(
+                            order_submodel_id__in=submodel_ids,
+                            created_at__date__range=(start_date, end_date)
+                        ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
 
-        # Ishchilar soni
-        employee_count = Employees.objects.filter(group=group, status='ACTIVE').count()
+                        # Bajarilish foizi
+                        completion_percentage = (weekly_produced / order.quantity * 100) if order.quantity > 0 else 0
 
-        # Bajarilish foizi
-        if plan > 0:
-            completion_rate = (actual / plan) * 100
-        else:
-            completion_rate = 0
+                        orders_data.append({
+                            "id": order.id,
+                            "name": order.name,
+                            "contragent": order.contragent.name if order.contragent else "N/A",
+                            "quantity": order.quantity,
+                            "weekly_produced": weekly_produced,
+                            "completion_percentage": round(completion_percentage, 2),
+                            "remaining": max(0, order.quantity - weekly_produced)
+                        })
 
-        # Kunlik ma'lumotlar
-        daily_outputs = []
-        current_date = start_date
-        while current_date <= end_date:
-            day_output = SewigOutputs.objects.filter(
-                order_submodel__in=submodels,
-                created_at__date=current_date
-            ).aggregate(total=Coalesce(Sum('quantity'), 0,output_field=FloatField()))['total']
+                    # Umumiy haftalik summary
+                    result["summary"] = {
+                        "total_production": total_weekly_production,
+                        "weekly_plan": round(total_weekly_plan),
+                        "efficiency_percentage": round((total_weekly_production / total_weekly_plan * 100),
+                                                       2) if total_weekly_plan > 0 else 0,
+                        "total_orders": len(orders_data),
+                        "orders_details": orders_data
+                    }
 
-            # Faqat ish kunlari uchun plan (dushanba-shanba)
-            daily_plan = plan / ((end_date - start_date).days + 1)
+                    return ApiResponse.success(result)
 
-            # Agar yakshanba bo'lsa, plan nolga teng
-            if current_date.weekday() == 6:  # 6 = yakshanba
-                daily_plan = 0
+        except Exception as e:
+            import traceback
+            return ApiResponse.error(message=str(e), status=400)
 
-            daily_outputs.append({
-                "sana": current_date.strftime('%d.%m'),
-                "hafta_kuni": self._get_weekday_name(current_date.weekday()),
-                "miqdor": day_output,
-                "plan": round(daily_plan)
-            })
 
-            current_date += timedelta(days=1)
+class MonthlyProductionAnalyticsView(APIView):
+    authentication_classes = [PHPJWTAuthentication]
+    permission_classes = [OnlyCeo]
 
-        return {
-            "id": group.id,
-            "nomi": group.name,
-            "department": group.department.name,
-            "plan": plan,
-            "actual": actual,
-            "bajarilish_foizi": round(completion_rate, 1),
-            "ishchilar_soni": employee_count,
-            "kunlik": daily_outputs
-        }
+    def get(self, request):
+        try:
+            branch_id = request.branch_id
+            year = request.query_params.get('year')
+            month = request.query_params.get('month')
 
-    def _calculate_group_plan(self, group, start_date, end_date):
-        """Guruh uchun ishlab chiqarish rejasini hisoblash"""
-        days_in_range = (end_date - start_date).days + 1
-
-        # Ish kunlari sonini hisoblash (yakshanbasiz)
-        workdays = 0
-        current_date = start_date
-        while current_date <= end_date:
-            if current_date.weekday() != 6:  # 6 = yakshanba
-                workdays += 1
-            current_date += timedelta(days=1)
-
-        # Departamentning kun davomidagi ish vaqti (daqiqalarda)
-        work_minutes = self._calculate_work_minutes(group.department)
-        work_seconds = work_minutes * 60
-
-        # Ishchilar soni
-        employees_count = max(1, Employees.objects.filter(group=group, status='ACTIVE').count())
-
-        # Guruhga biriktirilgan submodellarni olish
-        submodels = OrderSubModels.objects.filter(
-            ordergroup__group=group,
-            order_model__order__start_date__lte=end_date,
-            order_model__order__end_date__gte=start_date
-        ).distinct()
-
-        if not submodels.exists():
-            return 0
-
-        # O'rtacha ishlab chiqarish vaqti (sekundlarda)
-        avg_seconds = Tarifications.objects.filter(
-            tarification_category__submodel__in=submodels
-        ).aggregate(avg=Coalesce(Avg('second'), 600,output_field=FloatField()))['avg'] or 600
-
-        # Bir ishchi bir kunda ishlab chiqarishi mumkin bo'lgan o'rtacha miqdor
-        if avg_seconds > 0:
-            pieces_per_employee = work_seconds / avg_seconds
-        else:
-            pieces_per_employee = 0
-
-        # Guruh rejasi
-        group_plan = pieces_per_employee * employees_count * workdays
-
-        return group_plan
-
-    def _calculate_work_minutes(self, department):
-        """Departament kunlik ish vaqtini daqiqalarda hisoblash"""
-        if not department or not hasattr(department, 'start_time') or not hasattr(department, 'end_time'):
-            return 480  # Default 8 soat
-
-        # Ish vaqtini daqiqalarga aylantirish
-        start_minutes = (department.start_time.hour * 60) + department.start_time.minute
-        end_minutes = (department.end_time.hour * 60) + department.end_time.minute
-
-        # Tanaffus vaqtini ayirish
-        break_time = department.break_time or 0
-        work_minutes = end_minutes - start_minutes - break_time
-
-        return max(1, work_minutes)  # Noldan katta bo'lishi kerak
-
-    def _get_date_range(self, selected_date, period):
-        """Davr asosida boshlanish va tugash sanalarini olish"""
-        if period == 'daily':
-            return selected_date, selected_date
-
-        elif period == 'weekly':
-            # Haftaning boshlanish kuni (dushanba)
-            weekday = selected_date.weekday()
-            start_date = selected_date - timedelta(days=weekday)
-            end_date = start_date + timedelta(days=6)
-            return start_date, end_date
-
-        elif period == 'monthly':
-            # Oyning birinchi kuni
-            start_date = selected_date.replace(day=1)
-
-            # Oyning oxirgi kuni
-            if selected_date.month == 12:
-                next_month = selected_date.replace(year=selected_date.year + 1, month=1, day=1)
+            # Agar yil va oy berilmagan bo'lsa, joriy oyni olish
+            today = timezone.now().date()
+            if not year or not month:
+                year = today.year
+                month = today.month
             else:
-                next_month = selected_date.replace(month=selected_date.month + 1, day=1)
+                year = int(year)
+                month = int(month)
 
-            end_date = next_month - timedelta(days=1)
-            return start_date, end_date
+            # Oy boshidan va oxirigacha bo'lgan vaqt oralig'ini hisoblash
+            start_date = datetime(year, month, 1).date()
+            _, last_day = monthrange(year, month)
+            end_date = datetime(year, month, last_day).date()
 
-        elif period == 'yearly':
-            # Yilning birinchi kuni
-            start_date = selected_date.replace(month=1, day=1)
-            # Yilning oxirgi kuni
-            end_date = selected_date.replace(month=12, day=31)
-            return start_date, end_date
+            # Oydagi kunlar soni
+            days_in_month = (end_date - start_date).days + 1
 
-        else:
-            # Standart holat sifatida kunlik
-            return selected_date, selected_date
+            # Kunlar ro'yxati
+            dates = [start_date + timedelta(days=i) for i in range(days_in_month)]
+            date_strs = [d.strftime('%d.%m') for d in dates]
+            weekdays = [d.strftime('%A')[:3] for d in dates]  # Hafta kunlarining qisqartmasi
 
-    def _get_weekday_name(self, weekday):
-        """Hafta kuni raqamiga mos nomni qaytarish"""
-        weekdays = {
-            0: 'Dushanba',
-            1: 'Seshanba',
-            2: 'Chorshanba',
-            3: 'Payshanba',
-            4: 'Juma',
-            5: 'Shanba',
-            6: 'Yakshanba'
-        }
-        return weekdays.get(weekday, '')
+            # Faqat OrderGroup orqali guruhga bog'langan buyurtmalarni olish
+            order_groups = OrderGroup.objects.filter(
+                order__branch_id=branch_id,
+                order__start_date__lte=end_date,
+                order__end_date__gte=start_date
+            ).select_related('order', 'group', 'submodel').all()
+
+            # Unikal guruhlar ro'yxati
+            group_ids = order_groups.values_list('group_id', flat=True).distinct()
+            groups = Group.objects.filter(id__in=group_ids).select_related('department').all()
+
+            # Natijalar uchun konteyner - jadval formatiga moslashtirish
+            result = {
+                "period": {
+                    "year": year,
+                    "month": month,
+                    "month_name": datetime(year, month, 1).strftime('%B'),
+                    "start_date": start_date.strftime('%Y-%m-%d'),
+                    "end_date": end_date.strftime('%Y-%m-%d'),
+                    "days_in_month": days_in_month
+                },
+                "table_data": {
+                    "headers": {
+                        "date_headers": date_strs,
+                        "weekdays": weekdays
+                    },
+                    "rows": [],
+                    "summary_row": {
+                        "name": "Kunlik jami",
+                        "production": [0] * days_in_month,
+                        "planned": [0] * days_in_month,
+                        "employees": [0] * days_in_month,
+                        "total": 0,
+                        "plan_total": 0,
+                        "efficiency": 0
+                    },
+                    "employee_row": {
+                        "name": "Kunlik ishchilar",
+                        "counts": [0] * days_in_month,
+                        "total": 0
+                    }
+                },
+                "group_ranking": [],
+                "top_performers": {
+                    "best_group": None,
+                    "worst_group": None,
+                    "above_plan": [],
+                    "below_plan": []
+                },
+                "summary": {
+                    "total_production": 0,
+                    "monthly_plan": 0,
+                    "efficiency_percentage": 0,
+                    "total_orders": 0,
+                    "orders_details": []
+                },
+                "production_trend": {
+                    "daily": [],
+                    "weekly": [],
+                    "comparison_with_previous_month": {
+                        "current_month": 0,
+                        "previous_month": 0,
+                        "percentage_change": 0
+                    }
+                }
+            }
+
+            total_month_production = 0
+            total_month_plan = 0
+            today_index = min(max((today - start_date).days, 0),
+                              days_in_month - 1) if today >= start_date and today <= end_date else days_in_month - 1
+
+            # Oylik trend ma'lumotlari uchun
+            # O'tgan oy ma'lumotlarini olish
+            previous_month_start = start_date - relativedelta(months=1)
+            previous_month_end = end_date - relativedelta(months=1)
+
+            previous_month_production = SewigOutputs.objects.filter(
+                order_submodel__order_model__order__branch_id=branch_id,
+                created_at__date__range=(previous_month_start, previous_month_end)
+            ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+            # Kunlik trend ma'lumotlarini olish
+            daily_trend_data = []
+            for date in dates:
+                daily_production = SewigOutputs.objects.filter(
+                    order_submodel__order_model__order__branch_id=branch_id,
+                    created_at__date=date
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                daily_trend_data.append({
+                    "date": date.strftime('%d.%m'),
+                    "weekday": date.strftime('%A')[:3],
+                    "production": daily_production
+                })
+
+            # Haftalik trend ma'lumotlarini olish
+            weekly_trend_data = []
+            week_start = start_date
+            week_index = 1
+
+            while week_start <= end_date:
+                week_end = min(week_start + timedelta(days=6), end_date)
+
+                weekly_production = SewigOutputs.objects.filter(
+                    order_submodel__order_model__order__branch_id=branch_id,
+                    created_at__date__range=(week_start, week_end)
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                weekly_trend_data.append({
+                    "week": f"Hafta {week_index} ({week_start.strftime('%d.%m')}-{week_end.strftime('%d.%m')})",
+                    "production": weekly_production,
+                    "start_date": week_start.strftime('%Y-%m-%d'),
+                    "end_date": week_end.strftime('%Y-%m-%d')
+                })
+
+                week_start = week_end + timedelta(days=1)
+                week_index += 1
+
+            # Groupga bog'langan orderlar va submodellarni olish
+            group_order_data = {}
+
+            for order_group in order_groups:
+                group_id = order_group.group_id
+
+                if group_id not in group_order_data:
+                    group_order_data[group_id] = {
+                        'order_submodels': [],
+                        'orders': set()
+                    }
+
+                group_order_data[group_id]['order_submodels'].append(order_group.submodel_id)
+                group_order_data[group_id]['orders'].add(order_group.order_id)
+
+            # Har bir guruh uchun ma'lumotlarni qayta ishlash
+            group_efficiency_data = []
+
+            for i, group in enumerate(groups):
+                # Guruh uchun asosiy ma'lumotlarni tayyorlash
+                group_name = f"{i + 1}-patok"  # Patok raqami
+
+                # Ish vaqtini hisoblash
+                dept = group.department
+                start_time = dept.start_time
+                end_time = dept.end_time
+                break_time = dept.break_time
+
+                start_minutes = start_time.hour * 60 + start_time.minute
+                end_minutes = end_time.hour * 60 + end_time.minute
+                work_minutes_per_day = end_minutes - start_minutes - break_time
+
+                # Ushbu guruhga biriktirilgan OrderSubModel va Order larni olish
+                if group.id in group_order_data:
+                    assigned_submodels = group_order_data[group.id]['order_submodels']
+                    order_ids = group_order_data[group.id]['orders']
+                else:
+                    assigned_submodels = []
+                    order_ids = set()
+
+                # Buyurtmalar bo'yicha jami quantity - oy davomida bajarilishi kerak bo'lgan miqdor
+                total_orders_quantity = Orders.objects.filter(
+                    id__in=order_ids
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                # Har bir submodel uchun bir xodim bir kunda nechta tikishini hisoblash
+                submodel_capacities = []
+                for submodel_id in assigned_submodels:
+                    # Tarifications modelidan har bir tartib uchun vaqt olish
+                    tarifs = Tarifications.objects.filter(
+                        tarification_category__submodel_id=submodel_id
+                    )
+
+                    # Bitta mahsulot uchun jami vaqt (sekund)
+                    total_seconds = tarifs.aggregate(total=Coalesce(Sum('second'), 0, output_field=FloatField()))[
+                                        'total'] or 0
+
+                    # Sekundlarni minutlarga o'girish
+                    total_minutes = total_seconds / 60
+
+                    # Bir kunda bir xodim nechta tikishi mumkin
+                    if total_minutes > 0:
+                        units_per_day_per_employee = work_minutes_per_day / total_minutes
+                    else:
+                        units_per_day_per_employee = 0
+
+                    submodel_capacities.append({
+                        'submodel_id': submodel_id,
+                        'total_minutes': total_minutes,
+                        'units_per_day': units_per_day_per_employee
+                    })
+
+                # Agar submodellar bo'lmasa, default qiymat
+                if not submodel_capacities:
+                    avg_units_per_day = 0
+                else:
+                    # O'rtacha bir kunda bir xodim nechta tikishi mumkin
+                    avg_units_per_day = sum(item['units_per_day'] for item in submodel_capacities) / len(
+                        submodel_capacities)
+
+                # Davomat ma'lumotlarini yig'ish (ABSENT bo'lmagan barcha xodimlar)
+                daily_attendance = []
+                for j, date in enumerate(dates):
+                    # Shu kundagi davomat
+                    attendance_count = Attendance.objects.filter(
+                        employee__group=group,
+                        date=date
+                    ).exclude(status='ABSENT').count()
+
+                    daily_attendance.append(attendance_count)
+
+                    # Umumiy davomat hisobotiga qo'shish
+                    result['table_data']['summary_row']['employees'][j] += attendance_count
+                    result['table_data']['employee_row']['counts'][j] += attendance_count
+
+                # Kunlik plan: xodimlar * o'rtacha bir kunda tikilishi mumkin bo'lgan mahsulot
+                daily_plan = [round(attendance * avg_units_per_day) for attendance in daily_attendance]
+
+                # Plan hisoblashda buyurtma hajmini ham hisobga olish
+                daily_order_plan = total_orders_quantity / days_in_month  # Bir kunda o'rtacha
+
+                # Kunlik plan - samaradorlik va buyurtma hajmini hisobga olish
+                adjusted_daily_plan = []
+                for dp in daily_plan:
+                    if daily_order_plan < dp:
+                        # Agar buyurtma hajmi kichik bo'lsa, buyurtma hajmi asosida plan belgilanadi
+                        adjusted_daily_plan.append(round(daily_order_plan))
+                    else:
+                        # Aks holda, xodimlar samaradorligi asosida plan belgilanadi
+                        adjusted_daily_plan.append(dp)
+
+                # Ishlab chiqarish ma'lumotlarini yig'ish
+                daily_production = [0] * days_in_month
+                actual_total_production = 0
+
+                # Har bir kun uchun ishlab chiqarilgan mahsulotlar
+                for j, date in enumerate(dates):
+                    # O'tgan kunlar uchun haqiqiy ishlab chiqarish ma'lumotlari
+                    if date <= today:
+                        production = SewigOutputs.objects.filter(
+                            order_submodel_id__in=assigned_submodels,
+                            created_at__date=date
+                        ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                        daily_production[j] = production
+                        actual_total_production += production
+
+                        # Umumiy kun bo'yicha ishlab chiqarishga qo'shish
+                        result['table_data']['summary_row']['production'][j] += production
+
+                    # Umumiy planga qo'shish
+                    result['table_data']['summary_row']['planned'][j] += adjusted_daily_plan[j]
+
+                # Oylik rejani hisoblash - har bir kun rejalarining yig'indisi
+                monthly_plan = sum(adjusted_daily_plan)
+
+                # Xodimlar soni
+                active_employees = Employees.objects.filter(
+                    group=group,
+                    status='ACTIVE'
+                ).count()
+
+                # Samaradorlik
+                efficiency = (actual_total_production / monthly_plan * 100) if monthly_plan > 0 else 0
+
+                # Jadval uchun qator ma'lumotini tayyorlash
+                row_data = {
+                    "id": group.id,
+                    "display_name": group.name,
+                    "production": daily_production,
+                    "plan": adjusted_daily_plan,
+                    "employees": daily_attendance,
+                    "total": actual_total_production,
+                    "plan_total": monthly_plan,
+                    "efficiency": round(efficiency, 2),
+                    "foiz": round(efficiency, 2)  # Rasmdagi "Foiz" ustuni uchun
+                }
+
+                # Jadvalga qo'shish
+                result["table_data"]["rows"].append(row_data)
+
+                # Guruh reytingi uchun ma'lumot saqlash
+                # Guruh reytingi uchun ma'lumot saqlash
+                group_efficiency_data.append({
+                    "id": group.id,
+                    "display_name": group.name,
+                    "efficiency": efficiency,
+                    "total_production": actual_total_production,
+                    "plan": monthly_plan,
+                    "row_data": row_data
+                })
+
+                # Umumiy ma'lumotlarga qo'shish
+                total_month_production += actual_total_production
+                total_month_plan += monthly_plan
+
+                # Umumiy ma'lumotlarni hisoblash
+            result['table_data']['summary_row']['total'] = total_month_production
+            result['table_data']['summary_row']['plan_total'] = total_month_plan
+            result['table_data']['summary_row']['efficiency'] = round((total_month_production / total_month_plan * 100),
+                                                                      2) if total_month_plan > 0 else 0
+
+            result['table_data']['employee_row']['total'] = sum(
+                result['table_data']['employee_row']['counts']) // days_in_month  # O'rtacha kunlik ishchilar
+
+            # Guruhlarni samaradorlik bo'yicha tartiblash
+            group_efficiency_data.sort(key=lambda x: x["efficiency"], reverse=True)
+
+            # Eng samarali va eng kam samarali guruhlarni aniqlash
+            if group_efficiency_data:
+                result["top_performers"]["best_group"] = group_efficiency_data[0]["row_data"]
+                result["top_performers"]["worst_group"] = group_efficiency_data[-1]["row_data"]
+
+                # Plan ustidagi va ostidagi guruhlar
+                for group in group_efficiency_data:
+                    if group["efficiency"] >= 100:
+                        result["top_performers"]["above_plan"].append(group["row_data"])
+                    else:
+                        result["top_performers"]["below_plan"].append(group["row_data"])
+
+            # Reytingni tuzish
+            for rank, group in enumerate(group_efficiency_data, 1):
+                result["group_ranking"].append({
+                    "rank": rank,
+                    "id": group["id"],
+                    "display_name": group["display_name"],
+                    "efficiency": round(group["efficiency"], 2),
+                    "total_production": group["total_production"],
+                    "plan": round(group["plan"]),
+                    "above_plan": group["efficiency"] >= 100
+                })
+
+            # Buyurtmalar bo'yicha ma'lumotlar
+            order_ids = set()
+            for data in group_order_data.values():
+                order_ids.update(data['orders'])
+
+            orders = Orders.objects.filter(id__in=order_ids).select_related('contragent').all()
+
+            orders_data = []
+            for order in orders:
+                # Ushbu buyurtmaga bog'langan submodellar
+                submodel_ids = []
+                for group_id, data in group_order_data.items():
+                    if order.id in data['orders']:
+                        submodel_ids.extend(data['order_submodels'])
+
+                # Ushbu oy davomida ishlab chiqarilgan miqdor
+                monthly_produced = SewigOutputs.objects.filter(
+                    order_submodel_id__in=submodel_ids,
+                    created_at__date__range=(start_date, end_date)
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                # Bajarilish foizi
+                completion_percentage = (monthly_produced / order.quantity * 100) if order.quantity > 0 else 0
+
+                orders_data.append({
+                    "id": order.id,
+                    "name": order.name,
+                    "contragent": order.contragent.name if order.contragent else "N/A",
+                    "quantity": order.quantity,
+                    "monthly_produced": monthly_produced,
+                    "completion_percentage": round(completion_percentage, 2),
+                    "remaining": max(0, order.quantity - monthly_produced)
+                })
+
+            # Trend ma'lumotlarini yakunlash
+            result["production_trend"]["daily"] = daily_trend_data
+            result["production_trend"]["weekly"] = weekly_trend_data
+
+            # O'tgan oy bilan taqqoslash
+            percentage_change = 0
+            if previous_month_production > 0:
+                percentage_change = (
+                        (total_month_production - previous_month_production) / previous_month_production * 100)
+
+            result["production_trend"]["comparison_with_previous_month"] = {
+                "current_month": total_month_production,
+                "previous_month": previous_month_production,
+                "percentage_change": round(percentage_change, 2)
+            }
+
+            # Umumiy oylik summary
+            result["summary"] = {
+                "total_production": total_month_production,
+                "monthly_plan": round(total_month_plan),
+                "efficiency_percentage": round((total_month_production / total_month_plan * 100),
+                                               2) if total_month_plan > 0 else 0,
+                "total_orders": len(orders_data),
+                "orders_details": orders_data
+            }
+
+            return ApiResponse.success(result)
+
+        except Exception as e:
+            import traceback
+            return ApiResponse.error(message=str(e), status=400)
+
+
+class YearlyProductionAnalyticsView(APIView):
+    authentication_classes = [PHPJWTAuthentication]
+    permission_classes = [OnlyCeo]
+
+    def get(self, request):
+        try:
+            branch_id = request.branch_id
+            year = request.query_params.get('year')
+
+            # Agar yil berilmagan bo'lsa, joriy yilni olish
+            today = timezone.now().date()
+            if not year:
+                year = today.year
+            else:
+                year = int(year)
+
+            # Yil boshidan va oxirigacha bo'lgan vaqt oralig'ini hisoblash
+            start_date = datetime(year, 1, 1).date()
+            end_date = datetime(year, 12, 31).date()
+
+            # Oylar ro'yxatini yaratish
+            months = []
+            month_names = []
+
+            for month_num in range(1, 13):
+                month_start = datetime(year, month_num, 1).date()
+                month_end = (month_start + relativedelta(months=1) - timedelta(days=1))
+
+                months.append({
+                    'number': month_num,
+                    'name': month_name[month_num],
+                    'start_date': month_start,
+                    'end_date': month_end
+                })
+                month_names.append(month_name[month_num])
+
+            # Faqat OrderGroup orqali guruhga bog'langan buyurtmalarni olish
+            order_groups = OrderGroup.objects.filter(
+                order__branch_id=branch_id,
+                order__start_date__lte=end_date,
+                order__end_date__gte=start_date
+            ).select_related('order', 'group', 'submodel').all()
+
+            # Unikal guruhlar ro'yxati
+            group_ids = order_groups.values_list('group_id', flat=True).distinct()
+            groups = Group.objects.filter(id__in=group_ids).select_related('department').all()
+
+            # Natijalar uchun konteyner - jadval formatiga moslashtirish
+            result = {
+                "period": {
+                    "year": year,
+                    "start_date": start_date.strftime('%Y-%m-%d'),
+                    "end_date": end_date.strftime('%Y-%m-%d')
+                },
+                "table_data": {
+                    "headers": {
+                        "month_names": month_names
+                    },
+                    "rows": [],
+                    "summary_row": {
+                        "name": "Oylik jami",
+                        "production": [0] * 12,
+                        "planned": [0] * 12,
+                        "total": 0,
+                        "plan_total": 0,
+                        "efficiency": 0
+                    }
+                },
+                "group_ranking": [],
+                "top_performers": {
+                    "best_group": None,
+                    "worst_group": None,
+                    "above_plan": [],
+                    "below_plan": []
+                },
+                "summary": {
+                    "total_production": 0,
+                    "yearly_plan": 0,
+                    "efficiency_percentage": 0,
+                    "total_orders": 0,
+                    "orders_details": []
+                },
+                "production_trend": {
+                    "monthly": [],
+                    "quarterly": [],
+                    "comparison_with_previous_year": {
+                        "current_year": 0,
+                        "previous_year": 0,
+                        "percentage_change": 0
+                    }
+                }
+            }
+
+            total_year_production = 0
+            total_year_plan = 0
+
+            # Oylik trend ma'lumotlarni olish
+            monthly_trend_data = []
+            for month in months:
+                monthly_production = SewigOutputs.objects.filter(
+                    order_submodel__order_model__order__branch_id=branch_id,
+                    created_at__date__range=(month['start_date'], month['end_date'])
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                monthly_trend_data.append({
+                    "month": month['name'],
+                    "month_number": month['number'],
+                    "production": monthly_production
+                })
+
+            # Chorak bo'yicha trend ma'lumotlarni olish
+            quarterly_trend_data = []
+            for quarter in range(1, 5):
+                quarter_start_month = (quarter - 1) * 3 + 1
+                quarter_end_month = quarter * 3
+
+                quarter_start = datetime(year, quarter_start_month, 1).date()
+                quarter_end = (
+                        datetime(year, quarter_end_month, 1).date() + relativedelta(months=1) - timedelta(days=1))
+
+                quarterly_production = SewigOutputs.objects.filter(
+                    order_submodel__order_model__order__branch_id=branch_id,
+                    created_at__date__range=(quarter_start, quarter_end)
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                quarterly_trend_data.append({
+                    "quarter": f"{quarter}-chorak",
+                    "start_date": quarter_start.strftime('%Y-%m-%d'),
+                    "end_date": quarter_end.strftime('%Y-%m-%d'),
+                    "production": quarterly_production
+                })
+
+            # O'tgan yil ma'lumotlarini olish
+            previous_year_start = datetime(year - 1, 1, 1).date()
+            previous_year_end = datetime(year - 1, 12, 31).date()
+
+            previous_year_production = SewigOutputs.objects.filter(
+                order_submodel__order_model__order__branch_id=branch_id,
+                created_at__date__range=(previous_year_start, previous_year_end)
+            ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+            # Groupga bog'langan orderlar va submodellarni olish
+            group_order_data = {}
+
+            for order_group in order_groups:
+                group_id = order_group.group_id
+
+                if group_id not in group_order_data:
+                    group_order_data[group_id] = {
+                        'order_submodels': [],
+                        'orders': set()
+                    }
+
+                group_order_data[group_id]['order_submodels'].append(order_group.submodel_id)
+                group_order_data[group_id]['orders'].add(order_group.order_id)
+
+            # Har bir guruh uchun ma'lumotlarni qayta ishlash
+            group_efficiency_data = []
+
+            for i, group in enumerate(groups):
+                # Guruh uchun asosiy ma'lumotlarni tayyorlash
+                group_name = f"{i + 1}-patok"  # Patok raqami
+
+                # Ish vaqtini hisoblash
+                dept = group.department
+                start_time = dept.start_time
+                end_time = dept.end_time
+                break_time = dept.break_time
+
+                start_minutes = start_time.hour * 60 + start_time.minute
+                end_minutes = end_time.hour * 60 + end_time.minute
+                work_minutes_per_day = end_minutes - start_minutes - break_time
+
+                # Ushbu guruhga biriktirilgan OrderSubModel va Order larni olish
+                if group.id in group_order_data:
+                    assigned_submodels = group_order_data[group.id]['order_submodels']
+                    order_ids = group_order_data[group.id]['orders']
+                else:
+                    assigned_submodels = []
+                    order_ids = set()
+
+                # Buyurtmalar bo'yicha jami quantity - yil davomida bajarilishi kerak bo'lgan miqdor
+                total_orders_quantity = Orders.objects.filter(
+                    id__in=order_ids
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                # Har bir submodel uchun bir xodim bir kunda nechta tikishini hisoblash
+                submodel_capacities = []
+                for submodel_id in assigned_submodels:
+                    # Tarifications modelidan har bir tartib uchun vaqt olish
+                    tarifs = Tarifications.objects.filter(
+                        tarification_category__submodel_id=submodel_id
+                    )
+
+                    # Bitta mahsulot uchun jami vaqt (sekund)
+                    total_seconds = tarifs.aggregate(total=Coalesce(Sum('second'), 0, output_field=FloatField()))[
+                                        'total'] or 0
+
+                    # Sekundlarni minutlarga o'girish
+                    total_minutes = total_seconds / 60
+
+                    # Bir kunda bir xodim nechta tikishi mumkin
+                    if total_minutes > 0:
+                        units_per_day_per_employee = work_minutes_per_day / total_minutes
+                    else:
+                        units_per_day_per_employee = 0
+
+                    submodel_capacities.append({
+                        'submodel_id': submodel_id,
+                        'total_minutes': total_minutes,
+                        'units_per_day': units_per_day_per_employee
+                    })
+
+                # Agar submodellar bo'lmasa, default qiymat
+                if not submodel_capacities:
+                    avg_units_per_day = 0
+                else:
+                    # O'rtacha bir kunda bir xodim nechta tikishi mumkin
+                    avg_units_per_day = sum(item['units_per_day'] for item in submodel_capacities) / len(
+                        submodel_capacities)
+
+                # Har oy uchun mahsulot va plan ma'lumotlarini olish
+                monthly_production = []
+                monthly_plan = []
+                actual_total_production = 0
+
+                for month in months:
+                    # O'rtacha xodimlar soni bu oy uchun
+                    avg_employees = Attendance.objects.filter(
+                        employee__group=group,
+                        date__range=(month['start_date'], month['end_date'])
+                    ).exclude(status='ABSENT').values('date').annotate(
+                        count=Count('id')
+                    ).aggregate(avg=Coalesce(Avg('count'), 0, output_field=FloatField()))['avg'] or 0
+
+                    # Oy davomidagi ish kunlari (taxminiy)
+                    work_days = 22  # O'rtacha bir oyda 22 ish kuni
+
+                    # Ishlab chiqarish plani
+                    month_plan = round(avg_employees * avg_units_per_day * work_days)
+
+                    # Plan hisoblashda buyurtma hajmini ham hisobga olish
+                    month_order_plan = total_orders_quantity / 12  # Bir oyda o'rtacha
+
+                    # Kichik qiymatni olish
+                    if month_order_plan < month_plan and month_order_plan > 0:
+                        month_plan = round(month_order_plan)
+
+                    # Haqiqiy ishlab chiqarish
+                    production = SewigOutputs.objects.filter(
+                        order_submodel_id__in=assigned_submodels,
+                        created_at__date__range=(month['start_date'], month['end_date'])
+                    ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                    monthly_production.append(production)
+                    monthly_plan.append(month_plan)
+
+                    actual_total_production += production
+
+                    # Umumiy oylik ishlab chiqarishga qo'shish
+                    result['table_data']['summary_row']['production'][month['number'] - 1] += production
+                    result['table_data']['summary_row']['planned'][month['number'] - 1] += month_plan
+
+                # Yillik rejani hisoblash - har bir oy rejalarining yig'indisi
+                yearly_plan = sum(monthly_plan)
+
+                # Samaradorlik
+                efficiency = (actual_total_production / yearly_plan * 100) if yearly_plan > 0 else 0
+
+                # Jadval uchun qator ma'lumotini tayyorlash
+                row_data = {
+                    "id": group.id,
+                    "name": group_name,
+                    "display_name": group.name,
+                    "production": monthly_production,
+                    "plan": monthly_plan,
+                    "total": actual_total_production,
+                    "plan_total": yearly_plan,
+                    "efficiency": round(efficiency, 2),
+                    "foiz": round(efficiency, 2)  # Rasmdagi "Foiz" ustuni uchun
+                }
+
+                # Jadvalga qo'shish
+                result["table_data"]["rows"].append(row_data)
+
+                # Guruh reytingi uchun ma'lumot saqlash
+                group_efficiency_data.append({
+                    "id": group.id,
+                    "name": group_name,
+                    "display_name": group.name,
+                    "efficiency": efficiency,
+                    "total_production": actual_total_production,
+                    "plan": yearly_plan,
+                    "row_data": row_data
+                })
+
+                # Umumiy ma'lumotlarga qo'shish
+                total_year_production += actual_total_production
+                total_year_plan += yearly_plan
+
+            # Umumiy ma'lumotlarni hisoblash
+            result['table_data']['summary_row']['total'] = total_year_production
+            result['table_data']['summary_row']['plan_total'] = total_year_plan
+            result['table_data']['summary_row']['efficiency'] = round((total_year_production / total_year_plan * 100),
+                                                                      2) if total_year_plan > 0 else 0
+
+            # Guruhlarni samaradorlik bo'yicha tartiblash
+            group_efficiency_data.sort(key=lambda x: x["efficiency"], reverse=True)
+
+            # Eng samarali va eng kam samarali guruhlarni aniqlash
+            # Eng samarali va eng kam samarali guruhlarni aniqlash
+            if group_efficiency_data:
+                result["top_performers"]["best_group"] = group_efficiency_data[0]["row_data"]
+                result["top_performers"]["worst_group"] = group_efficiency_data[-1]["row_data"]
+
+                # Plan ustidagi va ostidagi guruhlar
+                for group in group_efficiency_data:
+                    if group["efficiency"] >= 100:
+                        result["top_performers"]["above_plan"].append(group["row_data"])
+                    else:
+                        result["top_performers"]["below_plan"].append(group["row_data"])
+
+            # Reytingni tuzish
+            for rank, group in enumerate(group_efficiency_data, 1):
+                result["group_ranking"].append({
+                    "rank": rank,
+                    "id": group["id"],
+                    "name": group["name"],
+                    "display_name": group["display_name"],
+                    "efficiency": round(group["efficiency"], 2),
+                    "total_production": group["total_production"],
+                    "plan": round(group["plan"]),
+                    "above_plan": group["efficiency"] >= 100
+                })
+
+            # Buyurtmalar bo'yicha ma'lumotlar
+            order_ids = set()
+            for data in group_order_data.values():
+                order_ids.update(data['orders'])
+
+            orders = Orders.objects.filter(id__in=order_ids).select_related('contragent').all()
+
+            orders_data = []
+            for order in orders:
+                # Ushbu buyurtmaga bog'langan submodellar
+                submodel_ids = []
+                for group_id, data in group_order_data.items():
+                    if order.id in data['orders']:
+                        submodel_ids.extend(data['order_submodels'])
+
+                # Ushbu yil davomida ishlab chiqarilgan miqdor
+                yearly_produced = SewigOutputs.objects.filter(
+                    order_submodel_id__in=submodel_ids,
+                    created_at__date__range=(start_date, end_date)
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                # Bajarilish foizi
+                completion_percentage = (yearly_produced / order.quantity * 100) if order.quantity > 0 else 0
+
+                orders_data.append({
+                    "id": order.id,
+                    "name": order.name,
+                    "contragent": order.contragent.name if order.contragent else "N/A",
+                    "quantity": order.quantity,
+                    "yearly_produced": yearly_produced,
+                    "completion_percentage": round(completion_percentage, 2),
+                    "remaining": max(0, order.quantity - yearly_produced)
+                })
+
+            # Trend ma'lumotlarini yakunlash
+            result["production_trend"]["monthly"] = monthly_trend_data
+            result["production_trend"]["quarterly"] = quarterly_trend_data
+
+            # O'tgan yil bilan taqqoslash
+            percentage_change = 0
+            if previous_year_production > 0:
+                percentage_change = (
+                        (total_year_production - previous_year_production) / previous_year_production * 100)
+
+            result["production_trend"]["comparison_with_previous_year"] = {
+                "current_year": total_year_production,
+                "previous_year": previous_year_production,
+                "percentage_change": round(percentage_change, 2)
+            }
+
+            # Umumiy yillik summary
+            result["summary"] = {
+                "total_production": total_year_production,
+                "yearly_plan": round(total_year_plan),
+                "efficiency_percentage": round((total_year_production / total_year_plan * 100),
+                                               2) if total_year_plan > 0 else 0,
+                "total_orders": len(orders_data),
+                "orders_details": orders_data
+            }
+
+            return ApiResponse.success(result)
+
+        except Exception as e:
+            return ApiResponse.error(message=str(e), status=400)
+
+
+
+
+class ProductionEfficiencyAnalysisView(APIView):
+    authentication_classes = [PHPJWTAuthentication]
+    permission_classes = [OnlyCeo]
+    def get(self, request):
+        try:
+            branch_id = request.branch_id
+            period = request.query_params.get('period', 'month')  # month, quarter, year
+            date_str = request.query_params.get('date')
+
+            # Davr uchun vaqt oralig'ini aniqlash
+            today = timezone.now().date()
+            if date_str:
+                # Berilgan sana asosida davr yaratish
+                date = datetime.strptime(date_str, '%Y-%m-%d').date()
+            else:
+                date = today
+
+            if period == 'month':
+                start_date = date.replace(day=1)
+                _, last_day = monthrange(date.year, date.month)
+                end_date = date.replace(day=last_day)
+                period_name = f"{start_date.strftime('%B')} {start_date.year}"
+            elif period == 'quarter':
+                # Chorakni aniqlash
+                quarter = (date.month - 1) // 3 + 1
+                start_month = (quarter - 1) * 3 + 1
+                end_month = quarter * 3
+
+                start_date = date.replace(month=start_month, day=1)
+                end_date = date.replace(month=end_month, day=1)
+                end_date = (end_date + relativedelta(months=1) - timedelta(days=1))
+                period_name = f"{quarter}-chorak {date.year}"
+            else:  # year
+                start_date = date.replace(month=1, day=1)
+                end_date = date.replace(month=12, day=31)
+                period_name = str(date.year)
+
+            # Faqat OrderGroup orqali guruhga bog'langan buyurtmalarni olish
+            order_groups = OrderGroup.objects.filter(
+                order__branch_id=branch_id,
+                order__start_date__lte=end_date,
+                order__end_date__gte=start_date
+            ).select_related('order', 'group', 'submodel').all()
+
+            # Unikal guruhlar ro'yxati
+            group_ids = order_groups.values_list('group_id', flat=True).distinct()
+            groups = Group.objects.filter(id__in=group_ids).select_related('department').all()
+
+            # Natijalar uchun konteyner
+            result = {
+                "period": {
+                    "name": period_name,
+                    "type": period,
+                    "start_date": start_date.strftime('%Y-%m-%d'),
+                    "end_date": end_date.strftime('%Y-%m-%d')
+                },
+                "efficiency_analysis": {
+                    "groups": [],
+                    "total": {
+                        "current_employees": 0,
+                        "required_employees": 0,
+                        "additional_needed": 0,
+                        "total_production": 0,
+                        "plan": 0,
+                        "efficiency": 0
+                    }
+                },
+                "problem_areas": {
+                    "below_plan_groups": [],
+                    "understaffed_groups": [],
+                    "overstaffed_groups": [],
+                    "critical_issues": []
+                },
+                "productivity_trends": {
+                    "monthly": [],
+                    "group_comparison": []
+                },
+                "recommended_actions": []
+            }
+
+            # Oylik trend ma'lumotlarini olish (so'nggi 12 oy)
+            monthly_trend_data = []
+            trend_end_date = today
+            trend_start_date = trend_end_date - relativedelta(months=11)
+
+            current_date = trend_start_date.replace(day=1)
+            while current_date <= trend_end_date:
+                month_start = current_date
+                month_end = (current_date + relativedelta(months=1) - timedelta(days=1))
+
+                monthly_production = SewigOutputs.objects.filter(
+                    order_submodel__order_model__order__branch_id=branch_id,
+                    created_at__date__range=(month_start, month_end)
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                monthly_trend_data.append({
+                    "month": month_start.strftime('%B %Y'),
+                    "production": monthly_production
+                })
+
+                current_date = current_date + relativedelta(months=1)
+
+            # Groupga bog'langan orderlar va submodellarni olish
+            group_order_data = {}
+
+            for order_group in order_groups:
+                group_id = order_group.group_id
+
+                if group_id not in group_order_data:
+                    group_order_data[group_id] = {
+                        'order_submodels': [],
+                        'orders': set()
+                    }
+
+                group_order_data[group_id]['order_submodels'].append(order_group.submodel_id)
+                group_order_data[group_id]['orders'].add(order_group.order_id)
+
+            # Har bir guruh uchun ma'lumotlarni qayta ishlash
+            total_efficiency = 0
+            total_current_employees = 0
+            total_required_employees = 0
+            total_additional_needed = 0
+            total_production = 0
+            total_plan = 0
+
+            # Guruhlarning qiyosiy trendsini olish uchun
+            group_comparison_data = []
+
+            for group in groups:
+                # Guruh uchun asosiy ma'lumotlarni tayyorlash
+                group_name = group.name
+
+                # Ish vaqtini hisoblash
+                dept = group.department
+                start_time = dept.start_time
+                end_time = dept.end_time
+                break_time = dept.break_time
+
+                start_minutes = start_time.hour * 60 + start_time.minute
+                end_minutes = end_time.hour * 60 + end_time.minute
+                work_minutes_per_day = end_minutes - start_minutes - break_time
+
+                # Ushbu guruhga biriktirilgan OrderSubModel va Order larni olish
+                if group.id in group_order_data:
+                    assigned_submodels = group_order_data[group.id]['order_submodels']
+                    order_ids = group_order_data[group.id]['orders']
+                else:
+                    assigned_submodels = []
+                    order_ids = set()
+
+                # Buyurtmalar bo'yicha jami quantity
+                total_orders_quantity = Orders.objects.filter(
+                    id__in=order_ids
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                # Har bir submodel uchun bir xodim bir kunda nechta tikishini hisoblash
+                submodel_capacities = []
+                for submodel_id in assigned_submodels:
+                    # Tarifications modelidan har bir tartib uchun vaqt olish
+                    tarifs = Tarifications.objects.filter(
+                        tarification_category__submodel_id=submodel_id
+                    )
+
+                    # Bitta mahsulot uchun jami vaqt (sekund)
+                    total_seconds = tarifs.aggregate(total=Coalesce(Sum('second'), 0, output_field=FloatField()))[
+                                        'total'] or 0
+
+                    # Sekundlarni minutlarga o'girish
+                    total_minutes = total_seconds / 60
+
+                    # Bir kunda bir xodim nechta tikishi mumkin
+                    if total_minutes > 0:
+                        units_per_day_per_employee = work_minutes_per_day / total_minutes
+                    else:
+                        units_per_day_per_employee = 0
+
+                    submodel_capacities.append({
+                        'submodel_id': submodel_id,
+                        'total_minutes': total_minutes,
+                        'units_per_day': units_per_day_per_employee
+                    })
+
+                # Agar submodellar bo'lmasa, default qiymat
+                if not submodel_capacities:
+                    avg_units_per_day = 0
+                else:
+                    # O'rtacha bir kunda bir xodim nechta tikishi mumkin
+                    avg_units_per_day = sum(item['units_per_day'] for item in submodel_capacities) / len(
+                        submodel_capacities)
+
+                # O'rtacha xodimlar soni
+                avg_employees = Attendance.objects.filter(
+                    employee__group=group,
+                    date__range=(start_date, end_date)
+                ).exclude(status='ABSENT').values('date').annotate(
+                    count=Count('id')
+                ).aggregate(avg=Coalesce(Avg('count'), 0, output_field=FloatField()))['avg'] or 0
+
+                # Haqiqiy xodimlar soni
+                current_employees = Employees.objects.filter(
+                    group=group,
+                    status='ACTIVE'
+                ).count()
+
+                # Joriy davrdagi ish kunlari (taxminiy)
+                days_in_period = (end_date - start_date).days + 1
+                work_days_count = days_in_period * 5 // 7  # Taxminiy ish kunlari (5/7 nisbatida)
+
+                # Ishlab chiqarish plani - xodimlar samaradorligi asosida
+                production_capacity = round(avg_employees * avg_units_per_day * work_days_count)
+
+                # Ishlab chiqarish plani - buyurtma hajmi asosida
+                plan_by_orders = total_orders_quantity
+
+                # Ikkala plan qiymatidan eng kichigini olish
+                if plan_by_orders < production_capacity and plan_by_orders > 0:
+                    plan = plan_by_orders
+                else:
+                    plan = production_capacity
+
+                # Haqiqiy ishlab chiqarish
+                actual_production = SewigOutputs.objects.filter(
+                    order_submodel_id__in=assigned_submodels,
+                    created_at__date__range=(start_date, end_date)
+                ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                # Samaradorlik
+                efficiency = (actual_production / plan * 100) if plan > 0 else 0
+
+                # To'liq samaradorlik uchun kerak bo'lgan xodimlar soni
+                if avg_units_per_day > 0 and work_days_count > 0:
+                    required_daily_production = plan_by_orders / work_days_count
+                    required_employees = required_daily_production / avg_units_per_day
+                else:
+                    required_employees = 0
+
+                # Qo'shimcha talab qilinadigan xodimlar
+                additional_employees_needed = max(0, round(required_employees - current_employees))
+
+                # Muammolarni aniqlash
+                issues = []
+                staffing_status = "optimal"
+
+                # Samaradorlik past bo'lsa
+                if efficiency < 80:
+                    issues.append(
+                        f"Samaradorlik juda past ({round(efficiency, 1)}%). Jarayon optimallashtirilishi kerak.")
+
+                # Xodimlar yetishmasa
+                if additional_employees_needed > 0:
+                    issues.append(f"Planni bajarish uchun {additional_employees_needed} ta qo'shimcha xodim kerak.")
+                    staffing_status = "understaffed"
+
+                # Xodimlar ko'p bo'lsa
+                if current_employees > (required_employees * 1.2) and required_employees > 0:
+                    excess_employees = round(current_employees - required_employees)
+                    issues.append(f"Guruhda {excess_employees} ta ortiqcha xodim bor.")
+                    staffing_status = "overstaffed"
+
+                # Guruhning so'nggi uch oydagi trendini hisoblash
+                trend_data = []
+                for i in range(3):
+                    month_end = end_date - relativedelta(months=i)
+                    month_start = month_end.replace(day=1)
+                    month_end = (month_start + relativedelta(months=1) - timedelta(days=1))
+
+                    month_production = SewigOutputs.objects.filter(
+                        order_submodel_id__in=assigned_submodels,
+                        created_at__date__range=(month_start, month_end)
+                    ).aggregate(total=Coalesce(Sum('quantity'), 0, output_field=FloatField()))['total'] or 0
+
+                    trend_data.append({
+                        "month": month_start.strftime('%B %Y'),
+                        "production": month_production
+                    })
+
+                # Trend yo'nalishini aniqlash
+                trend_direction = "stable"
+                if len(trend_data) >= 2:
+                    if trend_data[0]["production"] > trend_data[1]["production"] * 1.1:
+                        trend_direction = "increasing"
+                    elif trend_data[0]["production"] < trend_data[1]["production"] * 0.9:
+                        trend_direction = "decreasing"
+
+                # Guruh samaradorligi va muammolari ma'lumotlari
+                group_data = {
+                    "id": group.id,
+                    "name": group_name,
+                    "department": dept.name,
+                    "productivity": {
+                        "daily_capacity_per_employee": round(avg_units_per_day, 2),
+                        "total_production": actual_production,
+                        "plan": plan,
+                        "efficiency": round(efficiency, 2)
+                    },
+                    "staffing": {
+                        "current_employees": current_employees,
+                        "required_employees": round(required_employees),
+                        "additional_needed": additional_employees_needed,
+                        "status": staffing_status
+                    },
+                    "issues": issues,
+                    "trend": {
+                        "data": trend_data,
+                        "direction": trend_direction
+                    }
+                }
+
+                # Guruhlar ma'lumotiga qo'shish
+                result["efficiency_analysis"]["groups"].append(group_data)
+
+                # Muammolar ro'yxatiga qo'shish
+                if efficiency < 85:
+                    result["problem_areas"]["below_plan_groups"].append({
+                        "id": group.id,
+                        "name": group_name,
+                        "efficiency": round(efficiency, 2),
+                        "issues": issues
+                    })
+
+                if staffing_status == "understaffed":
+                    result["problem_areas"]["understaffed_groups"].append({
+                        "id": group.id,
+                        "name": group_name,
+                        "current_employees": current_employees,
+                        "required_employees": round(required_employees),
+                        "additional_needed": additional_employees_needed
+                    })
+
+                if staffing_status == "overstaffed":
+                    result["problem_areas"]["overstaffed_groups"].append({
+                        "id": group.id,
+                        "name": group_name,
+                        "current_employees": current_employees,
+                        "required_employees": round(required_employees),
+                        "excess_employees": round(current_employees - required_employees)
+                    })
+
+                # Agar guruhda jiddiy muammolar bo'lsa
+                if efficiency < 70 or additional_employees_needed > 3:
+                    result["problem_areas"]["critical_issues"].append({
+                        "id": group.id,
+                        "name": group_name,
+                        "efficiency": round(efficiency, 2),
+                        "issues": issues,
+                        "priority": "high" if efficiency < 60 else "medium"
+                    })
+
+                # Guruhlar qiyosi uchun ma'lumot
+                group_comparison_data.append({
+                    "id": group.id,
+                    "name": group_name,
+                    "production": actual_production,
+                    "plan": plan,
+                    "efficiency": round(efficiency, 2)
+                })
+
+                # Umumiy ma'lumotlarga qo'shish
+                total_current_employees += current_employees
+                total_required_employees += round(required_employees)
+                total_additional_needed += additional_employees_needed
+                total_production += actual_production
+                total_plan += plan
+
+                # Umumiy samaradorlikni hisoblash
+            if total_plan > 0:
+                total_efficiency = round((total_production / total_plan * 100), 2)
+            else:
+                total_efficiency = 0
+
+                # Umumiy ma'lumotlarni yakunlash
+            result["efficiency_analysis"]["total"] = {
+                "current_employees": total_current_employees,
+                "required_employees": total_required_employees,
+                "additional_needed": total_additional_needed,
+                "total_production": total_production,
+                "plan": total_plan,
+                "efficiency": total_efficiency
+            }
+
+            # Guruhlar qiyosini samaradorlik bo'yicha tartiblash
+            group_comparison_data.sort(key=lambda x: x["efficiency"], reverse=True)
+            result["productivity_trends"]["group_comparison"] = group_comparison_data
+
+            # Oylik trendni qo'shish
+            result["productivity_trends"]["monthly"] = monthly_trend_data
+
+            # Tavsiya qilinadigan amallar
+            if total_additional_needed > 0:
+                result["recommended_actions"].append({
+                    "action": "Xodimlar yollash",
+                    "description": f"Umumiy samaradorlikni oshirish uchun {total_additional_needed} ta qo'shimcha xodim yollash kerak.",
+                    "priority": "high" if total_efficiency < 80 else "medium"
+                })
+
+            if len(result["problem_areas"]["below_plan_groups"]) > 0:
+                result["recommended_actions"].append({
+                    "action": "Past samaradorlik guruhlarini tahlil qilish",
+                    "description": f"{len(result['problem_areas']['below_plan_groups'])} ta guruh rejani bajara olmayapti. Texnologik jarayonlarni optimallashtirishni ko'rib chiqing.",
+                    "priority": "high"
+                })
+
+            if len(result["problem_areas"]["overstaffed_groups"]) > 0:
+                result["recommended_actions"].append({
+                    "action": "Xodimlarni qayta taqsimlash",
+                    "description": f"{len(result['problem_areas']['overstaffed_groups'])} ta guruhda ortiqcha xodimlar bor. Ularni understaffed guruhlarga o'tkazishni ko'rib chiqing.",
+                    "priority": "medium"
+                })
+
+            # Samaradorlikni oshirish bo'yicha umumiy tavsiya
+            if total_efficiency < 90:
+                result["recommended_actions"].append({
+                    "action": "Jarayonlarni optimallashtirish",
+                    "description": "Ishlab chiqarish jarayonlarini optimallashtirib, xodimlar samaradorligini oshiring. Training va motivasiya dasturlarini joriy eting.",
+                    "priority": "medium"
+                })
+
+            return ApiResponse.success(result)
+
+        except Exception as e:
+            import traceback
+            return ApiResponse.error(message=str(e), details=traceback.format_exc(), status=400)
