@@ -18,6 +18,7 @@ from employer.api.views.otk import OtkView, OtkTrendView
 from employer.api.views.package import PackageOutcomeView, PackageTrendView
 from employer.api.views.pdf import PdfForEmployees
 from employer.api.views.production_progress import ProductionProgressView
+from employer.api.views.progrees import ProductionDashboardView, SimpleProductionStatsView, ProductionPlanView
 from employer.api.views.qrcode import AttendancePatchQrcode
 from employer.api.views.texnolog import TexnologView
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, \
@@ -111,5 +112,9 @@ urlpatterns = [
     path('otherpymnt/<int:pk>/', OtherExpenseView.as_view(), name='other-expense-detail'),
     path('unexpectedpymnt/', UnexpectedExpenseView.as_view(), name='unexpected-expenses'),
     path('orderprogres/', ProductionProgressView.as_view(), name='unexpected-expense-detail'),
+    path('ordersewingprogrees/', ProductionDashboardView.as_view(), name='unexpected-expense-detail'),
+    path('ordersewingprogrees/', ProductionDashboardView.as_view(), name='unexpected-expense-detail'),
+    path('ordersewingprogrees/statik/', SimpleProductionStatsView.as_view(), name='unexpected-expense-detail'),
+    path('ordersewingprogrees/plane/', ProductionPlanView.as_view(), name='unexpected-expense-detail'),
 
 ]

@@ -141,7 +141,10 @@ class EmployeePaymentView(APIView):
                 period_end = request.data.get('period_end')
                 month = request.data.get('month')
                 year = request.data.get('year')
-
+                if period_end:
+                    period_end = datetime.strptime(period_end, '%Y-%m-%d').date()
+                if period_start:
+                    period_start = datetime.strptime(period_start, '%Y-%m-%d').date()
                 # Expense (xarajat) yozuvini yaratish
                 expense = Expense.objects.create(
                     expense_type='SALARY' if payment_type == 'SALARY' else 'BONUS',
@@ -651,12 +654,13 @@ class BulkEmployeePaymentView(APIView):
             # Income manbasi va OrderModel tekshirish
             income = get_object_or_404(Income, id=income_id)
             created_by = request.user.employee
-
+            print(income)
             # OrderModel tekshirish va balansini olish (agar berilgan bo'lsa)
             if not order_model_id:
                 return ApiResponse.error('Order model majburiy')
 
             if order_model_id:
+                print(11111)
                 try:
                     order_model, model_balance = self._check_order_model(order_model_id, total_amount)
                 except ValueError as e:
@@ -694,7 +698,10 @@ class BulkEmployeePaymentView(APIView):
 
                 if advance_type == 'PERIOD' and (not period_start or not period_end):
                     return ApiResponse.error("'PERIOD' avans turi uchun davr boshi va oxiri ko'rsatilishi shart")
-
+            if period_end:
+                period_end = datetime.strptime(period_end, '%Y-%m-%d').date()
+            if period_start:
+                period_start = datetime.strptime(period_start, '%Y-%m-%d').date()
             # Har bir xodim uchun to'lov yaratamiz
             results = []
             for employee_data in employees_data:
@@ -710,6 +717,7 @@ class BulkEmployeePaymentView(APIView):
 
                 # To'lov turiga qarab har xil amallarni bajarish
                 if payment_mode == 'SALARY':
+
                     # Expense (xarajat) yozuvini yaratish
                     expense = Expense.objects.create(
                         expense_type='SALARY' if payment_type == 'SALARY' else 'BONUS',
@@ -773,10 +781,12 @@ class BulkEmployeePaymentView(APIView):
                         )
 
                     # Javob uchun ma'lumotlarni tayyorlash
+                    print(1)
                     result = SalaryPaymentSerializer(payment).data
-
+                    print(2)
                 else:  # payment_mode == 'ADVANCE'
                     # Expense (xarajat) yozuvini yaratish
+                    print(3)
                     expense = Expense.objects.create(
                         expense_type='ADVANCE',
                         amount=amount,
@@ -791,7 +801,7 @@ class BulkEmployeePaymentView(APIView):
                         description=description,
                         created_by=created_by
                     )
-
+                    print(4)
                     # Avans yozuvini yaratish
                     advance = EmployeeAdvance.objects.create(
                         employee=employee,
@@ -824,8 +834,9 @@ class BulkEmployeePaymentView(APIView):
                         )
 
                     # Javob uchun ma'lumotlarni tayyorlash
+                    print(6)
                     result = EmployeeAdvanceSerializer(advance).data
-
+                    print(7)
                 # Xodim balansini yangilash
                 employee_balance, created = EmployeeBalance.objects.get_or_create(
                     employee=employee,
@@ -846,16 +857,18 @@ class BulkEmployeePaymentView(APIView):
 
             # OrderModel balansini yangilash (agar mavjud bo'lsa)
             if order_model and model_balance:
+                print(order_model,model_balance)
                 model_balance.update_balance()
 
             # Income manbasi qolgan miqdorini yangilash
+            print(10)
             income.update_remaining_amount()
-
+            print(15)
             # Tranzaksiyani tasdiqlash
             transaction.savepoint_commit(sid)
 
             message = f"{len(results)} ta xodimga {'oylik' if payment_mode == 'SALARY' else 'avans'} to'lovi muvaffaqiyatli yaratildi"
-            return ApiResponse.success(message, results)
+            return ApiResponse.success(message, results,201)
 
         except Exception as e:
             # Xato yuz berganda tranzaksiyani bekor qilish
