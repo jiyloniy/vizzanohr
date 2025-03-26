@@ -909,7 +909,7 @@ class OrderModelBalance(models.Model):
         # Yangi yozuv uchun
         if not self.pk:
             # OrderModel rasxodidan boshlang'ich budjetni hisoblaymiz
-            self.initial_budget = self.order_model.rasxod * self.order_model.order.quantity
+            self.initial_budget = float(self.order_model.rasxod * self.order_model.order.quantity)
             self.remaining_balance = self.initial_budget
 
         super().save(*args, **kwargs)

@@ -2057,7 +2057,7 @@ class OrderModelBalanceListView(APIView):
                     order_name = balance.order_model.order.name
 
                 # Foizni hisoblash
-                budget =  balance.order_model.rasxod * balance.order_model.order.quantity
+                budget =  float(balance.order_model.rasxod * balance.order_model.order.quantity)
                 remaining = float(balance.remaining_balance)
                 used = budget - remaining
                 used_percent = 0
