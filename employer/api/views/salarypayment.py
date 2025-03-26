@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 from django.db import transaction
-from django.db.models import Q, DecimalField, Value
+from django.db.models import Q, DecimalField, Value, F
 from django.db.models import Sum, Count
 from django.db.models.functions import TruncMonth, Coalesce
 from django.shortcuts import get_object_or_404
@@ -1943,7 +1943,7 @@ class OrderModelSummaryView(APIView):
 
             # Umumiy statistika
             total_models = orders.count()
-            total_budget = orders.aggregate(total = Sum('rasxod'))['total'] or 0
+            total_budget = orders.aggregate(total = Sum( F('rasxod') * F('order__quantity')))['total'] or 0
             total_remaining = float(total_budget) - float(payments.aggregate(total = Sum('amount'))['total'] or 0)
             total_used = float(total_budget) - float(total_remaining)
 
