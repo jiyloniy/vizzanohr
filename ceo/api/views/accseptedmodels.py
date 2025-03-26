@@ -88,7 +88,7 @@ class ModelsCeo(CeoRule):
     @transaction.atomic
     def patch(self, request, pk):
         try:
-            rasxod = request.get('rasxod')
+            rasxod = request.data.get('rasxod')
             order = Orders.objects.get(pk=pk)
             data = []
             for models in order.order_models.all():
