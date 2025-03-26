@@ -335,6 +335,8 @@ class EmployeeBonusCalculation(models.Model):
 
         return self.amount
 
+
+
     def _calculate_max_consecutive_days(self, attendances):
         """
         Uzluksiz kelgan kunlar maksimal sonini hisoblash
@@ -348,3 +350,171 @@ class EmployeeBonusCalculation(models.Model):
         # Bo'sh ro'yxat bo'lsa
         if not present_dates:
             return 0
+
+        # Davr oralig'idagi barcha kunlar
+        all_dates = []
+        current_date = self.period_start
+        while current_date <= self.period_end:
+            all_dates.append(current_date)
+            current_date += timedelta(days=1)
+
+        # Kalendar orqali ish kunlarini aniqlash
+        if not self.bonus.include_non_workdays:
+            non_workdays = set(Calendar.objects.filter(
+                branch=self.employee.branch,
+                date__gte=self.period_start,
+                date__lte=self.period_end,
+                is_notworkday=True
+            ).values_list('date', flat=True))
+
+            # Ish kuni bo'lmagan kunlarni olib tashlash
+            workdays = [date for date in all_dates if date not in non_workdays]
+        else:
+            # Barcha kunlarni hisobga olish
+            workdays = all_dates
+
+        # Uzluksiz kunlarni hisoblash
+        max_consecutive = 0
+        current_consecutive = 0
+
+        for date in workdays:
+            if date in present_dates:
+                current_consecutive += 1
+                max_consecutive = max(max_consecutive, current_consecutive)
+            else:
+                current_consecutive = 0
+
+        return max_consecutive
+
+    def _calculate_bonus_amount(self):
+        """
+        Bonus miqdorini hisoblash
+        """
+        calculation_type = self.bonus.calculation_type
+
+        # Hisoblash usuli bo'yicha turli hisoblash
+        if calculation_type == BonusCalculationType.PERCENTAGE:
+            # Foiz asosida hisoblash
+            if self.attendance_percentage >= self.bonus.min_attendance_percentage:
+                self.amount = self.bonus.amount
+            else:
+                self.amount = 0
+
+        elif calculation_type == BonusCalculationType.CONSECUTIVE_DAYS:
+            # Uzluksiz kunlar asosida hisoblash
+            if self.consecutive_days >= self.bonus.min_consecutive_days:
+                self.amount = self.bonus.amount
+            else:
+                self.amount = 0
+
+        elif calculation_type == BonusCalculationType.TOTAL_DAYS:
+            # Jami kelgan kunlar asosida hisoblash
+            if self.days_present >= self.bonus.min_total_days:
+                self.amount = self.bonus.amount
+            else:
+                self.amount = 0
+
+        elif calculation_type == BonusCalculationType.PERIOD_COMPLETE:
+            # Davr uchun to'liq davomat
+            if self.days_present == self.total_working_days:
+                self.amount = self.bonus.amount
+            else:
+                self.amount = 0
+
+        elif calculation_type == BonusCalculationType.CUSTOM:
+            # Maxsus shart asosida hisoblash
+            self.amount = self._calculate_custom_bonus()
+
+        # Hisoblash tafsilotlarini saqlash
+        self.calculation_details = {
+            'calculation_type': calculation_type,
+            'attendance_percentage': float(self.attendance_percentage),
+            'consecutive_days': self.consecutive_days,
+            'present_days': self.days_present,
+            'total_working_days': self.total_working_days,
+            'non_working_days': self.days_non_working,
+            'period_start': self.period_start.isoformat(),
+            'period_end': self.period_end.isoformat(),
+        }
+
+    def _calculate_custom_bonus(self):
+        """
+        Maxsus shartlar asosida bonusni hisoblash
+        """
+        custom_conditions = self.bonus.custom_conditions
+
+        if not custom_conditions:
+            return 0
+
+        try:
+            # Custom conditions JSON formatida bo'lishi kerak
+            # Masalan: {"type": "progressive", "thresholds": [{"days": 20, "amount": 100000}, {"days": 25, "amount": 150000}]}
+            condition_type = custom_conditions.get('type', '')
+
+            if condition_type == 'progressive':
+                # Davomat kunlari soniga qarab progressiv bonus
+                thresholds = custom_conditions.get('thresholds', [])
+
+                # Eng yuqori chegarani topish
+                max_amount = 0
+                for threshold in thresholds:
+                    if self.days_present >= threshold['days'] and threshold['amount'] > max_amount:
+                        max_amount = threshold['amount']
+
+                return max_amount
+
+            elif condition_type == 'per_day':
+                # Har bir kun uchun belgilangan summa
+                per_day_amount = custom_conditions.get('per_day_amount', 0)
+                return per_day_amount * self.days_present
+
+            elif condition_type == 'percentage_based':
+                # Davomat foiziga qarab to'lov
+                base_amount = custom_conditions.get('base_amount', self.bonus.amount)
+                percentage = self.attendance_percentage
+                min_percentage = custom_conditions.get('min_percentage', self.bonus.min_attendance_percentage)
+
+                if percentage < min_percentage:
+                    return 0
+
+                percentage_factor = percentage / 100
+                return base_amount * percentage_factor
+
+            elif condition_type == 'attendance_tiers':
+                # Davomat darajalariga ko'ra to'lov
+                tiers = custom_conditions.get('tiers', [])
+                percentage = self.attendance_percentage
+
+                for tier in sorted(tiers, key=lambda x: x.get('min_percentage', 0), reverse=True):
+                    if percentage >= tier.get('min_percentage', 0):
+                        return tier.get('amount', 0)
+
+                return 0
+
+            # Boshqa maxsus hisoblash usullari...
+
+        except Exception as e:
+            # Xatolik bo'lsa
+            self.notes += f"\nMaxsus hisoblashda xatolik: {str(e)}"
+            return 0
+
+        return 0
+
+    def mark_as_paid(self, paid_by=None):
+        """Bonusni to'langan deb belgilash"""
+        if self.status == 'PAID':
+            raise ValueError("Bu bonus allaqachon to'langan")
+
+        self.status = 'PAID'
+        self.paid_at = timezone.now()
+        if paid_by:
+            self.paid_by = paid_by
+        self.save()
+
+    def cancel(self):
+        """Bonusni bekor qilish"""
+        if self.status == 'PAID':
+            raise ValueError("To'langan bonuslarni bekor qilish mumkin emas")
+
+        self.status = 'CANCELLED'
+        self.save()
