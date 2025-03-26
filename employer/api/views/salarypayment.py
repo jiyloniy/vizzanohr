@@ -1944,8 +1944,8 @@ class OrderModelSummaryView(APIView):
             # Umumiy statistika
             total_models = orders.count()
             total_budget = orders.aggregate(total = Sum('rasxod'))['total'] or 0
-            total_remaining = total_models - payments.aggregate(total = Sum('amount'))['total'] or 0
-            total_used = total_budget - total_remaining
+            total_remaining = float(total_budget) - float(payments.aggregate(total = Sum('amount'))['total'] or 0)
+            total_used = float(total_budget) - float(total_remaining)
 
             # Overall percentage
             overall_percent = 0
