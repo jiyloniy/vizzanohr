@@ -10,7 +10,6 @@ from authenticate.utils import PHPJWTAuthentication
 from ceo.api.serializers.calendar import CalendarSerializer
 from ceo.models import Calendar
 from employer.api.response import ApiResponse
-from employer.api.serializer.order import OrderSerializer
 from employer.models.mdoels2 import Orders, OrderSubmodelSpend, Tarifications
 
 
@@ -85,12 +84,16 @@ class ModelsCeo(CeoRule):
             return ApiResponse.success(data_list)
         except Exception as e:
             return ApiResponse.error(message=str(e), status=400)
+
     @transaction.atomic
     def patch(self, request, pk):
         try:
+            rasxod = request.get('rasxod')
             order = Orders.objects.get(pk=pk)
             data = []
             for models in order.order_models.all():
+                if rasxod:
+                    models.rasxod = rasxod
                 models.status = not models.status
                 models.save()
                 data.append({
@@ -98,7 +101,7 @@ class ModelsCeo(CeoRule):
                     'name': models.model.name if models.model else '',
                     'status': models.status if models.status else False,
                 })
-            return ApiResponse.success(data,status=200)
+            return ApiResponse.success(data, status=200)
         except Orders.DoesNotExist:
             return ApiResponse.error(message="Order does not exist", status=404)
 
