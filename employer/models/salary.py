@@ -915,7 +915,7 @@ class OrderModelBalance(models.Model):
         super().save(*args, **kwargs)
 
     def update_balance(self):
-        self.initial_budget = float(self.order_model.rasxod * self.order_model.order.quantity)
+        # self.initial_budget = float(self.order_model.rasxod * self.order_model.order.quantity)
         """Balansni yangilash - barcha xarajatlarni hisobga olgan holda"""
         total_expenses = OrderModelSalaryPayment.objects.filter(
             order_model=self.order_model
