@@ -4,16 +4,16 @@ from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
 from django.utils import timezone
 
-from employer.models.models import Branch
+from employer.models.models import Branch, Employees
 
 
 class Calendar(models.Model):
-
     branch = models.ForeignKey(Branch, on_delete=models.CASCADE)
     date = models.DateField()
-    name = models.CharField(max_length=300,null=True,blank=True)
+    name = models.CharField(max_length=300, null=True, blank=True)
     is_notworkday = models.BooleanField(default=False)
     is_holiday = models.BooleanField(default=False)
+
     def __str__(self):
         return self.name
 
@@ -22,7 +22,6 @@ class Calendar(models.Model):
         ordering = ['date']
         verbose_name_plural = 'calendars'
         db_table = 'calendars'
-
 
 
 class BonusCalculationType(models.TextChoices):
@@ -127,7 +126,7 @@ class AttendanceBonus(models.Model):
     )
 
     # Boshqaruv ma'lumotlari
-    branch = models.ForeignKey('Branch', on_delete=models.CASCADE, null=True, blank=True)
+    branch = models.ForeignKey(Branch, on_delete=models.CASCADE, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -196,7 +195,7 @@ class AttendanceBonus(models.Model):
             start_date = reference_date.replace(day=1)
             # Oyning oxirgi kuni
             next_month = start_date.replace(day=28) + timedelta(days=4)
-            end_date = (next_month -  timedelta(days=next_month.day)).replace(day=1) - timedelta(days=1)
+            end_date = (next_month - timedelta(days=next_month.day)).replace(day=1) - timedelta(days=1)
             return start_date, end_date
 
         if self.period_type == BonusPeriodType.QUARTERLY:
@@ -233,7 +232,7 @@ class EmployeeBonusCalculation(models.Model):
         ('CANCELLED', 'Bekor qilingan'),
     ]
 
-    employee = models.ForeignKey('Employees', on_delete=models.CASCADE)
+    employee = models.ForeignKey(Employees, on_delete=models.CASCADE, related_name='bonus_employees')
     bonus = models.ForeignKey(AttendanceBonus, on_delete=models.CASCADE)
 
     # Hisob davri
@@ -262,7 +261,7 @@ class EmployeeBonusCalculation(models.Model):
 
     # To'lov ma'lumotlari
     paid_at = models.DateTimeField("To'langan sana", null=True, blank=True)
-    paid_by = models.ForeignKey('Employees', on_delete=models.SET_NULL,
+    paid_by = models.ForeignKey(Employees, on_delete=models.SET_NULL,
                                 related_name='paid_bonuses', null=True, blank=True)
 
     notes = models.TextField("Izohlar", blank=True)
@@ -334,8 +333,6 @@ class EmployeeBonusCalculation(models.Model):
         self.save()
 
         return self.amount
-
-
 
     def _calculate_max_consecutive_days(self, attendances):
         """
