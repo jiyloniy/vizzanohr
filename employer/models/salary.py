@@ -506,7 +506,7 @@ class SalaryPayment(models.Model):
 
     # Bog'lanishlar
     expense = models.OneToOneField(Expense, on_delete=models.CASCADE, related_name='salary_payment',
-                                   verbose_name="Chiqim")
+                                   verbose_name="Chiqim",null=True,blank=True)
     order_model = models.ForeignKey(OrderModels, on_delete=models.SET_NULL, null=True, blank=True,
                                     verbose_name="Buyurtma model")
 
@@ -684,7 +684,7 @@ class EmployeeLoan(models.Model):
                                         verbose_name="Qaytarish usuli")
 
     # Bog'lanishlar
-    expense = models.OneToOneField('Expense', on_delete=models.CASCADE, related_name='employee_loan',
+    expense = models.OneToOneField(Expense, on_delete=models.CASCADE, related_name='employee_loan',
                                    verbose_name="Chiqim")
 
     # Qo'shimcha ma'lumotlar

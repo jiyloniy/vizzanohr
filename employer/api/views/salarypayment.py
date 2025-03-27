@@ -684,7 +684,7 @@ class BulkEmployeePaymentView(APIView):
                 period_end = request.data.get('period_end')
                 month = request.data.get('month')
                 year = request.data.get('year')
-            else:  # payment_mode == 'ADVANCE'
+            if payment_mode == 'ADVANCE':
                 advance_type = request.data.get('advance_type', 'GENERAL')
                 target_payment_period = request.data.get('target_payment_period', '')
                 month = request.data.get('month')
@@ -784,7 +784,7 @@ class BulkEmployeePaymentView(APIView):
                     print(1)
                     result = SalaryPaymentSerializer(payment).data
                     print(2)
-                else:  # payment_mode == 'ADVANCE'
+                if payment_mode == 'ADVANCE':
                     # Expense (xarajat) yozuvini yaratish
                     print(3)
                     expense = Expense.objects.create(
@@ -834,10 +834,12 @@ class BulkEmployeePaymentView(APIView):
                         )
 
                     # Javob uchun ma'lumotlarni tayyorlash
-                    print(6)
-                    result = EmployeeAdvanceSerializer(advance).data
-                    print(7)
+
                 # Xodim balansini yangilash
+                else:
+                    return ApiResponse.error(
+                        'Hatollk iltimos vahima qilmang diyorbbeka murjat qiling '
+                    )
                 employee_balance, created = EmployeeBalance.objects.get_or_create(
                     employee=employee,
                     defaults={
@@ -852,7 +854,6 @@ class BulkEmployeePaymentView(APIView):
                     "employee_id": employee_id,
                     "employee_name": employee.name,
                     "amount": amount,
-                    "result": result
                 })
 
             # OrderModel balansini yangilash (agar mavjud bo'lsa)
