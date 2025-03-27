@@ -678,27 +678,21 @@ class BulkEmployeePaymentView(APIView):
 
             # To'lov turiga qarab maxsus maydonlarni olish
             if payment_mode == 'SALARY':
-                payment_type = request.data.get('payment_type', 'SALARY')
-                period_type = request.data.get('period_type', 'MONTHLY')
-                period_start = request.data.get('period_start')
-                period_end = request.data.get('period_end')
                 month = request.data.get('month')
                 year = request.data.get('year')
             if payment_mode == 'ADVANCE':
-                payment_type = request.data.get('payment_type', 'ADVANCE')
+
                 advance_type = request.data.get('advance_type', 'GENERAL')
                 target_payment_period = request.data.get('target_payment_period', '')
                 month = request.data.get('month')
                 year = request.data.get('year')
-                period_start = request.data.get('period_start')
-                period_end = request.data.get('period_end')
 
                 # Avans turi bo'yicha maydonlarni tekshirish
                 if advance_type == 'MONTH' and (not month or not year):
                     return ApiResponse.error("'MONTH' avans turi uchun oy va yil ko'rsatilishi shart")
 
-                if advance_type == 'PERIOD' and (not period_start or not period_end):
-                    return ApiResponse.error("'PERIOD' avans turi uchun davr boshi va oxiri ko'rsatilishi shart")
+            period_start = request.data.get('period_start')
+            period_end = request.data.get('period_end')
             if period_end:
                 period_end = datetime.strptime(period_end, '%Y-%m-%d').date()
             if period_start:
@@ -721,7 +715,7 @@ class BulkEmployeePaymentView(APIView):
 
                     # Expense (xarajat) yozuvini yaratish
                     expense = Expense.objects.create(
-                        expense_type='SALARY' if payment_type == 'SALARY' else 'BONUS',
+                        expense_type='SALARY' if request.data.get('payment_type', 'SALARY') == 'SALARY' else 'BONUS',
                         amount=amount,
                         currency=income.currency,  # Income valyutasidan olish
                         uzs_equivalent=amount if income.currency == 'UZS' else amount * income.exchange_rate,
@@ -738,13 +732,13 @@ class BulkEmployeePaymentView(APIView):
                     # Oylik to'lovi yozuvini yaratish
                     payment = SalaryPayment.objects.create(
                         employee=employee,
-                        payment_type=payment_type,
+                        payment_type=request.data.get('payment_type', 'SALARY'),
                         amount=amount,
-                        period_type=period_type,
+                        period_type=request.data.get('period_type', 'MONTHLY'),
                         period_start=period_start,
                         period_end=period_end,
-                        month=month,
-                        year=year,
+                        month=request.data.get('month'),
+                        year=request.data.get('year'),
                         expense=expense,
                         order_model=order_model,
                         payment_date=timezone.now(),
@@ -756,7 +750,7 @@ class BulkEmployeePaymentView(APIView):
                     if order_model:
                         OrderModelSalaryPayment.objects.create(
                             order_model=order_model,
-                            payment_type=payment_type,
+                            payment_type=request.data.get('payment_type', 'SALARY'),
                             amount=amount,
                             payment_date=timezone.now().date(),
                             expense=expense,
@@ -790,12 +784,12 @@ class BulkEmployeePaymentView(APIView):
                     # Oylik to'lovi yozuvini yaratish
                     SalaryPayment.objects.create(
                         employee=employee,
-                        payment_type=payment_type,
+                        payment_type=request.data.get('payment_type', 'ADVANCE'),
                         amount=amount,
-                        period_type=period_type,
+                        period_type=request.data.get('period_type', 'MONTHLY'),
                         period_start=period_start,
                         period_end=period_end,
-                        month=month,
+                        month=request.data.get('month'),
                         year=year,
                         expense=expense,
                         order_model=order_model,
@@ -808,8 +802,8 @@ class BulkEmployeePaymentView(APIView):
                     EmployeeAdvance.objects.create(
                         employee=employee,
                         amount=amount,
-                        advance_type=advance_type,
-                        month=month if advance_type == 'MONTH' else None,
+                        advance_type=request.data.get('advance_type', 'MONTH'),
+                        month=month if request.data.get('advance_type', 'MONTH') == 'MONTH' else None,
                         year=year if advance_type == 'MONTH' else None,
                         period_start=period_start if advance_type == 'PERIOD' else None,
                         period_end=period_end if advance_type == 'PERIOD' else None,
@@ -819,7 +813,7 @@ class BulkEmployeePaymentView(APIView):
                         description=description,
                         is_deducted=False,
                         created_by=created_by,
-                        target_payment_period=target_payment_period
+                        target_payment_period=request.data.get('target_payment_period', '')
                     )
 
                     # OrderModelSalaryPayment yaratish (agar order_model mavjud bo'lsa)

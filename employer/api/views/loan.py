@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
+from employer.api.serializer.loan import LoanRepaymentSerializer
 from employer.api.serializer.salary import EmployeeLoanSerializer
 from employer.models.mdoels2 import OrderModels
 from employer.models.models import Attendance, Employees, Branch
@@ -434,7 +435,8 @@ class LoanRepaymentView(APIView):
 
                 # OrderModel balansini tekshirish
                 used_amount = \
-                OrderModelSalaryPayment.objects.filter(order_model=order_model).aggregate(total=Sum('amount'))['total']
+                    OrderModelSalaryPayment.objects.filter(order_model=order_model).aggregate(total=Sum('amount'))[
+                        'total']
                 quantity = order_model.order.quantity
                 budget = float(quantity) * float(order_model.rasxod)
                 remaining_balance = budget - used_amount
