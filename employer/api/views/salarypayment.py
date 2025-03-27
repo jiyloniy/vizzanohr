@@ -685,6 +685,7 @@ class BulkEmployeePaymentView(APIView):
                 month = request.data.get('month')
                 year = request.data.get('year')
             if payment_mode == 'ADVANCE':
+                payment_type = request.data.get('payment_type', 'ADVANCE')
                 advance_type = request.data.get('advance_type', 'GENERAL')
                 target_payment_period = request.data.get('target_payment_period', '')
                 month = request.data.get('month')
@@ -751,22 +752,6 @@ class BulkEmployeePaymentView(APIView):
                         created_by=created_by
                     )
 
-                    # Avanslarni tekshirish va ushlab qolish
-                    active_advances = EmployeeAdvance.objects.filter(
-                        employee=employee,
-                        is_deducted=False
-                    )
-
-                    # Ushlab qolish kerak bo'lgan avanslar
-                    for advance in active_advances:
-                        # Agar avans konkret oyga belgilangan bo'lsa
-                        if (advance.target_payment_period and
-                                (month and year) and
-                                advance.target_payment_period == f"{month}/{year}"):
-                            # Avansni ushlab qolingan deb belgilash
-                            advance.is_deducted = True
-                            advance.save()
-
                     # OrderModelSalaryPayment yaratish (agar order_model mavjud bo'lsa)
                     if order_model:
                         OrderModelSalaryPayment.objects.create(
@@ -802,8 +787,25 @@ class BulkEmployeePaymentView(APIView):
                         created_by=created_by
                     )
                     print(4)
+                    # Oylik to'lovi yozuvini yaratish
+                    SalaryPayment.objects.create(
+                        employee=employee,
+                        payment_type=payment_type,
+                        amount=amount,
+                        period_type=period_type,
+                        period_start=period_start,
+                        period_end=period_end,
+                        month=month,
+                        year=year,
+                        expense=expense,
+                        order_model=order_model,
+                        payment_date=timezone.now(),
+                        description=description,
+                        created_by=created_by
+                    )
+
                     # Avans yozuvini yaratish
-                    advance = EmployeeAdvance.objects.create(
+                    EmployeeAdvance.objects.create(
                         employee=employee,
                         amount=amount,
                         advance_type=advance_type,
@@ -857,9 +859,6 @@ class BulkEmployeePaymentView(APIView):
                 })
 
             # OrderModel balansini yangilash (agar mavjud bo'lsa)
-            if order_model and model_balance:
-                print(order_model, model_balance)
-                model_balance.update_balance()
 
             # Income manbasi qolgan miqdorini yangilash
             print(10)
