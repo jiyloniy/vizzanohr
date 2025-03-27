@@ -21,6 +21,7 @@ from employer.api.views.production_progress import ProductionProgressView
 from employer.api.views.progrees import WeeklyProductionAnalyticsView, MonthlyProductionAnalyticsView, \
     YearlyProductionAnalyticsView, ProductionEfficiencyAnalysisView
 from employer.api.views.qrcode import AttendancePatchQrcode
+from employer.api.views.rentabilllik import ProfitabilityAnalysisView, RentabillikBashoratiView
 from employer.api.views.texnolog import TexnologView
 from employer.api.views.views import EmployeeListCreateView, EmployeeDetailView, \
     EmployeeFilterView, DepartmentView, GroupView, DepartmentView2
@@ -118,5 +119,7 @@ urlpatterns = [
     path('weekly/monthly/', MonthlyProductionAnalyticsView.as_view(), name='monthly'),
     path('weekly/yearly/', YearlyProductionAnalyticsView.as_view(), name='monthly'),
     path('weekly/statistik/', ProductionEfficiencyAnalysisView.as_view(), name='monthly'),
+    path('profitability/', ProfitabilityAnalysisView.as_view(), name='rentabillik'),
+    path('rentabillik-bashorati/', RentabillikBashoratiView.as_view(), name='rentabillik'),
 
 ]
