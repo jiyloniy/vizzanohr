@@ -861,3 +861,513 @@ class EmployeeLoanReminderView(APIView):
 
         except Exception as e:
             return ApiResponse.error(f"Muddati o'tgan qarzlarni olishda xatolik: {str(e)}")
+
+
+from datetime import datetime, timedelta
+
+from django.db import transaction
+from django.db.models import Sum, Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework.views import APIView
+
+from authenticate.roles import OnlyCeo
+from authenticate.utils import PHPJWTAuthentication
+from employer.api.response import ApiResponse
+from employer.api.serializer.salary import EmployeeLoanSerializer
+from employer.models.mdoels2 import OrderModels
+from employer.models.models import Attendance, Employees, Branch
+from employer.models.salary import (
+    EmployeeBalance, EmployeeLoan, Salary, SalaryPayment,
+    Income, Expense, LoanRepayment
+)
+
+
+class EmployeeLoanUpdateView(APIView):
+    """
+    Qarz ma'lumotlarini yangilash
+    """
+    permission_classes = [OnlyCeo]
+    authentication_classes = [PHPJWTAuthentication]
+
+    @transaction.atomic
+    def patch(self, request, loan_id):
+        """
+        Qarz ma'lumotlarini yangilash
+
+        Path Parameter:
+        - loan_id: Qarz ID
+
+        Request Body:
+        {
+            "amount": 1200000,             # Yangi qarz summasi (ixtiyoriy)
+            "due_date": "2023-12-31",      # Yangi qaytarish sanasi (ixtiyoriy)
+            "repayment_method": "CASH_PAYMENT",  # Yangi qaytarish usuli (ixtiyoriy)
+            "description": "Yangilangan tavsif..."  # Yangi tavsif (ixtiyoriy)
+        }
+        """
+        # Tranzaksiyani boshlash
+        sid = transaction.savepoint()
+
+        try:
+            # Qarzni olish
+            loan = get_object_or_404(EmployeeLoan, id=loan_id)
+
+            # Qarz to'lanmagan bo'lishi kerak
+            if loan.status == 'PAID':
+                return ApiResponse.error("To'langan qarzni o'zgartirib bo'lmaydi")
+
+            if loan.status == 'CANCELLED':
+                return ApiResponse.error("Bekor qilingan qarzni o'zgartirib bo'lmaydi")
+
+            # Qarz to'lovlari bo'lmasligi kerak
+            repayments_count = LoanRepayment.objects.filter(loan=loan).count()
+            if repayments_count > 0:
+                return ApiResponse.error(
+                    f"Qarz o'zgartirilmadi chunki allaqachon {repayments_count} ta to'lov mavjud."
+                )
+
+            # Yangilanadigan maydonlar
+            amount = request.data.get('amount')
+            due_date = request.data.get('due_date')
+            repayment_method = request.data.get('repayment_method')
+            description = request.data.get('description')
+
+            # Kamida bitta maydon bo'lishi kerak
+            if not (amount or due_date or repayment_method or description):
+                return ApiResponse.error(
+                    "Kamida bitta maydon ko'rsatilishi kerak (amount, due_date, repayment_method, description)")
+
+            # Summa yangilanishi
+            if amount:
+                try:
+                    amount = float(amount)
+                    if amount <= 0:
+                        return ApiResponse.error(f"Noto'g'ri summa: {amount}")
+
+                    # Qarz summasi va qolgan qismini yangilash
+                    previous_amount = loan.amount
+                    loan.amount = amount
+                    loan.remaining_amount = amount
+
+                    # Qarz uchun xarajat yozuvini yangilash
+                    if loan.expense:
+                        expense = loan.expense
+                        expense.amount = amount
+
+                        # So'mdagi ekvivalentni hisoblash
+                        if expense.currency == 'USD' and expense.exchange_rate:
+                            expense.uzs_equivalent = amount * expense.exchange_rate
+                        else:
+                            expense.uzs_equivalent = amount
+
+                        expense.save()
+
+                except (ValueError, TypeError):
+                    return ApiResponse.error("Summa son formatida bo'lishi kerak")
+
+            # Qaytarish sanasi yangilanishi
+            if due_date:
+                try:
+                    due_date = datetime.strptime(due_date, '%Y-%m-%d').date()
+
+                    # Qaytarish sanasi bugundan keyin bo'lishi kerak
+                    if due_date <= timezone.now().date():
+                        return ApiResponse.error("Qaytarish sanasi bugundan keyin bo'lishi kerak")
+
+                    loan.due_date = due_date
+                except ValueError:
+                    return ApiResponse.error("Qaytarish sanasi formati noto'g'ri. Format: YYYY-MM-DD")
+
+            # Qaytarish usuli yangilanishi
+            if repayment_method:
+                if repayment_method not in ['SALARY_DEDUCTION', 'CASH_PAYMENT']:
+                    return ApiResponse.error("Qaytarish usuli SALARY_DEDUCTION yoki CASH_PAYMENT bo'lishi kerak")
+
+                loan.repayment_method = repayment_method
+
+            # Tavsif yangilanishi
+            if description:
+                previous_description = loan.description
+                loan.description = description
+
+            # O'zgarishlar tarixini saqlash
+            update_history = f"\n[{timezone.now().strftime('%Y-%m-%d %H:%M')}] Qarz ma'lumotlari yangilandi."
+
+            if amount:
+                update_history += f" Summa: {previous_amount} → {amount}."
+
+            if due_date:
+                update_history += f" Qaytarish sanasi: {loan.due_date.strftime('%Y-%m-%d') if loan.due_date else 'Belgilanmagan'} → {due_date.strftime('%Y-%m-%d')}."
+
+            if repayment_method:
+                update_history += f" Qaytarish usuli: {loan.get_repayment_method_display()} → {dict(loan.REPAYMENT_METHODS).get(repayment_method)}."
+
+            if description and previous_description != description:
+                update_history += f" Tavsif yangilandi."
+
+            loan.description += update_history
+
+            # Qarzni saqlash
+            loan.save()
+
+            # Tranzaksiyani tasdiqlash
+            transaction.savepoint_commit(sid)
+
+            return ApiResponse.success("Qarz ma'lumotlari muvaffaqiyatli yangilandi", EmployeeLoanSerializer(loan).data)
+
+        except Exception as e:
+            # Xatolik yuz berganda tranzaksiyani bekor qilish
+            transaction.savepoint_rollback(sid)
+            return ApiResponse.error(f"Qarz ma'lumotlarini yangilashda xatolik: {str(e)}")
+
+    @transaction.atomic
+    def delete(self, request, loan_id):
+        """
+        Qarzni o'chirish (faqat to'lanmagan va to'lovlari bo'lmagan qarzlar)
+
+        Path Parameter:
+        - loan_id: Qarz ID
+        """
+        # Tranzaksiyani boshlash
+        sid = transaction.savepoint()
+
+        try:
+            # Qarzni olish
+            loan = get_object_or_404(EmployeeLoan, id=loan_id)
+
+            # Qarz to'lanmagan bo'lishi kerak
+            if loan.status == 'PAID':
+                return ApiResponse.error("To'langan qarzni o'chirib bo'lmaydi")
+
+            if loan.status == 'CANCELLED':
+                return ApiResponse.error("Bekor qilingan qarzni o'chirib bo'lmaydi")
+
+            # Qarz to'lovlari bo'lmasligi kerak
+            repayments_count = LoanRepayment.objects.filter(loan=loan).count()
+            if repayments_count > 0:
+                return ApiResponse.error(
+                    f"Qarz o'chirilmadi chunki allaqachon {repayments_count} ta to'lov mavjud. "
+                    "Qarzni bekor qilish orqali bajarilishi mumkin."
+                )
+
+            # Qarz ma'lumotlari
+            loan_data = EmployeeLoanSerializer(loan).data
+
+            # Qarz uchun xarajat yozuvini olish
+            expense = loan.expense
+
+            # Qarzni o'chirish
+            if expense:
+                # Income manbasi qolgan miqdorini qaytarish
+                income = expense.income_source
+                if income:
+                    income.remaining_amount += expense.uzs_equivalent
+                    income.is_fully_spent = False
+                    income.save()
+
+                # Xarajatni o'chirish
+                expense.delete()
+
+            # Qarzni o'chirish
+            loan.delete()
+
+            # Tranzaksiyani tasdiqlash
+            transaction.savepoint_commit(sid)
+
+            return ApiResponse.success("Qarz muvaffaqiyatli o'chirildi", loan_data)
+
+        except Exception as e:
+            # Xatolik yuz berganda tranzaksiyani bekor qilish
+            transaction.savepoint_rollback(sid)
+            return ApiResponse.error(f"Qarzni o'chirishda xatolik: {str(e)}")
+
+
+class EmployeeLoanEligibilityView(APIView):
+    """
+    Xodimning qarz olish huquqini tekshirish
+    """
+    permission_classes = [OnlyCeo]
+    authentication_classes = [PHPJWTAuthentication]
+
+    def get(self, request, employee_id):
+        """
+        Xodim qarz olish uchun ma'lumotlarni tekshirish
+
+        Path Parameter:
+        - employee_id: Xodim ID
+        """
+        try:
+            # Xodimni olish
+            employee = get_object_or_404(Employees, id=employee_id)
+
+            # Bugungi sana va 3 oy oldingi sanani hisoblash
+            today = timezone.now().date()
+            three_months_ago = today - timedelta(days=90)
+
+            # Mavjud faol qarzlar
+            active_loans = EmployeeLoan.objects.filter(
+                employee=employee,
+                status__in=['ACTIVE', 'PARTIALLY_PAID']
+            ).order_by('-loan_date')
+
+            # Faol qarzlar ma'lumotlari
+            active_loans_data = EmployeeLoanSerializer(active_loans, many=True).data
+
+            # To'langan qarzlar
+            paid_loans = EmployeeLoan.objects.filter(
+                employee=employee,
+                status='PAID'
+            ).order_by('-loan_date')
+
+            # To'langan qarzlar ma'lumotlari
+            paid_loans_data = EmployeeLoanSerializer(paid_loans, many=True).data
+
+            # Bekor qilingan qarzlar
+            cancelled_loans = EmployeeLoan.objects.filter(
+                employee=employee,
+                status='CANCELLED'
+            ).order_by('-loan_date')
+
+            # Bekor qilingan qarzlar ma'lumotlari
+            cancelled_loans_data = EmployeeLoanSerializer(cancelled_loans, many=True).data
+
+            # Mavjud qarzlar summasi
+            total_active_loans_amount = sum(loan.remaining_amount for loan in active_loans)
+
+            # Davomat bo'yicha kelgan kunlari
+            attendance_present_days = Attendance.objects.filter(
+                employee=employee,
+                date__gte=three_months_ago,
+                status='PRESENT'
+            ).count()
+
+            # Oxirgi 3 oyda qilgan ishlari va olgan maoshlari
+            salaries = Salary.objects.filter(
+                employee=employee,
+                date__gte=three_months_ago
+            )
+
+            payments = SalaryPayment.objects.filter(
+                employee=employee,
+                payment_date__gte=three_months_ago,
+            )
+
+            # O'rtacha oylik daromad (3 oylik umumiy / 3)
+            total_earned = sum(salary.amount for salary in salaries)
+            avg_monthly_income = total_earned / 3 if total_earned > 0 else 0
+
+            # O'rtacha oylik to'lov (3 oylik umumiy / 3)
+            total_paid = sum(payment.amount for payment in payments)
+            avg_monthly_payment = total_paid / 3 if total_paid > 0 else 0
+
+            # Xodimning ishonchliligi va to'lov qobiliyatini baholash
+            reliability_score = 0
+
+            # 1. Davomat yaxshi bo'lsa (+2 ball)
+            if attendance_present_days >= 60:  # 3 oyda 60+ kun kelgan
+                reliability_score += 2
+                attendance_note = "A'lo darajada (60+ kun)"
+            elif attendance_present_days >= 45:  # 3 oyda 45+ kun kelgan
+                reliability_score += 1
+                attendance_note = "Yaxshi daraja (45+ kun)"
+            else:
+                attendance_note = "Past daraja (<45 kun)"
+
+            # 2. O'rtacha oylik daromad mavjud qarzlardan kamida 3 barobar ko'p bo'lsa (+2 ball)
+            if total_active_loans_amount == 0:
+                income_note = "Qarzlar mavjud emas"
+                reliability_score += 2
+            elif avg_monthly_income > 0 and (avg_monthly_income >= total_active_loans_amount * 3):
+                reliability_score += 2
+                income_note = "Daromad qarzlardan 3+ barobar ko'p"
+            elif avg_monthly_income > 0 and (avg_monthly_income >= total_active_loans_amount * 2):
+                reliability_score += 1
+                income_note = "Daromad qarzlardan 2+ barobar ko'p"
+            else:
+                income_note = "Daromad qarzlarga nisbatan kam"
+
+            # 3. Oldingi qarzlarni o'z vaqtida to'lagan bo'lsa (+2 ball)
+            if paid_loans.count() >= 3:
+                reliability_score += 2
+                payment_history_note = "A'lo daraja (3+ to'langan qarz)"
+            elif paid_loans.count() >= 1:
+                reliability_score += 1
+                payment_history_note = "Yaxshi daraja (1+ to'langan qarz)"
+            else:
+                payment_history_note = "Qarz to'lash tarixi mavjud emas"
+
+            # Xodim balansi
+            employee_balance, created = EmployeeBalance.objects.get_or_create(
+                employee=employee,
+                defaults={'total_earned': 0, 'total_paid': 0, 'current_balance': 0}
+            )
+
+            # Maximal qarz miqdori hisoblash (o'rtacha oylik daromadning 50%)
+            max_loan_amount = avg_monthly_income * 0.5
+
+            # Muddati o'tgan qarzlar
+            overdue_loans = active_loans.filter(due_date__lt=today)
+            has_overdue_loans = overdue_loans.exists()
+
+            # Qarz olish huquqi mavjudligini aniqlash
+            is_eligible = reliability_score >= 3 and not has_overdue_loans
+
+            # Qarz olishga to'sqinlik qiluvchi sabablarni ro'yxati
+            rejection_reasons = []
+
+            if reliability_score < 3:
+                rejection_reasons.append(f"Ishonchlilik ko'rsatkichi past: {reliability_score}/6 ball")
+
+            if has_overdue_loans:
+                rejection_reasons.append("Muddati o'tgan qarzlar mavjud")
+
+            if avg_monthly_income < total_active_loans_amount:
+                rejection_reasons.append("Oylik daromad mavjud qarzlardan kam")
+
+            # Natija
+            result = {
+                'employee': {
+                    'id': employee.id,
+                    'name': employee.name,
+                    'phone': employee.phone,
+                    'birthday': employee.birthday,
+                    'hiring_date': employee.hiring_date,
+                    'address': employee.address,
+                    'branch': employee.branch.name if employee.branch else None,
+                    'department': employee.department.name if employee.department else None,
+                    'group': employee.group.name if employee.group else None
+                },
+                'loans': {
+                    'active_loans': active_loans_data,
+                    'active_loans_count': active_loans.count(),
+                    'active_loans_total': total_active_loans_amount,
+                    'paid_loans': paid_loans_data,
+                    'paid_loans_count': paid_loans.count(),
+                    'cancelled_loans': cancelled_loans_data,
+                    'cancelled_loans_count': cancelled_loans.count(),
+                    'overdue_loans_count': overdue_loans.count(),
+                    'has_overdue_loans': has_overdue_loans
+                },
+                'financial': {
+                    'total_earned': employee_balance.total_earned,
+                    'total_paid': employee_balance.total_paid,
+                    'current_balance': employee_balance.current_balance,
+                    'avg_monthly_income': avg_monthly_income,
+                    'avg_monthly_payment': avg_monthly_payment,
+                    'attendance_days': attendance_present_days
+                },
+                'eligibility': {
+                    'is_eligible': is_eligible,
+                    'reliability_score': reliability_score,
+                    'max_loan_amount': max_loan_amount,
+                    'rejection_reasons': rejection_reasons,
+                    'attendance_note': attendance_note,
+                    'income_note': income_note,
+                    'payment_history_note': payment_history_note
+                }
+            }
+
+            return ApiResponse.success(
+                "Xodim qarz olish huquqi ma'lumotlari",
+                result
+            )
+
+        except Exception as e:
+            return ApiResponse.error(f"Ma'lumotlarni olishda xatolik: {str(e)}")
+
+
+class EmployeeLoansOverviewView(APIView):
+    """
+    Xodimlar qarzlari umumiy statistikasi
+    """
+    permission_classes = [OnlyCeo]
+    authentication_classes = [PHPJWTAuthentication]
+
+    def get(self, request):
+        """
+        Qarzlar bo'yicha umumiy statistika
+        """
+        try:
+            # Bugungi sana
+            today = timezone.now().date()
+
+            # Filial bo'yicha filtrlash
+            branch_id = request.branch_id
+            branch_filter = Q(employee__branch_id=branch_id) if branch_id else Q()
+
+            # Barcha qarzlar
+            all_loans = EmployeeLoan.objects.filter(branch_filter)
+
+            # Status bo'yicha guruhlash
+            active_loans = all_loans.filter(status='ACTIVE')
+            partially_paid_loans = all_loans.filter(status='PARTIALLY_PAID')
+            paid_loans = all_loans.filter(status='PAID')
+            cancelled_loans = all_loans.filter(status='CANCELLED')
+
+            # Muddati o'tgan qarzlar
+            overdue_loans = all_loans.filter(
+                status__in=['ACTIVE', 'PARTIALLY_PAID'],
+                due_date__lt=today
+            )
+
+            # Bugun berilgan qarzlar
+            today_loans = all_loans.filter(
+                loan_date__date=today
+            )
+
+            # Shu oyda berilgan qarzlar
+            current_month = today.month
+            current_year = today.year
+            month_loans = all_loans.filter(
+                loan_date__month=current_month,
+                loan_date__year=current_year
+            )
+
+            # To'lov usuli bo'yicha guruhlash
+            salary_deduction_loans = all_loans.filter(repayment_method='SALARY_DEDUCTION')
+            cash_payment_loans = all_loans.filter(repayment_method='CASH_PAYMENT')
+
+            # Qarzlar summasi
+            active_loans_sum = sum(loan.remaining_amount for loan in active_loans)
+            partially_paid_loans_sum = sum(loan.remaining_amount for loan in partially_paid_loans)
+            paid_loans_sum = sum(loan.amount for loan in paid_loans)
+            cancelled_loans_sum = sum(loan.amount for loan in cancelled_loans)
+            overdue_loans_sum = sum(loan.remaining_amount for loan in overdue_loans)
+
+            # Natija
+            result = {
+                'total_stats': {
+                    'all_loans_count': all_loans.count(),
+                    'active_loans_count': active_loans.count(),
+                    'partially_paid_loans_count': partially_paid_loans.count(),
+                    'paid_loans_count': paid_loans.count(),
+                    'cancelled_loans_count': cancelled_loans.count(),
+                    'overdue_loans_count': overdue_loans.count(),
+                },
+                'financial_stats': {
+                    'active_loans_sum': active_loans_sum,
+                    'partially_paid_loans_sum': partially_paid_loans_sum,
+                    'total_outstanding': active_loans_sum + partially_paid_loans_sum,
+                    'paid_loans_sum': paid_loans_sum,
+                    'cancelled_loans_sum': cancelled_loans_sum,
+                    'overdue_loans_sum': overdue_loans_sum,
+                },
+                'period_stats': {
+                    'today_loans_count': today_loans.count(),
+                    'today_loans_sum': sum(loan.amount for loan in today_loans),
+                    'month_loans_count': month_loans.count(),
+                    'month_loans_sum': sum(loan.amount for loan in month_loans),
+                },
+                'method_stats': {
+                    'salary_deduction_loans_count': salary_deduction_loans.count(),
+                    'cash_payment_loans_count': cash_payment_loans.count(),
+                    'salary_deduction_loans_sum': sum(loan.amount for loan in salary_deduction_loans),
+                    'cash_payment_loans_sum': sum(loan.amount for loan in cash_payment_loans),
+                }
+            }
+
+            return ApiResponse.success("Qarzlar bo'yicha umumiy statistika", result)
+
+        except Exception as e:
+            return ApiResponse.error(f"Statistikani olishda xatolik: {str(e)}")

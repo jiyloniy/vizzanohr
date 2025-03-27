@@ -832,9 +832,9 @@ class BulkEmployeePaymentView(APIView):
                     # Javob uchun ma'lumotlarni tayyorlash
 
                 # Xodim balansini yangilash
-                else:
+                if not payment_mode:
                     return ApiResponse.error(
-                        'Hatollk iltimos vahima qilmang diyorbbeka murjat qiling '
+                        f'Hatollk iltimos vahima qilmang Diyorbekka murojat qiling ps:payment_mode topilmadi .'
                     )
                 employee_balance, created = EmployeeBalance.objects.get_or_create(
                     employee=employee,
@@ -867,7 +867,7 @@ class BulkEmployeePaymentView(APIView):
         except Exception as e:
             # Xato yuz berganda tranzaksiyani bekor qilish
             transaction.savepoint_rollback(sid)
-            return ApiResponse.error(f"To'lovni yaratishda xatolik: {str(e)}")
+            return ApiResponse.error(f"To'lovni yaratishda xatolik: Iltimos vahima qilmang Diyorbekka murojat qiling ps:  {str(e)}")
 
 
 class EmployeeBalanceListView(APIView):
@@ -2074,3 +2074,7 @@ class OrderModelBalanceListView(APIView):
                 # Xatolik yuz bersa, keyingi modelga o'tish
                 print(f"Error updating balance for model {order_model.id}: {str(e)}")
                 continue
+
+
+
+
