@@ -857,7 +857,7 @@ class BulkEmployeePaymentView(APIView):
 
             # OrderModel balansini yangilash (agar mavjud bo'lsa)
             if order_model and model_balance:
-                print(order_model,model_balance)
+                print(order_model, model_balance)
                 model_balance.update_balance()
 
             # Income manbasi qolgan miqdorini yangilash
@@ -868,7 +868,7 @@ class BulkEmployeePaymentView(APIView):
             transaction.savepoint_commit(sid)
 
             message = f"{len(results)} ta xodimga {'oylik' if payment_mode == 'SALARY' else 'avans'} to'lovi muvaffaqiyatli yaratildi"
-            return ApiResponse.success(message, results,201)
+            return ApiResponse.success(message, results, 201)
 
         except Exception as e:
             # Xato yuz berganda tranzaksiyani bekor qilish
@@ -1083,7 +1083,10 @@ class EmployeeBalanceListView(APIView):
             # Skip employees with no debt if debt_only filter is active
             if debt_only and current_balance >= 0:
                 continue
-
+            remaining = float(filtered_salary_earned if date_filters else total_salary_earned) - float(
+                filtered_salary_paid + filtered_advances if payment_date_filters
+                else total_salary_paid + total_advances
+            )
             # Create result data dictionary
             result_data = {
                 # Basic employee information
@@ -1119,7 +1122,7 @@ class EmployeeBalanceListView(APIView):
                     filtered_salary_paid + filtered_advances if payment_date_filters
                     else total_salary_paid + total_advances
                 ),
-
+                "filtered_remaining": remaining,
                 # Metadata
                 'last_updated': timezone.now().isoformat()
             }
@@ -1148,6 +1151,8 @@ class EmployeeBalanceListView(APIView):
             'count': len(results),
             'filters_applied': bool(date_filters or payment_date_filters)
         })
+
+
 class SummaryBalanceView(APIView):
     """
     Summary Balance API
@@ -1933,18 +1938,16 @@ class OrderModelSummaryView(APIView):
         """
         try:
 
-
             # Filial bo'yicha filtrlash
             branch_id = request.branch_id
 
-
-            orders  = OrderModels.objects.filter(order__branch_id=branch_id).all()
+            orders = OrderModels.objects.filter(order__branch_id=branch_id).all()
             payments = OrderModelSalaryPayment.objects.filter(order_model__in=orders).all()
 
             # Umumiy statistika
             total_models = orders.count()
-            total_budget = orders.aggregate(total = Sum( F('rasxod') * F('order__quantity')))['total'] or 0
-            total_remaining = float(total_budget) - float(payments.aggregate(total = Sum('amount'))['total'] or 0)
+            total_budget = orders.aggregate(total=Sum(F('rasxod') * F('order__quantity')))['total'] or 0
+            total_remaining = float(total_budget) - float(payments.aggregate(total=Sum('amount'))['total'] or 0)
             total_used = float(total_budget) - float(total_remaining)
 
             # Overall percentage
@@ -1965,8 +1968,6 @@ class OrderModelSummaryView(APIView):
 
         except Exception as e:
             return ApiResponse.error(str(e))
-
-
 
 
 class OrderModelBalanceListView(APIView):
@@ -2017,7 +2018,7 @@ class OrderModelBalanceListView(APIView):
                     order_name = balance.order_model.order.name
 
                 # Foizni hisoblash
-                budget =  float(balance.order_model.rasxod * balance.order_model.order.quantity)
+                budget = float(balance.order_model.rasxod * balance.order_model.order.quantity)
                 remaining = float(balance.remaining_balance)
                 used = budget - remaining
                 used_percent = 0
