@@ -2077,4 +2077,115 @@ class OrderModelBalanceListView(APIView):
 
 
 
+class OrderModelBalanceListViewF(APIView):
+    """
+    Buyurtma modellari balanslari ro'yxati
+    """
+    permission_classes = [OnlyCeo]
+    authentication_classes = [PHPJWTAuthentication]
+
+    def get(self, request):
+        """
+        Buyurtma modellari balanslari ro'yxatini olish
+
+        Query parameters:
+        - order_id: Buyurtma ID bo'yicha filtrlash
+        - refresh: Balanslarni yangilash uchun 'true' qiymati
+        """
+        try:
+            # Refresh parametrini tekshirish
+
+            # Agar refresh so'ralgan bo'lsa, barcha modellar uchun balanslarni tekshirish
+            branch_id = request.branch_id
+            self.create_or_update_balances(branch_id)
+
+            # OrderModelBalance ma'lumotlarini olish
+            balances = OrderModelBalance.objects.filter(
+                order_model__order__branch_id=branch_id
+            ).all()
+            # Buyurtma ID bo'yicha filtrlash
+            order_id = request.query_params.get('order_id')
+            if order_id:
+                balances = balances.filter(order_model__order_id=order_id)
+
+            # Eng ko'p foydalanilgan balanslar bo'yicha saralash
+            balances = balances.order_by('-initial_budget', 'remaining_balance')
+
+            # Natijani tayyorlash
+            result = []
+            for balance in balances:
+                if balance.remaining_balance > 0:
+                    # Ma'lumotlarni xavfsiz olish
+                    balance.update_balance()
+                    model_name = "Nomsiz model"
+                    if hasattr(balance.order_model, 'model') and balance.order_model.model:
+                        model_name = balance.order_model.model.name
+
+                    order_name = "Nomsiz buyurtma"
+                    if hasattr(balance.order_model, 'order') and balance.order_model.order:
+                        order_name = balance.order_model.order.name
+
+                    # Foizni hisoblash
+                    budget = float(balance.order_model.rasxod * balance.order_model.order.quantity)
+                    remaining = float(balance.remaining_balance)
+                    used = budget - remaining
+                    used_percent = 0
+                    if budget > 0:
+                        used_percent = round(used / budget * 100, 1)
+
+                    # Natija
+                    result.append({
+                        'id': balance.order_model_id,
+                        'model_name': model_name,
+                        'model_id': balance.order_model_id,
+                        'order_name': order_name,
+                        'order_id': balance.order_model.order_id,
+                        'quantity': balance.order_model.order.quantity,
+                        'remaining': remaining,
+                    })
+                else:
+                    pass
+            return ApiResponse.success('Balanslar ro\'yxati olindi', result)
+
+        except Exception as e:
+            return ApiResponse.error(str(e))
+
+    def create_or_update_balances(self, branch_id=None):
+        """
+        Barcha OrderModel lar uchun OrderModelBalance yaratish yoki yangilash
+        """
+        # OrderModel larni olish
+        order_models = OrderModels.objects.all()
+
+        # Filial bo'yicha filtrlash
+        if branch_id:
+            order_models = order_models.filter(order__branch_id=branch_id)
+
+        # Har bir model uchun balans yaratish yoki yangilash
+        for order_model in order_models:
+            try:
+                # Modelda buyurtma va rasxod borligini tekshirish
+                if not hasattr(order_model, 'order') or not order_model.order:
+                    continue
+
+                # Balansni olish yoki yaratish
+                initial_budget = float(order_model.rasxod * order_model.order.quantity)
+
+                balance, created = OrderModelBalance.objects.get_or_create(
+                    order_model=order_model,
+                    defaults={
+                        'initial_budget': initial_budget,
+                        'remaining_balance': initial_budget
+                    }
+                )
+
+                # Balansni yangilash
+                balance.update_balance()
+
+            except Exception as e:
+                # Xatolik yuz bersa, keyingi modelga o'tish
+                print(f"Error updating balance for model {order_model.id}: {str(e)}")
+                continue
+
+
 

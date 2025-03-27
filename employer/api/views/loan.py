@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Sum, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.views import APIView
@@ -13,8 +13,11 @@ from employer.api.serializer.loan import LoanRepaymentSerializer
 from employer.api.serializer.salary import EmployeeLoanSerializer
 from employer.models.mdoels2 import OrderModels
 from employer.models.models import Attendance, Employees, Branch
-from employer.models.salary import EmployeeBalance, EmployeeLoan, Salary, SalaryPayment, Income, Expense, LoanRepayment, \
-    OrderModelSalaryPayment
+from employer.models.salary import (
+    EmployeeBalance, EmployeeLoan, Salary, SalaryPayment,
+    Income, Expense, LoanRepayment
+)
+from employer.models.salary import OrderModelSalaryPayment
 
 
 class EmployeeLoanView(APIView):
@@ -863,26 +866,6 @@ class EmployeeLoanReminderView(APIView):
             return ApiResponse.error(f"Muddati o'tgan qarzlarni olishda xatolik: {str(e)}")
 
 
-from datetime import datetime, timedelta
-
-from django.db import transaction
-from django.db.models import Sum, Q
-from django.shortcuts import get_object_or_404
-from django.utils import timezone
-from rest_framework.views import APIView
-
-from authenticate.roles import OnlyCeo
-from authenticate.utils import PHPJWTAuthentication
-from employer.api.response import ApiResponse
-from employer.api.serializer.salary import EmployeeLoanSerializer
-from employer.models.mdoels2 import OrderModels
-from employer.models.models import Attendance, Employees, Branch
-from employer.models.salary import (
-    EmployeeBalance, EmployeeLoan, Salary, SalaryPayment,
-    Income, Expense, LoanRepayment
-)
-
-
 class EmployeeLoanUpdateView(APIView):
     """
     Qarz ma'lumotlarini yangilash
@@ -1234,7 +1217,6 @@ class EmployeeLoanEligibilityView(APIView):
                     'birthday': employee.birthday,
                     'hiring_date': employee.hiring_date,
                     'address': employee.address,
-                    'branch': employee.branch.name if employee.branch else None,
                     'department': employee.department.name if employee.department else None,
                     'group': employee.group.name if employee.group else None
                 },

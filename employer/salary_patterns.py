@@ -2,7 +2,7 @@ from django.urls import path
 
 from employer.api.views.salarypayment import EmployeePaymentView, BulkEmployeePaymentView, EmployeeBalanceListView, \
     EmployeeBalanceDetailView, DepartmentBalanceSummaryView, OrderModelBalanceDetailView, \
-    OrderModelSummaryView, OrderModelBalanceListView, SummaryBalanceView
+    OrderModelSummaryView, OrderModelBalanceListView, SummaryBalanceView, OrderModelBalanceListViewF
 
 urlpatterns = [
     path(
@@ -25,6 +25,7 @@ urlpatterns = [
          name='order-model-balance-detail'),
     path('orders/models/balances/summary/', OrderModelSummaryView.as_view(), name='order-model-balance-summary'),
     path('orders/models/list/', OrderModelBalanceListView.as_view(), name='order-model-balance-list'),
+    path('orders/models/list2/', OrderModelBalanceListViewF.as_view(), name='order-model-balance-list'),
     path('salary/dashboard/', SummaryBalanceView.as_view(), name='dashboard'),
 
 ]

@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count
 from django.db.models import Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -12,10 +12,10 @@ from rest_framework.views import APIView
 from authenticate.roles import OnlyCeo
 from authenticate.utils import PHPJWTAuthentication
 from employer.api.response import ApiResponse
-from employer.api.serializer.salary import IncomeSerializer, IncomeDetailSerializer, EmployeeLoanSerializer
+from employer.api.serializer.salary import IncomeSerializer, IncomeDetailSerializer
 from employer.api.serializer.tranpotchiqim import ExpenseSerializer, ExpenseDetailSerializer
 from employer.models.mdoels2 import OrderModels
-from employer.models.salary import Income, Expense, AvailableFunds, EmployeeTransportAllowance, EmployeeLoan
+from employer.models.salary import Income, Expense, AvailableFunds, EmployeeTransportAllowance
 
 
 class IncomeCRUDView(APIView):
@@ -292,10 +292,10 @@ class IncomeCRUDView(APIView):
                 #         data.pop(field)
 
                 # if not data:
-                    return ApiResponse.error(
-                        "Bu kirim allaqachon ishlatilgan. Faqat izoh va hujjat raqamini o'zgartirish mumkin.",
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
+                return ApiResponse.error(
+                    "Bu kirim allaqachon ishlatilgan. Faqat izoh va hujjat raqamini o'zgartirish mumkin.",
+                    status=status.HTTP_400_BAD_REQUEST
+                )
             else:
                 print(2)
                 # If no expenses, can update all fields
@@ -4747,473 +4747,37 @@ class ExpenseListView(APIView):
             return ApiResponse.error(str(e))
 
 
-class EmployeeLoanView(APIView):
-    """Employee loan operations (hodimga qarz berish)"""
-    permission_classes = [OnlyCeo]
+class ListleIncomeGetView(APIView):
     authentication_classes = [PHPJWTAuthentication]
+    permission_classes = [OnlyCeo]
 
-    def _check_employee_eligibility(self, employee_id):
+    def get(self, request, pk=None):
         """
-        Hodim qarz olishga haqli yoki yo'qligini tekshirish
-        (hodim kamida 3 oy ishlashi kerak)
+        Get income data with detailed information about expenses.
+        For single income, includes all expense details with recipient information and categorization.
         """
-        from employer.models.models import Employees, Attendance
-        from datetime import timedelta
-
         try:
-            employee = Employees.objects.get(id=employee_id)
+            branch_id = request.branch_id
 
-            # Bugungi sana
-            today = datetime.now().date()
+            incomes = Income.objects.filter(branch_id=branch_id)
+            income_list = []
 
-            # 3 oy oldingi sana (taxminan 90 kun)
-            three_months_ago = today - timedelta(days=90)
+            for income in incomes:
+                # Basic income data
+                income_data = IncomeSerializer(income).data
 
-            # Attendance jadvalidan so'nggi 3 oy davomida ishga kelgan kunlar sonini tekshirish
-            attendance_count = Attendance.objects.filter(
-                employee=employee,
-                date__gte=three_months_ago,
-                # Faqat kelgan kunlarni hisoblash
-            ).filter(~Q(status='ABSENT')).count()
+                # Get expense statistics
 
-            # Agar hodim kamida 60 kun ishga kelgan bo'lsa (taxminan 3 oylik ish kunlari)
-            if attendance_count < 60:
-                return False, f"Hodim so'nggi 3 oyda kamida 60 kun ishlashi kerak (hozir {attendance_count} kun)"
+                income_list.append(income_data)
 
-            # Faol hodimmi tekshirish
-            if employee.status != 'ACTIVE':
-                return False, "Faqat faol hodimlarga qarz beriladi"
+            # Calculate summary statistics
 
-            # Qarz to'lash qobiliyatini tekshirish - masalan, boshqa qarzlar
-            active_loans = EmployeeLoan.objects.filter(
-                employee=employee,
-                status__in=['ACTIVE', 'PARTIALLY_PAID']
-            ).count()
+            response_data = {
+                'incomes': income_list,
 
-            if active_loans > 0:
-                return False, "Hodimda to'lanmagan qarzlar mavjud"
-
-            return True, "Hodim qarz olishga haqli"
-
-        except Employees.DoesNotExist:
-            return False, "Hodim topilmadi"
-
-    @transaction.atomic
-    def post(self, request):
-        """Create an employee loan"""
-        try:
-            data = request.data.copy()
-            data['branch'] = request.branch_id
-            data['created_by'] = request.user.employee.id
-            data['expense_type'] = 'LOAN'  # Chiqim turi - qarz berish
-
-            # Majburiy maydonlarni tekshirish
-            required_fields = ['income_source', 'amount', 'recipient_employee', 'expense_date', 'due_date']
-            for field in required_fields:
-                if not data.get(field):
-                    return ApiResponse.error(f"{field} maydoni to'ldirilishi shart", status=status.HTTP_400_BAD_REQUEST)
-
-            # Recipient employee haqiqiy borligini tekshirish
-            employee_id = data.get('recipient_employee')
-
-            # Hodim qarz olishga haqli yoki yo'qligini tekshirish
-            eligible, message = self._check_employee_eligibility(employee_id)
-            if not eligible:
-                return ApiResponse.error(message, status=status.HTTP_400_BAD_REQUEST)
-
-            # Kirim manbasi borligini tekshirish
-            income_source_id = data.get('income_source')
-            income_source = get_object_or_404(Income, pk=income_source_id, branch_id=request.branch_id)
-
-            # Miqdorni va valyutani tekshirish
-            amount = Decimal(str(data.get('amount', 0)))
-
-            # Miqdor 0 dan kattami tekshirish
-            if amount <= 0:
-                return ApiResponse.error("Qarz miqdori 0 dan katta bo'lishi kerak", status=status.HTTP_400_BAD_REQUEST)
-
-            # Valyutani income manbasidan olish
-            income_currency = income_source.currency
-            request_currency = data.get('currency', income_currency)
-
-            # Valyuta bo'yicha UZS ekvivalentini hisoblash
-            if request_currency == 'USD':
-                if not data.get('exchange_rate'):
-                    return ApiResponse.error("USD to'lovi uchun valyuta kursi kiritilishi shart",
-                                             status=status.HTTP_400_BAD_REQUEST)
-
-                exchange_rate = Decimal(str(data.get('exchange_rate', 0)))
-                uzs_equivalent = amount * exchange_rate
-
-                # Income source'dagi mavjud USD mablag'larni tekshirish
-                total_usd_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='USD'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_usd = income_source.amount - total_usd_expenses
-
-                if available_usd < amount:
-                    return ApiResponse.error(
-                        f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-            else:
-                # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
-                uzs_equivalent = amount
-
-                # UZS kirim uchun UZS xarajatlarni tekshirish
-                total_uzs_expenses = Expense.objects.filter(
-                    income_source=income_source,
-                    currency='UZS'
-                ).aggregate(total=Sum('amount'))['total'] or 0
-
-                available_uzs = income_source.amount - total_uzs_expenses
-
-                if available_uzs < amount:
-                    return ApiResponse.error(
-                        f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
-            # Qaytarish sanasini tekshirish
-            try:
-                due_date_str = data.get('due_date')
-                due_date = datetime.strptime(due_date_str, '%Y-%m-%d').date()
-                expense_date = datetime.strptime(data.get('expense_date'), '%Y-%m-%d').date()
-
-                # Qaytarish sanasi qarz berilgan sanadan keyin bo'lishi kerak
-                if due_date <= expense_date:
-                    return ApiResponse.error(
-                        "Qaytarish sanasi qarz berilgan sanadan keyin bo'lishi kerak",
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
-                # Qaytarish muddati 6 oydan oshmsligi kerak (taxminan 180 kun)
-                if (due_date - expense_date).days > 180:
-                    return ApiResponse.error(
-                        "Qaytarish muddati 6 oydan oshmasligi kerak",
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
-            except (ValueError, TypeError):
-                return ApiResponse.error(
-                    "To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-            # Chiqim ma'lumotlarini tayyorlash
-            expense_data = {
-                'expense_type': 'LOAN',
-                'amount': amount,
-                'currency': request_currency,
-                'uzs_equivalent': uzs_equivalent,
-                'branch': request.branch_id,
-                'income_source': income_source_id,
-                'recipient_employee': employee_id,
-                'expense_date': data.get('expense_date'),
-                'description': data.get('description') or f"Hodimga berilgan qarz",
-                'created_by': request.user.employee.id
             }
 
-            # Agar USD bo'lsa valyuta kursini qo'shish
-            if request_currency == 'USD':
-                expense_data['exchange_rate'] = exchange_rate
-
-            # Reference number mavjud bo'lsa qo'shish
-            if data.get('reference_number'):
-                expense_data['reference_number'] = data.get('reference_number')
-
-            # Chiqimni yaratish
-            expense_serializer = ExpenseSerializer(data=expense_data)
-            if expense_serializer.is_valid():
-                expense = expense_serializer.save()
-
-                # EmployeeLoan modelini to'ldirish
-                loan_data = {
-                    'employee': employee_id,
-                    'amount': amount,
-                    'expense': expense.id,
-                    'loan_date': data.get('expense_date'),
-                    'due_date': due_date_str,
-                    'description': data.get('description') or "Hodimga berilgan qarz",
-                    'paid_amount': 0,
-                    'remaining_amount': amount,
-                    'repayment_method': data.get('repayment_method', 'CASH_PAYMENT'),
-                    'created_by': request.user.employee.id
-                }
-
-                loan_serializer = EmployeeLoanSerializer(data=loan_data)
-                if loan_serializer.is_valid():
-                    loan = loan_serializer.save()
-
-                    # Javob uchun tegishli ma'lumotlarni tayyorlash
-                    response_data = ExpenseDetailSerializer(expense).data
-                    response_data['loan'] = loan_serializer.data
-
-                    return ApiResponse.success({
-                        'expense': response_data,
-                        'message': 'Hodimga qarz muvaffaqiyatli berildi'
-                    }, status=status.HTTP_201_CREATED)
-
-                # Agar qarz yaratishda xato bo'lsa, chiqimni ham o'chirish
-                expense.delete()
-                return ApiResponse.error(loan_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-            return ApiResponse.error(expense_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        except Exception as e:
-            return ApiResponse.error(str(e))
-
-    @transaction.atomic
-    def patch(self, request, pk):
-        """Update an employee loan"""
-        try:
-            branch_id = request.branch_id
-            # Qarz emas, chiqimni topamiz (ExpenseType=LOAN)
-            expense = get_object_or_404(Expense, pk=pk, branch_id=branch_id, expense_type='LOAN')
-
-            # Qarzni topish
-            try:
-                loan = EmployeeLoan.objects.get(expense=expense)
-            except EmployeeLoan.DoesNotExist:
-                return ApiResponse.error("Qarz topilmadi", status=status.HTTP_404_NOT_FOUND)
-
-            # Ma'lumotlar
-            data = request.data.copy()
-            data['updated_by'] = request.user.employee.id
-
-            # Chiqim turini o'zgartirmaslikni tekshirish
-            if data.get('expense_type') and data.get('expense_type') != 'LOAN':
-                return ApiResponse.error(
-                    "Chiqim turini o'zgartirish mumkin emas",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-            # Faqat muayyan maydonlarni o'zgartirishga ruxsat berish
-            allowed_fields = ['amount', 'due_date', 'description', 'exchange_rate', 'income_source']
-            update_data = {k: v for k, v in data.items() if k in allowed_fields}
-
-            # Qarz statusi to'langan bo'lsa, o'zgartirish mumkin emas
-            if loan.status == 'PAID':
-                return ApiResponse.error(
-                    "To'langan qarzni o'zgartirish mumkin emas",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-            # Miqdorni o'zgartirish bo'lsa, qarz bo'yicha qolgan miqdorni ham o'zgartirish kerak
-            if 'amount' in update_data:
-                old_amount = expense.amount
-                new_amount = Decimal(str(update_data['amount']))
-
-                # To'langan miqdordan kam bo'lmasligi kerak
-                if new_amount < loan.paid_amount:
-                    return ApiResponse.error(
-                        f"Yangi miqdor ({new_amount}) to'langan miqdordan ({loan.paid_amount}) kam bo'lishi mumkin emas",
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
-                # Qolgan miqdorni hisoblash
-                difference = new_amount - old_amount
-                loan.remaining_amount += difference
-                loan.amount = new_amount
-
-                # Valyutani tekshirish
-                currency = expense.currency
-                if currency == 'USD':
-                    # USD chiqim uchun exchange_rate kerak
-                    exchange_rate = None
-                    if 'exchange_rate' in update_data:
-                        exchange_rate = Decimal(str(update_data['exchange_rate']))
-                    elif expense.exchange_rate:
-                        exchange_rate = expense.exchange_rate
-                    else:
-                        return ApiResponse.error(
-                            "USD chiqimi uchun valyuta kursi (exchange_rate) kiritilishi shart",
-                            status=status.HTTP_400_BAD_REQUEST
-                        )
-
-                    new_uzs_equivalent = new_amount * exchange_rate
-                    update_data['uzs_equivalent'] = new_uzs_equivalent
-
-                    # Yetarli USD bor-yo'qligini tekshirish
-                    if difference > 0:
-                        # Kirim manbasidagi mavjud USD mablag'larni tekshirish
-                        total_usd_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='USD'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_usd = expense.income_source.amount - total_usd_expenses
-
-                        if available_usd < difference:
-                            return ApiResponse.error(
-                                f"Kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
-                                status=status.HTTP_400_BAD_REQUEST
-                            )
-                else:
-                    # UZS chiqimi uchun to'g'ridan-to'g'ri amount ishlatiladi
-                    update_data['uzs_equivalent'] = new_amount
-
-                    # UZS qoldig'ini tekshirish
-                    if difference > 0:
-                        # Kirim manbasidagi mavjud UZS mablag'larni tekshirish
-                        total_uzs_expenses = Expense.objects.filter(
-                            income_source=expense.income_source,
-                            currency='UZS'
-                        ).exclude(id=expense.id).aggregate(total=Sum('amount'))['total'] or 0
-
-                        available_uzs = expense.income_source.amount - total_uzs_expenses
-
-                        if available_uzs < difference:
-                            return ApiResponse.error(
-                                f"Kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
-                                status=status.HTTP_400_BAD_REQUEST
-                            )
-
-            # Qaytarish sanasini tekshirish
-            if 'due_date' in update_data:
-                try:
-                    due_date_str = update_data['due_date']
-                    due_date = datetime.strptime(due_date_str, '%Y-%m-%d').date()
-                    expense_date = expense.expense_date
-
-                    # Qaytarish sanasi qarz berilgan sanadan keyin bo'lishi kerak
-                    if due_date <= expense_date:
-                        return ApiResponse.error(
-                            "Qaytarish sanasi qarz berilgan sanadan keyin bo'lishi kerak",
-                            status=status.HTTP_400_BAD_REQUEST
-                        )
-
-                    # Qaytarish muddati 6 oydan oshmsligi kerak (taxminan 180 kun)
-                    if (due_date - expense_date).days > 180:
-                        return ApiResponse.error(
-                            "Qaytarish muddati 6 oydan oshmasligi kerak",
-                            status=status.HTTP_400_BAD_REQUEST
-                        )
-
-                    # Qarz modeliga ham yangi sanani qo'shish
-                    loan.due_date = due_date
-
-                except (ValueError, TypeError):
-                    return ApiResponse.error(
-                        "To'g'ri sana formati (YYYY-MM-DD) kiritilishi kerak",
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
-            # Kirim manbasi o'zgartirilgan bo'lsa
-            if 'income_source' in update_data and int(update_data['income_source']) != expense.income_source.id:
-                old_income_source = expense.income_source
-                new_income_source = get_object_or_404(Income, pk=update_data['income_source'], branch_id=branch_id)
-
-                # Yangi income source'da yetarli mablag' bor-yo'qligini tekshirish
-                if expense.currency == 'USD':
-                    # USD chiqimi uchun
-                    total_usd_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='USD'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_usd = new_income_source.amount - total_usd_expenses
-
-                    if available_usd < expense.amount:
-                        return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli USD mablag' yo'q. Mavjud: {available_usd}",
-                            status=status.HTTP_400_BAD_REQUEST
-                        )
-                else:
-                    # UZS chiqimi uchun
-                    total_uzs_expenses = Expense.objects.filter(
-                        income_source=new_income_source,
-                        currency='UZS'
-                    ).aggregate(total=Sum('amount'))['total'] or 0
-
-                    available_uzs = new_income_source.amount - total_uzs_expenses
-
-                    if available_uzs < expense.amount:
-                        return ApiResponse.error(
-                            f"Yangi kirim manbasida yetarli so'm mablag' yo'q. Mavjud: {available_uzs}",
-                            status=status.HTTP_400_BAD_REQUEST
-                        )
-
-            # Description mavjud bo'lsa qarz uchun ham yangilash
-            if 'description' in update_data:
-                loan.description = update_data['description']
-
-            # Chiqimni yangilash
-            expense_serializer = ExpenseSerializer(expense, data=update_data, partial=True)
-            if expense_serializer.is_valid():
-                updated_expense = expense_serializer.save()
-
-                # Qarzni saqlash
-                loan.save()
-
-                # Agar amount yoki income source o'zgargan bo'lsa, qoldiqlarni yangilash
-                if 'amount' in update_data or 'exchange_rate' in update_data or 'income_source' in update_data:
-                    if 'income_source' in update_data and int(update_data['income_source']) != expense.income_source.id:
-                        # Eski va yangi income source'larni yangilash
-                        old_income_source.update_remaining_amount()
-                        new_income_source.update_remaining_amount()
-                    else:
-                        # Faqat joriy income source'ni yangilash
-                        updated_expense.income_source.update_remaining_amount()
-
-                # Javob uchun ma'lumotlarni tayyorlash
-                response_data = ExpenseDetailSerializer(updated_expense).data
-                response_data['loan'] = EmployeeLoanSerializer(loan).data
-
-                return ApiResponse.success({
-                    'expense': response_data,
-                    'message': 'Hodim qarzi muvaffaqiyatli yangilandi'
-                })
-
-            return ApiResponse.error(expense_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        except Exception as e:
-            return ApiResponse.error(str(e))
-
-    @transaction.atomic
-    def delete(self, request, pk):
-        """Delete an employee loan"""
-        try:
-            branch_id = request.branch_id
-            expense = get_object_or_404(Expense, pk=pk, branch_id=branch_id, expense_type='LOAN')
-
-            # Qarzni topish
-            try:
-                loan = EmployeeLoan.objects.get(expense=expense)
-            except EmployeeLoan.DoesNotExist:
-                return ApiResponse.error("Qarz topilmadi", status=status.HTTP_404_NOT_FOUND)
-
-            # Qarz to'langan bo'lsa o'chirish mumkin emas
-            if loan.status == 'PAID':
-                return ApiResponse.error(
-                    "To'langan qarzni o'chirish mumkin emas",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-            # Qisman to'langan bo'lsa o'chirish mumkin emas
-            if loan.paid_amount > 0:
-                return ApiResponse.error(
-                    "Qisman to'langan qarzni o'chirish mumkin emas",
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-            # Ma'lumotlarni saqlash
-            expense_data = ExpenseDetailSerializer(expense).data
-            income_source = expense.income_source
-
-            # O'chirish
-            loan.delete()
-            expense.delete()
-
-            # Income source qoldig'ini yangilash
-            income_source.update_remaining_amount()
-
-            return ApiResponse.success({
-                'deleted_expense': expense_data,
-                'message': 'Hodim qarzi muvaffaqiyatli o\'chirildi'
-            })
+            return ApiResponse.success(response_data)
 
         except Exception as e:
             return ApiResponse.error(str(e))

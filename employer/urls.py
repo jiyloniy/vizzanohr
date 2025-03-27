@@ -9,7 +9,7 @@ from employer.api.views.employeeslist import EmployerList
 from employer.api.views.employer_worked import EmployerWorkedWorksView
 from employer.api.views.incomemoney import IncomeCRUDView, AvailableFundsView, TransportExpenseView, UtilityPaymentView, \
     ExpenseListView, FoodExpenseView, OfficeExpenseView, HygieneExpenseView, ITExpenseView, KitchenDebtExpenseView, \
-    WarehouseDebtExpenseView, ModelMaterialsExpenseView, UnexpectedExpenseView, OtherExpenseView
+    WarehouseDebtExpenseView, ModelMaterialsExpenseView, UnexpectedExpenseView, OtherExpenseView, ListleIncomeGetView
 from employer.api.views.konstruktor import KostruktorView, KostruktorTrendView
 from employer.api.views.kroy import CroyMasterView, CroyMasterTrendView
 from employer.api.views.models import OrderModelView, UnassignedEmployeesView, EmployeeOrderModelDetailView
@@ -85,6 +85,7 @@ urlpatterns = [
     path('kitchen/analytic/', KitchenDebtAnalyticsView.as_view(), name='warehouse-debt-analytics'),
     path('kitchen/market-analytics/', KitchenMarketAnalyticsView.as_view(), name='warehouse-market-analytics'),
     path('finances/incomes/', IncomeCRUDView.as_view(), name='warehouse-market-analytics'),
+    path('finances/incomes2/', ListleIncomeGetView.as_view(), name='warehouse-market-analytics'),
     path('finances/incomes/<int:pk>/', IncomeCRUDView.as_view(), name='warehouse-market-analytics'),
     path('balance/', AvailableFundsView.as_view(), name='warehouse-market-analytics'),
     path('trnasport/payment/', TransportExpenseView.as_view(), name='tranport-payment'),
