@@ -4759,7 +4759,7 @@ class ListleIncomeGetView(APIView):
         try:
             branch_id = request.branch_id
 
-            incomes = Income.objects.filter(branch_id=branch_id).filter(currency='USD').all().order_by('-expense_date')
+            incomes = Income.objects.filter(branch_id=branch_id).filter(currency='USD').all().order_by('-income_date')
             income_list = []
 
             for income in incomes:
