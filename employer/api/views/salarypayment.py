@@ -867,7 +867,8 @@ class BulkEmployeePaymentView(APIView):
         except Exception as e:
             # Xato yuz berganda tranzaksiyani bekor qilish
             transaction.savepoint_rollback(sid)
-            return ApiResponse.error(f"To'lovni yaratishda xatolik: Iltimos vahima qilmang Diyorbekka murojat qiling ps:  {str(e)}")
+            return ApiResponse.error(
+                f"To'lovni yaratishda xatolik: Iltimos vahima qilmang Diyorbekka murojat qiling ps:  {str(e)}")
 
 
 class EmployeeBalanceListView(APIView):
@@ -1710,29 +1711,6 @@ class OrderModelBalanceDetailView(APIView):
             order_model = get_object_or_404(OrderModels, id=model_id)
 
             # Balans yozuvini olish yoki yaratish
-            try:
-                initial_budget = float(order_model.rasxod) * float(order_model.order.quantity)
-                balance, created = OrderModelBalance.objects.get_or_create(
-                    order_model=order_model,
-                    defaults={
-                        'initial_budget': initial_budget,
-                        'remaining_balance': initial_budget
-                    }
-                )
-            except:
-                # Agar order.quantity kabi qiymatlar olishda xatolik bo'lsa
-                balance, created = OrderModelBalance.objects.get_or_create(
-                    order_model=order_model,
-                    defaults={
-                        'initial_budget': 0,
-                        'remaining_balance': 0
-                    }
-                )
-
-            # Agar yangi yaratilgan bo'lsa yoki refresh so'ralgan bo'lsa, balansni yangilash
-            if created or request.query_params.get('refresh', '').lower() == 'true':
-                balance.update_balance()
-                balance.refresh_from_db()
 
             # Barcha xarajatlarni olish
             expenses = OrderModelSalaryPayment.objects.filter(
@@ -1742,8 +1720,9 @@ class OrderModelBalanceDetailView(APIView):
             # STATISTIKALARNI HISOBLASH
 
             # 1. UMUMIY BALANS MA'LUMOTLARI
-            budget = float(balance.initial_budget)
-            remaining = float(balance.remaining_balance)
+            quantity = order_model.order.quantity or 0
+            budget = float(quantity) * float(order_model.rasxod)
+            remaining = budget - expenses.aggregate(total=Sum('amount'))['total'] or 0
             used = budget - remaining
             used_percent = 0
             if budget > 0:
@@ -1896,7 +1875,6 @@ class OrderModelBalanceDetailView(APIView):
                     'remaining': remaining,
                     'used': used,
                     'used_percent': used_percent,
-                    'last_updated': balance.last_updated
                 },
                 'summary': {
                     'total_expenses': total_expenses_count,
@@ -2076,7 +2054,6 @@ class OrderModelBalanceListView(APIView):
                 continue
 
 
-
 class OrderModelBalanceListViewF(APIView):
     """
     Buyurtma modellari balanslari ro'yxati
@@ -2186,6 +2163,3 @@ class OrderModelBalanceListViewF(APIView):
                 # Xatolik yuz bersa, keyingi modelga o'tish
                 print(f"Error updating balance for model {order_model.id}: {str(e)}")
                 continue
-
-
-
