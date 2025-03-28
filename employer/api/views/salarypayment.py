@@ -1722,7 +1722,8 @@ class OrderModelBalanceDetailView(APIView):
             # 1. UMUMIY BALANS MA'LUMOTLARI
             quantity = order_model.order.quantity or 0
             budget = float(quantity) * float(order_model.rasxod)
-            remaining = budget - expenses.aggregate(total=Sum('amount'))['total'] or 0
+            used_budget = expenses.aggregate(total=Sum('amount'))['total'] or 0
+            remaining = budget - float(used_budget)
             used = budget - remaining
             used_percent = 0
             if budget > 0:
@@ -1776,7 +1777,7 @@ class OrderModelBalanceDetailView(APIView):
 
             for dept in dept_results:
                 dept_total = float(dept['total']) if dept['total'] is not None else 0
-                dept_percent = round(dept_total / total_for_percent * 100, 1)
+                dept_percent = round(dept_total / float(total_for_percent * 100), 1)
 
                 department_stats.append({
                     'id': dept['employee__department__id'],
@@ -1799,7 +1800,7 @@ class OrderModelBalanceDetailView(APIView):
 
             for group in group_results:
                 group_total = float(group['total']) if group['total'] is not None else 0
-                group_percent = round(group_total / total_for_percent * 100, 1)
+                group_percent = round(float(group_total) / float(total_for_percent * 100), 1)
 
                 group_stats.append({
                     'id': group['employee__group__id'],
@@ -1822,7 +1823,7 @@ class OrderModelBalanceDetailView(APIView):
 
             for emp in employee_results:
                 emp_total = float(emp['total']) if emp['total'] is not None else 0
-                emp_percent = round(emp_total / total_for_percent * 100, 1)
+                emp_percent = round(float(emp_total) / float(total_for_percent) * 100, 1)
 
                 employee_stats.append({
                     'id': emp['employee__id'],
