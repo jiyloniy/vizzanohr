@@ -4,8 +4,8 @@ from employer.api.views import salary2, loan
 
 urlpatterns = [
     # Oylik to'lovlari endpointlari
-    path('salary-payments/<int:pk>/update/', salary2.SalaryPaymentUpdateView.as_view(), name='update_salary_payment'),
-    path('salary-payments/<int:pk>/delete/', salary2.SalaryPaymentDeleteView.as_view(), name='delete_salary_payment'),
+    path('salary-payments/update/<int:pk>/', salary2.SalaryPaymentUpdateView.as_view(), name='update_salary_payment'),
+    path('salary-payments/delete/<int:pk>/', salary2.SalaryPaymentDeleteView.as_view(), name='delete_salary_payment'),
     path('employees/<int:employee_id>/salary-periods/', salary2.EmployeeSalaryPeriodsView.as_view(),
          name='employee_salary_periods'),
     path('salary-payments/<int:payment_id>/', salary2.SalaryPaymentDetailView.as_view(), name='salary_payment_details'),
@@ -16,9 +16,9 @@ urlpatterns = [
          name='salary_payments_summary_by_month'),
 
     # Avans to'lovlari endpointlari
-    path('advance-payments/<int:pk>/update/', salary2.AdvancePaymentUpdateView.as_view(),
+    path('advance-payments/update/<int:pk>/', salary2.AdvancePaymentUpdateView.as_view(),
          name='update_advance_payment'),
-    path('advance-payments/<int:pk>/delete/', salary2.AdvancePaymentDeleteView.as_view(),
+    path('advance-payments/delete/<int:pk>/', salary2.AdvancePaymentDeleteView.as_view(),
          name='delete_advance_payment'),
     path('employees/<int:employee_id>/advance-periods/', salary2.EmployeeAdvancePeriodsView.as_view(),
          name='employee_advance_periods'),
