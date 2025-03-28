@@ -384,6 +384,7 @@ class AvailableFundsView(APIView):
     def get(self, request):
         try:
             branh_id = request.branch_id
+            self._update_available_funds(branh_id)
             all_income_count = Income.objects.filter(branch_id=branh_id).count()
             all_income_count_usd = Income.objects.filter(branch_id=branh_id, currency='USD').count()
             all_income_count_uzs = Income.objects.filter(branch_id=branh_id, currency='UZS').count()
@@ -391,6 +392,7 @@ class AvailableFundsView(APIView):
             all_expence_count_usd = Expense.objects.filter(branch_id=branh_id, currency='USD').count()
             all_expence_count_uzs = Expense.objects.filter(branch_id=branh_id, currency='UZS').count()
             funds = AvailableFunds.objects.get(branch_id=branh_id)
+
             data = {
                 "total_income_uzs": funds.total_income_uzs,
                 "total_income_usd": funds.total_income_usd,
@@ -411,6 +413,15 @@ class AvailableFundsView(APIView):
             )
         except Exception as e:
             return ApiResponse.error(str(e))
+
+    def _update_available_funds(self, branch_id):
+        """Helper method to update available funds for the branch"""
+        try:
+            available_funds, created = AvailableFunds.objects.get_or_create(branch_id=branch_id)
+            available_funds.update_funds()
+        except Exception as e:
+            # Log error but don't raise it to prevent transaction failure
+            print(f"Error updating available funds: {str(e)}")
 
 
 class TransportExpenseView(APIView):
