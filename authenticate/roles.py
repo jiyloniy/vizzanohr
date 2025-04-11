@@ -95,7 +95,7 @@ class TransportRole2(BasePermission):
         # Define allowed roles for different actions
         allowed_roles = {
             'GET': ['hr', 'superhr', 'simple', 'supplier', 'accountantsimple', 'ceo'],
-            'POST': ['hr', 'superhr', 'simple', 'supplier', 'accountantsimple', 'ceo'],
+                'POST': ['hr', 'superhr', 'simple', 'supplier', 'accountantsimple', 'ceo'],
             'PUT': ['hr', 'superhr', 'simple', 'supplier', 'accountantsimple', 'ceo'],
             'PATCH': ['hr', 'superhr', 'simple', 'supplier', 'accountantsimple', 'ceo'],
         }

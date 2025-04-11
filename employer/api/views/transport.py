@@ -788,7 +788,7 @@ class TransportAnnualStatisticsView(BaseTransportView2):
             if not months.exists():
                 return ApiResponse.success(
                     {"detail": f"{year} yil uchun ma'lumotlar topilmadi"},
-                    status=status.HTTP_404_NOT_FOUND
+                    status=status.HTTP_200_OK
                 )
 
             # Natija uchun bo'sh dict yaratish

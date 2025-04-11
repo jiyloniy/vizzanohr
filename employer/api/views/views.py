@@ -170,16 +170,7 @@ class EmployeeListCreateView(BaseEmployeeView):
         queryset = self.get_queryset(branch_id)
 
         # Select related va prefetch related qo'shamiz
-        queryset = queryset.select_related(
-            'user',
-            'user__role',
-            'department',
-            'branch'
-        ).prefetch_related(
-            'simple_employees',
-            'aup_employees',
-            'reserve_employees'
-        )
+
 
         # Kerak bo'lmagan maydonlarni yuklamaslik
         queryset = queryset.defer(

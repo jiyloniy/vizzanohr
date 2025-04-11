@@ -128,11 +128,14 @@ class AttendanceStatisticsView(BaseEmployeeView):
 
             # Base statistics
             totals = current_queryset.aggregate(
-                total_employees=Count('employee_id', distinct=True),
+                total_employees=Count('employee_id', distinct=True,filter=~Q(status='ABSENT')),
                 present=Count('id', filter=Q(status='PRESENT')),
                 absent=Count('id', filter=Q(status='ABSENT')),
                 late=Count('id', filter=Q(status='LATE')),
                 total_work_hours=Sum('work_hours')
+            )
+            totals_employees = current_queryset.aggregate(
+                total_employees = Count('employee_id', distinct=True,filter=~Q(status='ABSENT'))
             )
 
             # Add performance data to totals
