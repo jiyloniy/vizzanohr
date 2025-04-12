@@ -44,7 +44,7 @@ class PHPJWTAuthentication(BaseAuthentication):
 
         try:
             # Validate token with PHP backend
-            url = "http://176.124.208.61:2005/api/validate"
+            url = "https://api.vizzano-apparel.uz/api/validate"
             headers = {
                 "Authorization": f"Bearer {token}"
             }
