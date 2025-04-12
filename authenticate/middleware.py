@@ -51,7 +51,7 @@ class PHPJWTAuthMiddleware:
         token = auth_header.split(' ')[1]
 
         try:
-            url = "https://176.124.208.61/api/validate"
+            url = "https://vizzano-apparel.uz/api/validate"
             headers = {
                 "Authorization": f"Bearer {token}"
             }
