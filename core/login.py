@@ -80,7 +80,7 @@ class LoginView(APIView):
             "username": username,
             "password": password
         }
-        response = requests.post("http://176.124.208.61:2005/api/login", data=data)
+        response = requests.post("https://api.vizzano-apparel.uz/api/login/", data=data)
         return Response({
             'message': response.json(),
             'status': response.status_code
